@@ -1,0 +1,1311 @@
+[
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.crypto.CommunityTlsEngineGuardBenchmark.beginHandshakeWithoutBindGuardCost",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 539287.1147659261,
+            "scoreError" : 425603.1384868743,
+            "scoreConfidence" : [
+                113683.97627905186,
+                964890.2532528004
+            ],
+            "scorePercentiles" : {
+                "0.0" : 446203.18696764816,
+                "50.0" : 474621.070822744,
+                "90.0" : 674065.1102321668,
+                "95.0" : 674065.1102321668,
+                "99.0" : 674065.1102321668,
+                "99.9" : 674065.1102321668,
+                "99.99" : 674065.1102321668,
+                "99.999" : 674065.1102321668,
+                "99.9999" : 674065.1102321668,
+                "100.0" : 674065.1102321668
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    674065.1102321668,
+                    644555.5238123435,
+                    474621.070822744,
+                    456990.6819947284,
+                    446203.18696764816
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.crypto.CommunityTlsEngineGuardBenchmark.fullRoundTripWrapUnwrapCost",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 74298.79700882682,
+            "scoreError" : 934.0101370926191,
+            "scoreConfidence" : [
+                73364.7868717342,
+                75232.80714591943
+            ],
+            "scorePercentiles" : {
+                "0.0" : 73875.80138362975,
+                "50.0" : 74372.24984460339,
+                "90.0" : 74496.04711386371,
+                "95.0" : 74496.04711386371,
+                "99.0" : 74496.04711386371,
+                "99.9" : 74496.04711386371,
+                "99.99" : 74496.04711386371,
+                "99.999" : 74496.04711386371,
+                "99.9999" : 74496.04711386371,
+                "100.0" : 74496.04711386371
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    74390.99991341296,
+                    74358.88678862435,
+                    73875.80138362975,
+                    74496.04711386371,
+                    74372.24984460339
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.crypto.CommunityTlsEngineGuardBenchmark.notifyBoundWithoutBindGuardCost",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 544737.9772152407,
+            "scoreError" : 401527.83173351834,
+            "scoreConfidence" : [
+                143210.14548172237,
+                946265.808948759
+            ],
+            "scorePercentiles" : {
+                "0.0" : 456491.9625275944,
+                "50.0" : 476727.55179539043,
+                "90.0" : 680330.3977292692,
+                "95.0" : 680330.3977292692,
+                "99.0" : 680330.3977292692,
+                "99.9" : 680330.3977292692,
+                "99.99" : 680330.3977292692,
+                "99.999" : 680330.3977292692,
+                "99.9999" : 680330.3977292692,
+                "100.0" : 680330.3977292692
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    680330.3977292692,
+                    634069.7955711131,
+                    476727.55179539043,
+                    476070.1784528364,
+                    456491.9625275944
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.crypto.CommunityTlsEngineGuardBenchmark.unwrapWithoutBindGuardCost",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 563935.5648241085,
+            "scoreError" : 380054.109089819,
+            "scoreConfidence" : [
+                183881.45573428948,
+                943989.6739139275
+            ],
+            "scorePercentiles" : {
+                "0.0" : 471567.8187576121,
+                "50.0" : 543027.2462539781,
+                "90.0" : 693739.9387552572,
+                "95.0" : 693739.9387552572,
+                "99.0" : 693739.9387552572,
+                "99.9" : 693739.9387552572,
+                "99.99" : 693739.9387552572,
+                "99.999" : 693739.9387552572,
+                "99.9999" : 693739.9387552572,
+                "100.0" : 693739.9387552572
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    693739.9387552572,
+                    636328.4678165292,
+                    475014.3525371658,
+                    471567.8187576121,
+                    543027.2462539781
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.crypto.CommunityTlsEngineGuardBenchmark.wrapWithoutBindGuardCost",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 571855.3190785644,
+            "scoreError" : 364424.75709775364,
+            "scoreConfidence" : [
+                207430.56198081077,
+                936280.0761763181
+            ],
+            "scorePercentiles" : {
+                "0.0" : 470500.7975710675,
+                "50.0" : 601620.2554822883,
+                "90.0" : 661638.6315380947,
+                "95.0" : 661638.6315380947,
+                "99.0" : 661638.6315380947,
+                "99.9" : 661638.6315380947,
+                "99.99" : 661638.6315380947,
+                "99.999" : 661638.6315380947,
+                "99.9999" : 661638.6315380947,
+                "100.0" : 661638.6315380947
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    653427.2004006952,
+                    661638.6315380947,
+                    470500.7975710675,
+                    472089.7104006764,
+                    601620.2554822883
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.events.CommunityEventBusThroughputBenchmark.publishOverhead",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 1334510.9034313443,
+            "scoreError" : 2640300.625333955,
+            "scoreConfidence" : [
+                -1305789.7219026107,
+                3974811.5287652994
+            ],
+            "scorePercentiles" : {
+                "0.0" : 964112.2407749216,
+                "50.0" : 1042457.8565249407,
+                "90.0" : 2558385.5312844203,
+                "95.0" : 2558385.5312844203,
+                "99.0" : 2558385.5312844203,
+                "99.9" : 2558385.5312844203,
+                "99.99" : 2558385.5312844203,
+                "99.999" : 2558385.5312844203,
+                "99.9999" : 2558385.5312844203,
+                "100.0" : 2558385.5312844203
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    1090258.0728829075,
+                    964112.2407749216,
+                    1042457.8565249407,
+                    1017340.8156895319,
+                    2558385.5312844203
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.http.JsonBodyEncoderBenchmark.encode",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "strategy" : "STREAMING"
+        },
+        "primaryMetric" : {
+            "score" : 89847.92299149223,
+            "scoreError" : 10928.425845400276,
+            "scoreConfidence" : [
+                78919.49714609196,
+                100776.3488368925
+            ],
+            "scorePercentiles" : {
+                "0.0" : 85910.9386163584,
+                "50.0" : 90184.17358842488,
+                "90.0" : 92500.24064150167,
+                "95.0" : 92500.24064150167,
+                "99.0" : 92500.24064150167,
+                "99.9" : 92500.24064150167,
+                "99.99" : 92500.24064150167,
+                "99.999" : 92500.24064150167,
+                "99.9999" : 92500.24064150167,
+                "100.0" : 92500.24064150167
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    90184.17358842488,
+                    92500.24064150167,
+                    92457.69765137692,
+                    88186.56445979927,
+                    85910.9386163584
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.http.JsonBodyEncoderBenchmark.encode",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "strategy" : "STREAMING_REUSED_WRITER"
+        },
+        "primaryMetric" : {
+            "score" : 88327.1798841297,
+            "scoreError" : 11160.649421232536,
+            "scoreConfidence" : [
+                77166.53046289716,
+                99487.82930536223
+            ],
+            "scorePercentiles" : {
+                "0.0" : 83909.43783415241,
+                "50.0" : 88311.59472292333,
+                "90.0" : 91012.76396548604,
+                "95.0" : 91012.76396548604,
+                "99.0" : 91012.76396548604,
+                "99.9" : 91012.76396548604,
+                "99.99" : 91012.76396548604,
+                "99.999" : 91012.76396548604,
+                "99.9999" : 91012.76396548604,
+                "100.0" : 91012.76396548604
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    88311.59472292333,
+                    90836.01242129454,
+                    91012.76396548604,
+                    87566.09047679212,
+                    83909.43783415241
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.http.JsonBodyEncoderBenchmark.encode",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "strategy" : "MATERIALIZE_AND_COPY"
+        },
+        "primaryMetric" : {
+            "score" : 60233.40601380047,
+            "scoreError" : 51834.211270021755,
+            "scoreConfidence" : [
+                8399.194743778717,
+                112067.61728382223
+            ],
+            "scorePercentiles" : {
+                "0.0" : 50760.873601013525,
+                "50.0" : 54579.645812822724,
+                "90.0" : 83042.23406540797,
+                "95.0" : 83042.23406540797,
+                "99.0" : 83042.23406540797,
+                "99.9" : 83042.23406540797,
+                "99.99" : 83042.23406540797,
+                "99.999" : 83042.23406540797,
+                "99.9999" : 83042.23406540797,
+                "100.0" : 83042.23406540797
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    83042.23406540797,
+                    54579.645812822724,
+                    51226.565370705066,
+                    50760.873601013525,
+                    61557.71121905308
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.memory.CommunityMemoryAllocatorBenchmark.acquireAndReleaseSmallBuffer",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 1.8695794142777164E7,
+            "scoreError" : 2.441607736820758E7,
+            "scoreConfidence" : [
+                -5720283.225430418,
+                4.311187151098475E7
+            ],
+            "scorePercentiles" : {
+                "0.0" : 7432145.98421752,
+                "50.0" : 2.151518084659324E7,
+                "90.0" : 2.2219646394555885E7,
+                "95.0" : 2.2219646394555885E7,
+                "99.0" : 2.2219646394555885E7,
+                "99.9" : 2.2219646394555885E7,
+                "99.99" : 2.2219646394555885E7,
+                "99.999" : 2.2219646394555885E7,
+                "99.9999" : 2.2219646394555885E7,
+                "100.0" : 2.2219646394555885E7
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    7432145.98421752,
+                    2.029565261591989E7,
+                    2.201634487259928E7,
+                    2.2219646394555885E7,
+                    2.151518084659324E7
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.memory.CommunityMemoryAllocatorBenchmark.communityAllocatorBaseline",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 1.8302526904721916E7,
+            "scoreError" : 2.3588989631484002E7,
+            "scoreConfidence" : [
+                -5286462.726762086,
+                4.189151653620592E7
+            ],
+            "scorePercentiles" : {
+                "0.0" : 7394708.0896690395,
+                "50.0" : 2.131415743361986E7,
+                "90.0" : 2.139744841489361E7,
+                "95.0" : 2.139744841489361E7,
+                "99.0" : 2.139744841489361E7,
+                "99.9" : 2.139744841489361E7,
+                "99.99" : 2.139744841489361E7,
+                "99.999" : 2.139744841489361E7,
+                "99.9999" : 2.139744841489361E7,
+                "100.0" : 2.139744841489361E7
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    7394708.0896690395,
+                    2.001187423549362E7,
+                    2.139744841489361E7,
+                    2.131415743361986E7,
+                    2.1394446349933464E7
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.memory.CommunityMemoryAllocatorBenchmark.heapBaseline",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 2.1963953427475166E8,
+            "scoreError" : 7114447.087488208,
+            "scoreConfidence" : [
+                2.1252508718726346E8,
+                2.2675398136223987E8
+            ],
+            "scorePercentiles" : {
+                "0.0" : 2.1766917815051374E8,
+                "50.0" : 2.1905633184669292E8,
+                "90.0" : 2.2251143201025018E8,
+                "95.0" : 2.2251143201025018E8,
+                "99.0" : 2.2251143201025018E8,
+                "99.9" : 2.2251143201025018E8,
+                "99.99" : 2.2251143201025018E8,
+                "99.999" : 2.2251143201025018E8,
+                "99.9999" : 2.2251143201025018E8,
+                "100.0" : 2.2251143201025018E8
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    2.2251143201025018E8,
+                    2.1766917815051374E8,
+                    2.1872750411288446E8,
+                    2.2023322525341716E8,
+                    2.1905633184669292E8
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.persistence.CommunityRowCursorThroughputBenchmark.rowCursorIteration",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 17733.32894273602,
+            "scoreError" : 2271.83784546122,
+            "scoreConfidence" : [
+                15461.491097274802,
+                20005.166788197243
+            ],
+            "scorePercentiles" : {
+                "0.0" : 17191.141525751664,
+                "50.0" : 17564.012572229614,
+                "90.0" : 18723.863135037398,
+                "95.0" : 18723.863135037398,
+                "99.0" : 18723.863135037398,
+                "99.9" : 18723.863135037398,
+                "99.99" : 18723.863135037398,
+                "99.999" : 18723.863135037398,
+                "99.9999" : 18723.863135037398,
+                "100.0" : 18723.863135037398
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    17564.012572229614,
+                    17436.291945845922,
+                    17191.141525751664,
+                    17751.335534815524,
+                    18723.863135037398
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.persistence.TransactionOrchestratorOverheadBenchmark.executeManaged_trivial",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 0.18178198337869134,
+            "scoreError" : 0.3396513193348467,
+            "scoreConfidence" : [
+                -0.15786933595615538,
+                0.521433302713538
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.09927611979141474,
+                "50.0" : 0.1572691850729365,
+                "90.0" : 0.2755831508734495,
+                "95.0" : 0.2755831508734495,
+                "99.0" : 0.2755831508734495,
+                "99.9" : 0.2755831508734495,
+                "99.99" : 0.2755831508734495,
+                "99.999" : 0.2755831508734495,
+                "99.9999" : 0.2755831508734495,
+                "100.0" : 0.2755831508734495
+            },
+            "scoreUnit" : "ops/us",
+            "rawData" : [
+                [
+                    0.10228803249336435,
+                    0.09927611979141474,
+                    0.1572691850729365,
+                    0.27449342866229165,
+                    0.2755831508734495
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.persistence.TransactionOrchestratorOverheadBenchmark.query_trivial",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 0.2839186122036556,
+            "scoreError" : 0.5231571536339191,
+            "scoreConfidence" : [
+                -0.23923854143026352,
+                0.8070757658375747
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.14888291795467748,
+                "50.0" : 0.23770002789192698,
+                "90.0" : 0.42960556506488556,
+                "95.0" : 0.42960556506488556,
+                "99.0" : 0.42960556506488556,
+                "99.9" : 0.42960556506488556,
+                "99.99" : 0.42960556506488556,
+                "99.999" : 0.42960556506488556,
+                "99.9999" : 0.42960556506488556,
+                "100.0" : 0.42960556506488556
+            },
+            "scoreUnit" : "ops/us",
+            "rawData" : [
+                [
+                    0.175991886366206,
+                    0.14888291795467748,
+                    0.23770002789192698,
+                    0.42960556506488556,
+                    0.42741266374058207
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.telemetry.CommunityJfrSinkBenchmark.emitInfoThroughput",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 7939023.043920958,
+            "scoreError" : 4545501.722592393,
+            "scoreConfidence" : [
+                3393521.3213285655,
+                1.2484524766513351E7
+            ],
+            "scorePercentiles" : {
+                "0.0" : 6489624.6617501555,
+                "50.0" : 8070314.315802536,
+                "90.0" : 9634968.132660713,
+                "95.0" : 9634968.132660713,
+                "99.0" : 9634968.132660713,
+                "99.9" : 9634968.132660713,
+                "99.99" : 9634968.132660713,
+                "99.999" : 9634968.132660713,
+                "99.9999" : 9634968.132660713,
+                "100.0" : 9634968.132660713
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    8254220.876075386,
+                    8070314.315802536,
+                    9634968.132660713,
+                    7245987.233316004,
+                    6489624.6617501555
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.telemetry.CommunityJfrSinkBenchmark.emitWarnThroughput",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 7465995.354148671,
+            "scoreError" : 3990116.389306428,
+            "scoreConfidence" : [
+                3475878.964842243,
+                1.1456111743455099E7
+            ],
+            "scorePercentiles" : {
+                "0.0" : 6018823.224999234,
+                "50.0" : 7852701.306308505,
+                "90.0" : 8517970.647738775,
+                "95.0" : 8517970.647738775,
+                "99.0" : 8517970.647738775,
+                "99.9" : 8517970.647738775,
+                "99.99" : 8517970.647738775,
+                "99.999" : 8517970.647738775,
+                "99.9999" : 8517970.647738775,
+                "100.0" : 8517970.647738775
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    8157436.337497653,
+                    6783045.254199194,
+                    8517970.647738775,
+                    7852701.306308505,
+                    6018823.224999234
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.telemetry.CommunityJfrSinkBenchmark.noOpSinkBaseline",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 1.261322030245901E9,
+            "scoreError" : 2.963119089343126E7,
+            "scoreConfidence" : [
+                1.23169083935247E9,
+                1.2909532211393323E9
+            ],
+            "scorePercentiles" : {
+                "0.0" : 1.2513162595589695E9,
+                "50.0" : 1.2638703543509133E9,
+                "90.0" : 1.2710031929537292E9,
+                "95.0" : 1.2710031929537292E9,
+                "99.0" : 1.2710031929537292E9,
+                "99.9" : 1.2710031929537292E9,
+                "99.99" : 1.2710031929537292E9,
+                "99.999" : 1.2710031929537292E9,
+                "99.9999" : 1.2710031929537292E9,
+                "100.0" : 1.2710031929537292E9
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    1.2560838483550508E9,
+                    1.2513162595589695E9,
+                    1.2638703543509133E9,
+                    1.2643364960108433E9,
+                    1.2710031929537292E9
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.transport.CommunityTransportThroughputBenchmark.streamWriteOverhead",
+        "mode" : "thrpt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 710948.5853540074,
+            "scoreError" : 142058.12632625966,
+            "scoreConfidence" : [
+                568890.4590277477,
+                853006.7116802671
+            ],
+            "scorePercentiles" : {
+                "0.0" : 670006.9693578817,
+                "50.0" : 703235.9218090203,
+                "90.0" : 752519.8506979067,
+                "95.0" : 752519.8506979067,
+                "99.0" : 752519.8506979067,
+                "99.9" : 752519.8506979067,
+                "99.99" : 752519.8506979067,
+                "99.999" : 752519.8506979067,
+                "99.9999" : 752519.8506979067,
+                "100.0" : 752519.8506979067
+            },
+            "scoreUnit" : "ops/s",
+            "rawData" : [
+                [
+                    745756.176141981,
+                    752519.8506979067,
+                    670006.9693578817,
+                    703235.9218090203,
+                    683224.008763247
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.bootstrap.CommunitySubsystemBootThroughputBenchmark.bootL0Graph",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 0.004094907125805116,
+            "scoreError" : 0.006240458905329884,
+            "scoreConfidence" : [
+                -0.0021455517795247675,
+                0.010335366031135
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.003315009535551998,
+                "50.0" : 0.003391247091692633,
+                "90.0" : 0.006993307537948442,
+                "95.0" : 0.006993307537948442,
+                "99.0" : 0.006993307537948442,
+                "99.9" : 0.006993307537948442,
+                "99.99" : 0.006993307537948442,
+                "99.999" : 0.006993307537948442,
+                "99.9999" : 0.006993307537948442,
+                "100.0" : 0.006993307537948442
+            },
+            "scoreUnit" : "ms/op",
+            "rawData" : [
+                [
+                    0.006993307537948442,
+                    0.003391247091692633,
+                    0.003315009535551998,
+                    0.0033682573338271937,
+                    0.0034067141300053137
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.persistence.TransactionOrchestratorOverheadBenchmark.executeManaged_trivial",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 6.51191797215656,
+            "scoreError" : 10.800823881381232,
+            "scoreConfidence" : [
+                -4.288905909224672,
+                17.312741853537794
+            ],
+            "scorePercentiles" : {
+                "0.0" : 3.6466138112825073,
+                "50.0" : 6.858338592773927,
+                "90.0" : 9.749438627771932,
+                "95.0" : 9.749438627771932,
+                "99.0" : 9.749438627771932,
+                "99.9" : 9.749438627771932,
+                "99.99" : 9.749438627771932,
+                "99.999" : 9.749438627771932,
+                "99.9999" : 9.749438627771932,
+                "100.0" : 9.749438627771932
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    6.858338592773927,
+                    9.749438627771932,
+                    8.642680860255934,
+                    3.6466138112825073,
+                    3.662517968698505
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "eu.exeris.kernel.community.persistence.TransactionOrchestratorOverheadBenchmark.query_trivial",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "/opt/hostedtoolcache/Java_jdkfile_jdk/25.0.4/x64/bin/java",
+        "jvmArgs" : [
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseZGC",
+            "-Dbenchmark.jvmArgs=",
+            "--enable-native-access=ALL-UNNAMED",
+            "-Djava.library.path=/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib:/home/runner/work/exeris-kernel/exeris-kernel/exeris-kernel-community/../native-libs/linux-x86_64",
+            "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "-XX:StartFlightRecording=name=jmh,filename=target/jfr-reports/jmh-benchmarks.jfr,dumponexit=true,settings=default"
+        ],
+        "jdkVersion" : "25.0.4",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "25.0.4+7-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 4.351504241125502,
+            "scoreError" : 8.563736946248277,
+            "scoreConfidence" : [
+                -4.212232705122775,
+                12.915241187373779
+            ],
+            "scorePercentiles" : {
+                "0.0" : 2.2941629342850067,
+                "50.0" : 3.735831094028396,
+                "90.0" : 6.813740460407541,
+                "95.0" : 6.813740460407541,
+                "99.0" : 6.813740460407541,
+                "99.9" : 6.813740460407541,
+                "99.99" : 6.813740460407541,
+                "99.999" : 6.813740460407541,
+                "99.9999" : 6.813740460407541,
+                "100.0" : 6.813740460407541
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    6.58852849925236,
+                    6.813740460407541,
+                    3.735831094028396,
+                    2.2941629342850067,
+                    2.325258217654211
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    }
+]
+
+
