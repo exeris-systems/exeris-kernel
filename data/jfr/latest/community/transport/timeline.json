@@ -1,29 +1,5 @@
 [ {
-  "t" : 1796350339387,
-  "type" : "jdk.ObjectAllocationSample",
-  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
-  "thread" : "main",
-  "threadId" : 3,
-  "size" : 261560,
-  "sizeKind" : "sample_weight",
-  "kind" : "panama",
-  "category" : "production",
-  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:133)",
-  "stackId" : "stk_0001"
-}, {
-  "t" : 1796350339387,
-  "type" : "jdk.ObjectAllocationInNewTLAB",
-  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
-  "thread" : "main",
-  "threadId" : 3,
-  "size" : 262144,
-  "sizeKind" : "tlab_size",
-  "kind" : "panama",
-  "category" : "production",
-  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:133)",
-  "stackId" : "stk_0001"
-}, {
-  "t" : 1796350341113,
+  "t" : 1796436652281,
   "type" : "jdk.ObjectAllocationOutsideTLAB",
   "class" : "[I",
   "thread" : "main",
@@ -33,23 +9,23 @@
   "kind" : "array",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:131)",
+  "stackId" : "stk_0001"
+}, {
+  "t" : 1796436652281,
+  "type" : "jdk.ObjectAllocationSample",
+  "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$Utf8EntryImpl",
+  "thread" : "main",
+  "threadId" : 3,
+  "size" : 66472,
+  "sizeKind" : "sample_weight",
+  "kind" : "jdk",
+  "category" : "production",
+  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:131)",
   "stackId" : "stk_0002"
 }, {
-  "t" : 1796350341114,
-  "type" : "jdk.ObjectAllocationSample",
-  "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$NameAndTypeEntryImpl",
-  "thread" : "main",
-  "threadId" : 3,
-  "size" : 277960,
-  "sizeKind" : "sample_weight",
-  "kind" : "jdk",
-  "category" : "production",
-  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:131)",
-  "stackId" : "stk_0003"
-}, {
-  "t" : 1796350341114,
+  "t" : 1796436652281,
   "type" : "jdk.ObjectAllocationInNewTLAB",
-  "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$NameAndTypeEntryImpl",
+  "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$Utf8EntryImpl",
   "thread" : "main",
   "threadId" : 3,
   "size" : 262144,
@@ -57,21 +33,21 @@
   "kind" : "jdk",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:131)",
-  "stackId" : "stk_0003"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1796350341119,
+  "t" : 1796436653717,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.transport.NativeTcpStreamPendingWrite",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 261520,
+  "size" : 261560,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.transport.NativeTcpStream.newPendingWrite(NativeTcpStream.java:1052)",
-  "stackId" : "stk_0004"
+  "stackId" : "stk_0003"
 }, {
-  "t" : 1796350341119,
+  "t" : 1796436653717,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.transport.NativeTcpStreamPendingWrite",
   "thread" : "main",
@@ -81,29 +57,29 @@
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.transport.NativeTcpStream.newPendingWrite(NativeTcpStream.java:1052)",
-  "stackId" : "stk_0004"
+  "stackId" : "stk_0003"
 }, {
-  "t" : 1796350354835,
+  "t" : 1796436667405,
   "type" : "jdk.ObjectAllocationSample",
-  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
+  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 261536,
+  "size" : 261560,
   "sizeKind" : "sample_weight",
-  "kind" : "panama",
+  "kind" : "jdk",
   "category" : "production",
-  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:133)",
-  "stackId" : "stk_0001"
+  "owner" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
+  "stackId" : "stk_0004"
 }, {
-  "t" : 1796350354835,
+  "t" : 1796436667405,
   "type" : "jdk.ObjectAllocationInNewTLAB",
-  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
+  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
   "thread" : "main",
   "threadId" : 3,
   "size" : 262144,
   "sizeKind" : "tlab_size",
-  "kind" : "panama",
+  "kind" : "jdk",
   "category" : "production",
-  "owner" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:133)",
-  "stackId" : "stk_0001"
+  "owner" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
+  "stackId" : "stk_0004"
 } ]
