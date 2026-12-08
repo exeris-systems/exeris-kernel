@@ -2,82 +2,85 @@
   "core" : {
     "topThreads" : [ {
       "thread" : "main",
-      "count" : 733
+      "count" : 672
     }, {
-      "thread" : "exeris-flow--209157148332772197--7089341026650466602",
-      "count" : 4
-    }, {
-      "thread" : "surefire-forkedjvm-stream-flusher",
+      "thread" : "exeris-flow-5685539526268370804--7381538857257559331",
       "count" : 2
     }, {
-      "thread" : "exeris-flow--7497437259370777969--7447956092250573633",
+      "thread" : "exeris-flow--7069343818617243053--8240486321153807280",
       "count" : 2
     }, {
-      "thread" : "exeris-flow--8505334609730715914--7435209315164284467",
+      "thread" : "exeris-flow-2256258857276552715--5784141473654738044",
       "count" : 2
     }, {
-      "thread" : "exeris-flow-7663381360569103027--7476845635501846035",
+      "thread" : "exeris-flow--4193531132966979715--5678188179862605015",
       "count" : 2
     }, {
-      "thread" : "exeris-flow--5990036194702315200--8094368020097660455",
+      "thread" : "exeris-flow-4147594842871838597--7781106117185104615",
       "count" : 2
     }, {
-      "thread" : "exeris-flow-1059153901640955249--4972615478820525018",
+      "thread" : "exeris-flow-8794897231017620766--6401607610680351749",
       "count" : 2
     }, {
-      "thread" : "exeris-flow--3545996421914021601--8490404472489862146",
+      "thread" : "exeris-flow--3474645804180884626--6829111718129618645",
       "count" : 2
     }, {
-      "thread" : "exeris-flow-7189128846303377110--6083807999128320297",
+      "thread" : "exeris-flow--5026063153508634616--7498310633326917008",
+      "count" : 2
+    }, {
+      "thread" : "exeris-flow--2210022655605850752--7855960808219370408",
       "count" : 2
     } ],
     "topClasses" : [ {
       "class" : "java.util.HashMap$Node",
-      "count" : 302
-    }, {
-      "class" : "java.util.ImmutableCollections$ListItr",
-      "count" : 129
+      "count" : 272
     }, {
       "class" : "[Ljava.util.HashMap$Node;",
-      "count" : 128
+      "count" : 118
+    }, {
+      "class" : "java.util.ImmutableCollections$ListItr",
+      "count" : 115
     }, {
       "class" : "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$KernelLifecycleJfrEvent",
       "count" : 50
     }, {
       "class" : "[Ljava.lang.Object;",
-      "count" : 45
-    }, {
-      "class" : "java.util.concurrent.ConcurrentHashMap$Node",
-      "count" : 34
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.FlowKey",
-      "count" : 24
+      "count" : 38
     }, {
       "class" : "[Ljava.util.concurrent.ConcurrentHashMap$Node;",
-      "count" : 21
+      "count" : 31
+    }, {
+      "class" : "java.util.concurrent.ConcurrentHashMap$Node",
+      "count" : 23
     }, {
       "class" : "java.lang.VirtualThread",
-      "count" : 21
+      "count" : 20
     }, {
-      "class" : "java.util.concurrent.ForkJoinTask$RunnableExecuteAction",
-      "count" : 9
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$StepPlan",
-      "count" : 7
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance$Seed",
-      "count" : 6
+      "class" : "eu.exeris.kernel.core.flow.FlowKey",
+      "count" : 16
     }, {
       "class" : "java.util.concurrent.ConcurrentHashMap",
-      "count" : 5
+      "count" : 13
+    }, {
+      "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$StepPlan",
+      "count" : 11
+    }, {
+      "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance$Seed",
+      "count" : 8
+    }, {
+      "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance",
+      "count" : 7
     }, {
       "class" : "java.util.concurrent.ConcurrentHashMap$ReservationNode",
+      "count" : 6
+    }, {
+      "class" : "java.lang.String",
+      "count" : 6
+    }, {
+      "class" : "eu.exeris.kernel.core.flow.RuntimeFlowContext",
       "count" : 5
     }, {
-      "class" : "java.lang.ThreadBuilders$VirtualThreadBuilder",
-      "count" : 5
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$$Lambda.0x00000000305079f8",
+      "class" : "[I",
       "count" : 5
     }, {
       "class" : "eu.exeris.kernel.core.security.jfr.SecurityJfrEvents$StorageContextDerivedEvent",
@@ -86,76 +89,76 @@
       "class" : "[B",
       "count" : 4
     }, {
-      "class" : "java.lang.VirtualThread$VThreadContinuation$1",
+      "class" : "java.util.concurrent.atomic.AtomicLong",
       "count" : 4
-    }, {
-      "class" : "java.lang.VirtualThread$VThreadContinuation",
-      "count" : 3
     } ],
     "phaseBoundaries" : [ {
       "subsystem" : "bootstrap",
       "test_class" : "CoreBootstrapZeroAllocTckTest",
-      "file" : "CoreBootstrapZeroAllocTckTest-Bootstrap-20261207-021027.jfr",
-      "start" : 1796609427057,
-      "end" : 1796609427519,
+      "file" : "CoreBootstrapZeroAllocTckTest-Bootstrap-20261208-020911.jfr",
+      "start" : 1796695751633,
+      "end" : 1796695752013,
       "thread_id" : 3,
       "iterations" : 5000
     }, {
       "subsystem" : "security",
       "test_class" : "CoreCitadelGuardTckTest",
-      "file" : "CoreCitadelGuardTckTest-Security-20261207-021031.jfr",
-      "start" : 1796609431660,
-      "end" : 1796609431661,
+      "file" : "CoreCitadelGuardTckTest-Security-20261208-020915.jfr",
+      "start" : 1796695755687,
+      "end" : 1796695755688,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "security",
       "test_class" : "CoreStorageContextBridgeTckTest",
-      "file" : "CoreStorageContextBridgeTckTest-Security-20261207-021031.jfr",
-      "start" : 1796609431714,
-      "end" : 1796609431717,
+      "file" : "CoreStorageContextBridgeTckTest-Security-20261208-020915.jfr",
+      "start" : 1796695755741,
+      "end" : 1796695755745,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "flowengine",
       "test_class" : "CoreFlowZeroAllocTckTest",
-      "file" : "CoreFlowZeroAllocTckTest-FlowEngine-20261207-021123.jfr",
-      "start" : 1796609483785,
-      "end" : 1796609483901,
+      "file" : "CoreFlowZeroAllocTckTest-FlowEngine-20261208-021007.jfr",
+      "start" : 1796695807816,
+      "end" : 1796695807907,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "crypto",
       "test_class" : "CoreOffHeapTlsEngineZeroAllocTckTest",
-      "file" : "CoreOffHeapTlsEngineZeroAllocTckTest-Crypto-20261207-021032.jfr",
-      "start" : 1796609432724,
-      "end" : 1796609432729,
+      "file" : "CoreOffHeapTlsEngineZeroAllocTckTest-Crypto-20261208-020916.jfr",
+      "start" : 1796695756776,
+      "end" : 1796695756779,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "persistence",
       "test_class" : "CorePersistenceZeroAllocTckTest",
-      "file" : "CorePersistenceZeroAllocTckTest-Persistence-20261207-021143.jfr",
-      "start" : 1796609503331,
-      "end" : 1796609503332,
+      "file" : "CorePersistenceZeroAllocTckTest-Persistence-20261208-021027.jfr",
+      "start" : 1796695827384,
+      "end" : 1796695827384,
       "thread_id" : 3,
       "iterations" : 1000
     }, {
       "subsystem" : "telemetry",
       "test_class" : "CoreTelemetryZeroAllocTckTest",
-      "file" : "CoreTelemetryZeroAllocTckTest-Telemetry-20261207-021030.jfr",
-      "start" : 1796609430804,
-      "end" : 1796609430844,
+      "file" : "CoreTelemetryZeroAllocTckTest-Telemetry-20261208-020914.jfr",
+      "start" : 1796695754838,
+      "end" : 1796695754872,
       "thread_id" : 3,
       "iterations" : 100000
     } ],
     "unattributed" : [ {
-      "file" : "pin-crypto-steady-20261207-021032.jfr",
+      "file" : "pin-crypto-steady-20261208-020916.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 4,
+      "events" : 5,
       "topClasses" : [ {
-        "class" : "java.util.LinkedHashMap",
+        "class" : "[Ljava.util.HashMap$Node;",
+        "count" : 1
+      }, {
+        "class" : "java.util.HashMap$KeyIterator",
         "count" : 1
       }, {
         "class" : "java.lang.StringBuilder",
@@ -164,371 +167,383 @@
         "class" : "java.lang.VirtualThread",
         "count" : 1
       }, {
-        "class" : "java.lang.VirtualThread$VThreadContinuation$1",
+        "class" : "java.lang.ThreadBuilders$VirtualThreadBuilder",
         "count" : 1
       } ]
     }, {
-      "file" : "pin-flowengine-steady-20261207-021123.jfr",
+      "file" : "pin-flowengine-steady-20261208-021007.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 23,
+      "events" : 25,
       "topClasses" : [ {
-        "class" : "java.util.concurrent.ConcurrentHashMap$Node",
-        "count" : 6
-      }, {
-        "class" : "[B",
-        "count" : 3
-      }, {
         "class" : "java.lang.VirtualThread",
-        "count" : 3
-      }, {
-        "class" : "eu.exeris.kernel.core.flow.FlowKey",
-        "count" : 2
-      }, {
-        "class" : "java.util.LinkedHashMap$Entry",
-        "count" : 1
-      }, {
-        "class" : "java.util.HashMap",
-        "count" : 1
-      }, {
-        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance$Seed",
-        "count" : 1
-      }, {
-        "class" : "java.util.concurrent.ConcurrentHashMap$ReservationNode",
-        "count" : 1
-      }, {
-        "class" : "java.util.concurrent.ForkJoinTask$AdaptedRunnableAction",
-        "count" : 1
+        "count" : 4
       }, {
         "class" : "[Ljava.util.concurrent.ConcurrentHashMap$Node;",
+        "count" : 3
+      }, {
+        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance",
+        "count" : 2
+      }, {
+        "class" : "java.util.concurrent.ConcurrentHashMap$Node",
+        "count" : 2
+      }, {
+        "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$$Lambda.0x000000001b4446d8",
+        "count" : 1
+      }, {
+        "class" : "[B",
+        "count" : 1
+      }, {
+        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowContext",
+        "count" : 1
+      }, {
+        "class" : "[I",
+        "count" : 1
+      }, {
+        "class" : "java.util.concurrent.ConcurrentHashMap",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$$Lambda.0x000000001b070978",
         "count" : 1
       } ]
     }, {
       "file" : "surefire.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 671,
+      "events" : 622,
       "topClasses" : [ {
         "class" : "[B",
-        "count" : 198
-      }, {
-        "class" : "java.lang.String",
-        "count" : 42
+        "count" : 170
       }, {
         "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.SymbolTable$Entry",
-        "count" : 37
+        "count" : 36
       }, {
         "class" : "[Ljava.lang.Object;",
-        "count" : 37
+        "count" : 36
       }, {
-        "class" : "[I",
+        "class" : "java.lang.String",
         "count" : 35
       }, {
-        "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.Label",
-        "count" : 29
-      }, {
         "class" : "[Ljava.lang.classfile.constantpool.PoolEntry;",
-        "count" : 25
+        "count" : 24
+      }, {
+        "class" : "[I",
+        "count" : 21
+      }, {
+        "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.Label",
+        "count" : 21
       }, {
         "class" : "java.util.ArrayList",
-        "count" : 20
+        "count" : 12
       }, {
         "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.MethodWriter",
-        "count" : 16
-      }, {
-        "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$Utf8EntryImpl",
         "count" : 12
+      }, {
+        "class" : "[Lorg.jacoco.agent.rt.internal_0d33b58.asm.Type;",
+        "count" : 10
       } ]
     } ]
   },
   "community" : {
     "topThreads" : [ {
       "thread" : "main",
-      "count" : 802
+      "count" : 889
     }, {
       "thread" : "community-event-loop",
-      "count" : 81
+      "count" : 19
     }, {
-      "thread" : "exeris-flow--1312812316291940626--8362977291405903242",
-      "count" : 5
-    }, {
-      "thread" : "exeris-flow--209157148332772197--7089341026650466602",
-      "count" : 4
-    }, {
-      "thread" : "exeris-flow--8642810317574161366--4848016181663961901",
-      "count" : 3
-    }, {
-      "thread" : "exeris-flow-6419982390775068567--5565970375878253400",
-      "count" : 3
-    }, {
-      "thread" : "ForkJoinPool-1-worker-4",
+      "thread" : "exeris-flow-429296517538790309--4871888424032502130",
       "count" : 2
     }, {
-      "thread" : "exeris-flow-7150707639613668672--6282058348997027640",
+      "thread" : "exeris-flow--7035875223459712606--9063221551442651656",
       "count" : 2
     }, {
-      "thread" : "exeris-flow--1739051988927432204--7469035999506349364",
+      "thread" : "exeris-flow-2494742920503243090--6003715445322188116",
       "count" : 2
     }, {
-      "thread" : "exeris-flow-9220505557765078759--5460295912905909360",
+      "thread" : "exeris-flow-5019682593617557930--5821663461064146680",
+      "count" : 2
+    }, {
+      "thread" : "exeris-flow-139104213829564472--7036171203818605677",
+      "count" : 2
+    }, {
+      "thread" : "exeris-flow--8732593820881177843--8503602183836837267",
+      "count" : 2
+    }, {
+      "thread" : "exeris-flow--3001495582074978798--7832183167434883654",
+      "count" : 2
+    }, {
+      "thread" : "exeris-flow--5839549807960313012--7138338850617196661",
       "count" : 2
     } ],
     "topClasses" : [ {
       "class" : "java.lang.VirtualThread",
-      "count" : 638
+      "count" : 629
     }, {
       "class" : "java.util.concurrent.ConcurrentHashMap$Node",
-      "count" : 521
-    }, {
-      "class" : "[Ljava.util.concurrent.ConcurrentHashMap$Node;",
-      "count" : 272
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.FlowKey",
-      "count" : 262
-    }, {
-      "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$StepPlan",
-      "count" : 258
-    }, {
-      "class" : "java.util.concurrent.ConcurrentHashMap$ReservationNode",
-      "count" : 83
-    }, {
-      "class" : "jdk.internal.vm.StackChunk",
-      "count" : 77
-    }, {
-      "class" : "java.util.concurrent.ConcurrentHashMap",
-      "count" : 37
-    }, {
-      "class" : "org.h2.mvstore.tx.Transaction",
-      "count" : 18
-    }, {
-      "class" : "org.h2.command.Token$EndOfInputToken",
-      "count" : 18
+      "count" : 82
     }, {
       "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
-      "count" : 18
+      "count" : 28
     }, {
-      "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
+      "class" : "eu.exeris.kernel.core.flow.FlowKey",
+      "count" : 27
+    }, {
+      "class" : "java.util.BitSet",
+      "count" : 26
+    }, {
+      "class" : "java.util.HashMap$KeySet",
+      "count" : 24
+    }, {
+      "class" : "[Ljava.util.concurrent.ConcurrentHashMap$Node;",
+      "count" : 22
+    }, {
+      "class" : "java.util.concurrent.ConcurrentHashMap",
+      "count" : 21
+    }, {
+      "class" : "jdk.internal.vm.StackChunk",
+      "count" : 19
+    }, {
+      "class" : "java.lang.ThreadBuilders$VirtualThreadBuilder",
       "count" : 14
     }, {
-      "class" : "eu.exeris.kernel.community.events.CommunityEventLoop$$Lambda.0x00000000239ee470",
-      "count" : 8
-    }, {
-      "class" : "java.util.ArrayList",
-      "count" : 8
+      "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$StepPlan",
+      "count" : 14
     }, {
       "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance",
+      "count" : 11
+    }, {
+      "class" : "[Ljava.lang.Object;",
+      "count" : 8
+    }, {
+      "class" : "java.lang.Object",
+      "count" : 8
+    }, {
+      "class" : "eu.exeris.kernel.core.events.InMemoryEventBus$$Lambda.0x00000000209ec800",
       "count" : 6
     }, {
       "class" : "java.lang.VirtualThread$VThreadContinuation",
+      "count" : 6
+    }, {
+      "class" : "java.lang.VirtualThread$VThreadContinuation$1",
+      "count" : 6
+    }, {
+      "class" : "java.util.concurrent.ConcurrentHashMap$ReservationNode",
+      "count" : 6
+    }, {
+      "class" : "[Ljava.util.concurrent.ForkJoinTask;",
       "count" : 5
     }, {
-      "class" : "eu.exeris.kernel.core.security.jfr.SecurityJfrEvents$StorageContextDerivedEvent",
-      "count" : 4
-    }, {
-      "class" : "eu.exeris.kernel.core.events.InMemoryEventBus$$Lambda.0x00000000239ec800",
-      "count" : 4
-    }, {
-      "class" : "[Ljava.lang.Object;",
-      "count" : 4
-    }, {
-      "class" : "java.lang.ThreadBuilders$VirtualThreadBuilder",
-      "count" : 4
+      "class" : "java.util.concurrent.ForkJoinTask$RunnableExecuteAction",
+      "count" : 5
     } ],
     "phaseBoundaries" : [ {
       "subsystem" : "security",
       "test_class" : "CommunityCitadelGuardTckTest",
-      "file" : "CommunityCitadelGuardTckTest-Security-20261207-021402.jfr",
-      "start" : 1796609642096,
-      "end" : 1796609642100,
+      "file" : "CommunityCitadelGuardTckTest-Security-20261208-021233.jfr",
+      "start" : 1796695953865,
+      "end" : 1796695953866,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "security",
       "test_class" : "CommunityRequiresRoleZeroAllocTckTest",
-      "file" : "CommunityRequiresRoleZeroAllocTckTest-Security-20261207-021359.jfr",
-      "start" : 1796609639598,
-      "end" : 1796609639599,
+      "file" : "CommunityRequiresRoleZeroAllocTckTest-Security-20261208-021227.jfr",
+      "start" : 1796695948004,
+      "end" : 1796695948005,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "security",
       "test_class" : "CommunityStorageContextBridgeTckTest",
-      "file" : "CommunityStorageContextBridgeTckTest-Security-20261207-021402.jfr",
-      "start" : 1796609642138,
-      "end" : 1796609642141,
+      "file" : "CommunityStorageContextBridgeTckTest-Security-20261208-021233.jfr",
+      "start" : 1796695953908,
+      "end" : 1796695953910,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "eventbus",
       "test_class" : "CommunityEventBusZeroAllocTckTest",
-      "file" : "CommunityEventBusZeroAllocTckTest-EventBus-20261207-021403.jfr",
-      "start" : 1796609643047,
-      "end" : 1796609643241,
+      "file" : "CommunityEventBusZeroAllocTckTest-EventBus-20261208-021234.jfr",
+      "start" : 1796695954810,
+      "end" : 1796695955055,
       "thread_id" : 3,
       "iterations" : 100000
     }, {
       "subsystem" : "eventbus",
       "test_class" : "IsolationStampedPublish",
-      "file" : "IsolationStampedPublish-EventBus-20261207-021403.jfr",
-      "start" : 1796609643321,
-      "end" : 1796609643389,
+      "file" : "IsolationStampedPublish-EventBus-20261208-021235.jfr",
+      "start" : 1796695955144,
+      "end" : 1796695955222,
       "thread_id" : 3,
       "iterations" : 100000
     }, {
       "subsystem" : "flowengine",
       "test_class" : "CommunityFlowZeroAllocTckTest",
-      "file" : "CommunityFlowZeroAllocTckTest-FlowEngine-20261207-021418.jfr",
-      "start" : 1796609658250,
-      "end" : 1796609658355,
+      "file" : "CommunityFlowZeroAllocTckTest-FlowEngine-20261208-021249.jfr",
+      "start" : 1796695969358,
+      "end" : 1796695969446,
       "thread_id" : 3,
       "iterations" : 10000
     }, {
       "subsystem" : "persistence",
       "test_class" : "CommunityPersistenceZeroAllocTckTest",
-      "file" : "CommunityPersistenceZeroAllocTckTest-Persistence-20261207-021436.jfr",
-      "start" : 1796609676837,
-      "end" : 1796609676872,
+      "file" : "CommunityPersistenceZeroAllocTckTest-Persistence-20261208-021301.jfr",
+      "start" : 1796695981652,
+      "end" : 1796695981683,
       "thread_id" : 3,
       "iterations" : 1000
     }, {
       "subsystem" : "storagecontext",
       "test_class" : "CommunityStorageContextTckTest",
-      "file" : "CommunityStorageContextTckTest-StorageContext-20261207-021401.jfr",
-      "start" : 1796609641601,
-      "end" : 1796609641610,
+      "file" : "CommunityStorageContextTckTest-StorageContext-20261208-021233.jfr",
+      "start" : 1796695953426,
+      "end" : 1796695953433,
       "thread_id" : 3,
       "iterations" : 1000000
     }, {
       "subsystem" : "transport",
       "test_class" : "CommunityTransportZeroAllocMultiReactor2TckTest",
-      "file" : "CommunityTransportZeroAllocMultiReactor2TckTest-Transport-20261207-021235.jfr",
-      "start" : 1796609555875,
-      "end" : 1796609555883,
+      "file" : "CommunityTransportZeroAllocMultiReactor2TckTest-Transport-20261208-021112.jfr",
+      "start" : 1796695872661,
+      "end" : 1796695872665,
       "thread_id" : 3,
       "iterations" : 1000
     }, {
       "subsystem" : "transport",
       "test_class" : "CommunityTransportZeroAllocMultiReactor4TckTest",
-      "file" : "CommunityTransportZeroAllocMultiReactor4TckTest-Transport-20261207-021221.jfr",
-      "start" : 1796609541377,
-      "end" : 1796609541390,
+      "file" : "CommunityTransportZeroAllocMultiReactor4TckTest-Transport-20261208-021058.jfr",
+      "start" : 1796695858663,
+      "end" : 1796695858671,
       "thread_id" : 3,
       "iterations" : 1000
     }, {
       "subsystem" : "transport",
       "test_class" : "CommunityTransportZeroAllocTckTest",
-      "file" : "CommunityTransportZeroAllocTckTest-Transport-20261207-021219.jfr",
-      "start" : 1796609539330,
-      "end" : 1796609539336,
+      "file" : "CommunityTransportZeroAllocTckTest-Transport-20261208-021056.jfr",
+      "start" : 1796695856924,
+      "end" : 1796695856932,
       "thread_id" : 3,
       "iterations" : 1000
     }, {
       "subsystem" : "memory",
       "test_class" : "CommunityZeroGcJfrMonitorTckTest",
-      "file" : "CommunityZeroGcJfrMonitorTckTest-Memory-20261207-021343.jfr",
-      "start" : 1796609623804,
-      "end" : 1796609623806,
+      "file" : "CommunityZeroGcJfrMonitorTckTest-Memory-20261208-021213.jfr",
+      "start" : 1796695933596,
+      "end" : 1796695933599,
       "thread_id" : 3,
       "iterations" : 10000
     } ],
     "unattributed" : [ {
-      "file" : "pin-eventbus-steady-20261207-021402.jfr",
+      "file" : "pin-eventbus-steady-20261208-021234.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 60,
+      "events" : 35,
       "topClasses" : [ {
-        "class" : "java.lang.VirtualThread$VThreadContinuation$1",
-        "count" : 12
-      }, {
-        "class" : "[Ljava.lang.Object;",
-        "count" : 12
-      }, {
         "class" : "java.lang.VirtualThread",
-        "count" : 8
-      }, {
-        "class" : "java.lang.VirtualThread$VThreadContinuation",
-        "count" : 6
-      }, {
-        "class" : "java.util.concurrent.ConcurrentHashMap$Node",
-        "count" : 5
+        "count" : 20
       }, {
         "class" : "java.util.ImmutableCollections$List12",
-        "count" : 5
+        "count" : 6
       }, {
-        "class" : "java.util.ImmutableCollections$ListItr",
-        "count" : 4
+        "class" : "java.lang.VirtualThread$VThreadContinuation",
+        "count" : 2
       }, {
-        "class" : "eu.exeris.kernel.core.events.InMemoryEventBus$$Lambda.0x00000000239ec800",
-        "count" : 4
+        "class" : "eu.exeris.kernel.core.events.InMemoryEventBus$$Lambda.0x00000000209ec800",
+        "count" : 1
+      }, {
+        "class" : "java.lang.Object",
+        "count" : 1
       }, {
         "class" : "eu.exeris.kernel.core.events.jfr.EventBusPublishEvent",
         "count" : 1
       }, {
-        "class" : "java.lang.ThreadBuilders$VirtualThreadBuilder",
+        "class" : "[Ljava.util.HashMap$Node;",
+        "count" : 1
+      }, {
+        "class" : "java.util.HashMap",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$VThreadContinuation$1",
+        "count" : 1
+      }, {
+        "class" : "[B",
         "count" : 1
       } ]
     }, {
-      "file" : "pin-flowengine-steady-20261207-021417.jfr",
+      "file" : "pin-flowengine-steady-20261208-021248.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 61,
+      "events" : 29,
       "topClasses" : [ {
         "class" : "java.util.concurrent.ConcurrentHashMap$Node",
-        "count" : 10
+        "count" : 7
       }, {
-        "class" : "java.util.concurrent.ConcurrentHashMap$ReservationNode",
-        "count" : 6
-      }, {
-        "class" : "java.lang.VirtualThread$VThreadContinuation",
-        "count" : 6
-      }, {
-        "class" : "java.lang.VirtualThread$$Lambda.0x00000000231f15b8",
-        "count" : 5
-      }, {
-        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance",
+        "class" : "java.lang.VirtualThread",
         "count" : 4
+      }, {
+        "class" : "java.util.concurrent.ConcurrentHashMap",
+        "count" : 3
       }, {
         "class" : "eu.exeris.kernel.core.flow.FlowKey",
-        "count" : 4
+        "count" : 2
       }, {
-        "class" : "eu.exeris.kernel.core.flow.CoreFlowRuntime$$Lambda.0x0000000023b69c68",
-        "count" : 4
+        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance$Seed",
+        "count" : 2
       }, {
-        "class" : "eu.exeris.kernel.core.flow.RuntimeFlowContext",
-        "count" : 4
+        "class" : "java.util.LinkedHashMap",
+        "count" : 1
+      }, {
+        "class" : "java.util.HashMap$KeySet",
+        "count" : 1
       }, {
         "class" : "java.lang.String",
-        "count" : 3
+        "count" : 1
       }, {
-        "class" : "[B",
-        "count" : 3
+        "class" : "java.lang.VirtualThread$VThreadContinuation",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$$Lambda.0x00000000201f15b8",
+        "count" : 1
       } ]
     }, {
-      "file" : "pin-memory-steady-20261207-021343.jfr",
+      "file" : "pin-memory-steady-20261208-021213.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
       "events" : 61,
       "topClasses" : [ {
         "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
-        "count" : 26
+        "count" : 27
       }, {
         "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
         "count" : 25
       }, {
+        "class" : "[B",
+        "count" : 2
+      }, {
         "class" : "java.lang.VirtualThread",
-        "count" : 4
-      }, {
-        "class" : "java.lang.VirtualThread$VThreadContinuation",
-        "count" : 4
-      }, {
-        "class" : "java.util.HashMap$KeyIterator",
         "count" : 1
       }, {
-        "class" : "[B",
+        "class" : "java.lang.Object",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$VThreadContinuation",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$VThreadContinuation$1",
+        "count" : 1
+      }, {
+        "class" : "java.lang.VirtualThread$$Lambda.0x00000000201f15b8",
+        "count" : 1
+      }, {
+        "class" : "java.util.concurrent.ConcurrentHashMap$Node",
+        "count" : 1
+      }, {
+        "class" : "java.util.concurrent.ForkJoinTask$RunnableExecuteAction",
         "count" : 1
       } ]
     }, {
-      "file" : "pin-persistence-steady-20261207-021436.jfr",
+      "file" : "pin-persistence-steady-20261208-021301.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
       "events" : 60,
@@ -536,134 +551,131 @@
         "class" : "jdk.internal.vm.StackChunk",
         "count" : 26
       }, {
-        "class" : "java.util.ArrayList$Itr",
-        "count" : 6
+        "class" : "[Lcom.zaxxer.hikari.util.ConcurrentBag$IConcurrentBagEntry;",
+        "count" : 4
       }, {
-        "class" : "org.h2.index.DualIndex",
+        "class" : "[Ljava.lang.Object;",
         "count" : 3
       }, {
         "class" : "java.util.HashMap",
         "count" : 2
       }, {
-        "class" : "org.h2.command.query.Select",
+        "class" : "com.zaxxer.hikari.util.FastList",
         "count" : 2
       }, {
-        "class" : "java.util.ArrayList",
+        "class" : "org.h2.mvstore.db.ValueDataType",
         "count" : 2
       }, {
-        "class" : "[Ljava.lang.Object;",
-        "count" : 2
+        "class" : "java.util.HashSet",
+        "count" : 1
       }, {
-        "class" : "org.h2.command.query.Optimizer",
-        "count" : 2
+        "class" : "org.h2.index.DualCursor",
+        "count" : 1
       }, {
         "class" : "java.time.Instant",
-        "count" : 2
+        "count" : 1
       }, {
-        "class" : "java.lang.VirtualThread$VThreadContinuation",
-        "count" : 2
+        "class" : "org.h2.expression.ExpressionVisitor",
+        "count" : 1
       } ]
     }, {
-      "file" : "pin-tck064-client-recv-20261207-021451.jfr",
+      "file" : "pin-tck064-client-recv-20261208-021313.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 11,
+      "events" : 9,
       "topClasses" : [ {
+        "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
+        "count" : 2
+      }, {
         "class" : "jdk.internal.vm.StackChunk",
         "count" : 2
       }, {
         "class" : "[B",
-        "count" : 2
+        "count" : 1
       }, {
         "class" : "[Ljava.lang.Object;",
         "count" : 1
       }, {
-        "class" : "eu.exeris.kernel.community.transport.ChannelRuntimeRegistry$ChannelRuntimeState",
-        "count" : 1
-      }, {
-        "class" : "java.util.concurrent.ForkJoinTask$RunnableExecuteAction",
+        "class" : "eu.exeris.kernel.core.transport.jfr.ConnectionEstablishedEvent",
         "count" : 1
       }, {
         "class" : "[Ljava.util.HashMap$Node;",
         "count" : 1
       }, {
-        "class" : "java.util.LinkedHashMap$Entry",
-        "count" : 1
-      }, {
-        "class" : "java.util.HashMap$KeyIterator",
-        "count" : 1
-      }, {
-        "class" : "jdk.internal.classfile.impl.AbstractPoolEntry$Utf8EntryImpl",
+        "class" : "jdk.internal.classfile.impl.StackMapGenerator$Type",
         "count" : 1
       } ]
     }, {
-      "file" : "pin-transport-steady-20261207-021218.jfr",
+      "file" : "pin-transport-steady-20261208-021056.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 21,
+      "events" : 19,
       "topClasses" : [ {
         "class" : "jdk.internal.vm.StackChunk",
-        "count" : 12
+        "count" : 9
       }, {
-        "class" : "java.lang.String",
+        "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
         "count" : 2
       }, {
-        "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
+        "class" : "java.util.HashMap$Node",
         "count" : 1
       }, {
         "class" : "eu.exeris.kernel.community.transport.NativeTcpStreamPendingWrite",
         "count" : 1
       }, {
-        "class" : "[Ljava.util.HashMap$Node;",
+        "class" : "java.lang.String",
         "count" : 1
       }, {
-        "class" : "jdk.jfr.internal.SettingsManager$InternalSetting",
+        "class" : "java.util.ArrayList$Itr",
         "count" : 1
       }, {
-        "class" : "java.util.HashMap$KeyIterator",
+        "class" : "java.util.LinkedHashMap$Entry",
+        "count" : 1
+      }, {
+        "class" : "[B",
+        "count" : 1
+      }, {
+        "class" : "eu.exeris.kernel.tck.contract.AbstractSubsystemCarrierPinningTck$$Lambda.0x00000000204873f8",
         "count" : 1
       }, {
         "class" : "java.lang.VirtualThread",
-        "count" : 1
-      }, {
-        "class" : "java.util.concurrent.ConcurrentHashMap$Node",
         "count" : 1
       } ]
     }, {
       "file" : "surefire.jfr",
       "reason" : "no_marker_and_no_tck_filename",
       "windows" : 0,
-      "events" : 797,
+      "events" : 655,
       "topClasses" : [ {
         "class" : "[B",
-        "count" : 222
+        "count" : 177
       }, {
         "class" : "[Ljava.lang.Object;",
-        "count" : 60
+        "count" : 49
       }, {
         "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.SymbolTable$Entry",
-        "count" : 47
+        "count" : 49
       }, {
         "class" : "java.lang.String",
-        "count" : 45
+        "count" : 46
       }, {
         "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.Label",
-        "count" : 35
-      }, {
-        "class" : "[Ljava.lang.classfile.constantpool.PoolEntry;",
-        "count" : 28
-      }, {
-        "class" : "[I",
         "count" : 26
       }, {
         "class" : "java.util.ArrayList",
-        "count" : 22
+        "count" : 23
+      }, {
+        "class" : "[I",
+        "count" : 21
+      }, {
+        "class" : "[Ljava.lang.classfile.constantpool.PoolEntry;",
+        "count" : 18
+      }, {
+        "class" : "[Ljava.lang.String;",
+        "count" : 11
       }, {
         "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.MethodWriter",
-        "count" : 19
-      }, {
-        "class" : "org.jacoco.agent.rt.internal_0d33b58.asm.Type",
-        "count" : 17
+        "count" : 10
       } ]
     } ]
   }
