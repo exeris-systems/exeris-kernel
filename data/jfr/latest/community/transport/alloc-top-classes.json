@@ -5,7 +5,7 @@
   "count" : 4,
   "events" : 4,
   "samples" : 2,
-  "sample_weight_bytes" : 523016,
+  "sample_weight_bytes" : 506624,
   "tlab_refills" : 2,
   "tlab_bytes" : 524288,
   "outside_tlab" : 0,
@@ -19,13 +19,13 @@
     "other" : 0
   }
 }, {
-  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
-  "kind" : "jdk",
+  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
+  "kind" : "panama",
   "category" : "production",
   "count" : 2,
   "events" : 2,
   "samples" : 1,
-  "sample_weight_bytes" : 261544,
+  "sample_weight_bytes" : 261560,
   "tlab_refills" : 1,
   "tlab_bytes" : 262144,
   "outside_tlab" : 0,
@@ -33,9 +33,9 @@
   "by_kind" : {
     "exeris" : 0,
     "loom" : 0,
-    "panama" : 0,
+    "panama" : 2,
     "array" : 0,
-    "jdk" : 2,
+    "jdk" : 0,
     "other" : 0
   }
 } ]
