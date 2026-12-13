@@ -1,13 +1,33 @@
 [ {
+  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
+  "kind" : "jdk",
+  "category" : "production",
+  "count" : 22,
+  "events" : 22,
+  "samples" : 11,
+  "sample_weight_bytes" : 869528,
+  "tlab_refills" : 11,
+  "tlab_bytes" : 822056,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 22,
+    "other" : 0
+  }
+}, {
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "kind" : "exeris",
   "category" : "production",
   "count" : 20,
   "events" : 20,
   "samples" : 10,
-  "sample_weight_bytes" : 1374928,
+  "sample_weight_bytes" : 736320,
   "tlab_refills" : 10,
-  "tlab_bytes" : 1381520,
+  "tlab_bytes" : 797120,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
