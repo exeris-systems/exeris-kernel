@@ -1,385 +1,385 @@
 [ {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
+  "type" : "jdk.ObjectAllocationSample",
+  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
+  "thread" : "main",
+  "threadId" : 3,
+  "size" : 84840,
+  "sizeKind" : "sample_weight",
+  "kind" : "jdk",
+  "category" : "production",
+  "owner" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
+  "stackId" : "stk_0001"
+}, {
+  "t" : 1797387095903,
+  "type" : "jdk.ObjectAllocationInNewTLAB",
+  "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
+  "thread" : "main",
+  "threadId" : 3,
+  "size" : 85416,
+  "sizeKind" : "tlab_size",
+  "kind" : "jdk",
+  "category" : "production",
+  "owner" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
+  "stackId" : "stk_0001"
+}, {
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91080,
+  "size" : 84760,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853227,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095903,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84872,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 58576,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 57936,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853228,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095904,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095905,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095905,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095905,
   "type" : "jdk.ObjectAllocationSample",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91120,
+  "size" : 84864,
   "sizeKind" : "sample_weight",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 }, {
-  "t" : 1797300853229,
+  "t" : 1797387095905,
   "type" : "jdk.ObjectAllocationInNewTLAB",
   "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
   "thread" : "main",
   "threadId" : 3,
-  "size" : 91760,
+  "size" : 85488,
   "sizeKind" : "tlab_size",
   "kind" : "exeris",
   "category" : "production",
   "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
-}, {
-  "t" : 1797300853229,
-  "type" : "jdk.ObjectAllocationSample",
-  "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
-  "thread" : "main",
-  "threadId" : 3,
-  "size" : 91120,
-  "sizeKind" : "sample_weight",
-  "kind" : "exeris",
-  "category" : "production",
-  "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
-}, {
-  "t" : 1797300853229,
-  "type" : "jdk.ObjectAllocationInNewTLAB",
-  "class" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer",
-  "thread" : "main",
-  "threadId" : 3,
-  "size" : 91760,
-  "sizeKind" : "tlab_size",
-  "kind" : "exeris",
-  "category" : "production",
-  "owner" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-  "stackId" : "stk_0001"
+  "stackId" : "stk_0002"
 } ]
