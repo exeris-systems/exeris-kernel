@@ -1,0 +1,101 @@
+[ {
+  "class" : "java.util.HashMap$Node",
+  "kind" : "jdk",
+  "category" : "test_harness",
+  "count" : 213,
+  "events" : 213,
+  "samples" : 59,
+  "sample_weight_bytes" : 15431608,
+  "tlab_refills" : 154,
+  "tlab_bytes" : 40370176,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 213,
+    "other" : 0
+  }
+}, {
+  "class" : "[Ljava.util.HashMap$Node;",
+  "kind" : "array",
+  "category" : "test_harness",
+  "count" : 203,
+  "events" : 203,
+  "samples" : 63,
+  "sample_weight_bytes" : 16443168,
+  "tlab_refills" : 140,
+  "tlab_bytes" : 36700160,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 203,
+    "jdk" : 0,
+    "other" : 0
+  }
+}, {
+  "class" : "java.util.ImmutableCollections$ListItr",
+  "kind" : "jdk",
+  "category" : "test_harness",
+  "count" : 91,
+  "events" : 91,
+  "samples" : 26,
+  "sample_weight_bytes" : 22482584,
+  "tlab_refills" : 65,
+  "tlab_bytes" : 17039360,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 91,
+    "other" : 0
+  }
+}, {
+  "class" : "[Ljava.lang.Object;",
+  "kind" : "array",
+  "category" : "test_harness",
+  "count" : 88,
+  "events" : 88,
+  "samples" : 25,
+  "sample_weight_bytes" : 39468256,
+  "tlab_refills" : 63,
+  "tlab_bytes" : 16515072,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 88,
+    "jdk" : 0,
+    "other" : 0
+  }
+}, {
+  "class" : "java.util.ArrayList$Itr",
+  "kind" : "jdk",
+  "category" : "test_harness",
+  "count" : 14,
+  "events" : 14,
+  "samples" : 7,
+  "sample_weight_bytes" : 1830896,
+  "tlab_refills" : 7,
+  "tlab_bytes" : 1835008,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 14,
+    "other" : 0
+  }
+} ]
