@@ -4169,6 +4169,77 @@ This is a genuine product-SPI gap rather than a stylistic one. Request/response 
 
 ---
 
+### Flow: A Durable Saga Does Not Survive a Restart Intact (surfaced 2026-12-22)
+
+**Gap:** Snapshots persist a flow's position, but an instance that parks and is restored after a restart does not finish as it would have without one. Seven defects make up the gap:
+- Startup never enumerates parked instances, although ADR-013 §6 says it does, so nothing restores them (#867).
+- Two engines over one snapshot store can both resume one instance (#671).
+- A park carries no wake-at time, and the flow timeout counts the time spent parked (#874).
+- A step and its snapshot carry no isolation scope, so a tenant-scoped step runs unscoped (#873).
+- `maxRetries` is stored and never read: a throwing step is compensated on its first failure (#865).
+- Closing the engine interrupts running steps and compensates their instances (#866).
+- Flow persistence boots without its table and then fails every schedule (#868).
+
+**Owner:** Flow subsystem.
+
+**Resolution:** one ADR for the isolation scope of an instance, the wake-at time, retry and the restart contract, so that `FlowSnapshot` and the snapshot table change once. #671 lands before #867: restoring at startup without an owner fence would let two engines resume the same instance.
+
+**Merge Gate:** an end-to-end test on PostgreSQL in which a tenant-scoped saga parks, the process is killed, and a second boot completes it with no effect applied twice; TCK cases for retry before compensation, for a step interrupted by shutdown, and for restoration at startup; a boot without the snapshot table fails and names it.
+
+**1.0 disposition:** **1.0-blocking**, due in the first release candidate.
+
+**Status (v1.0): NOT STARTED.** The seven issues above are open.
+
+---
+
+### Events: A Handler Does Not Run Under Its Publisher's Isolation Scope (surfaced 2026-12-22)
+
+**Gap:** `EventBus.publish` runs each handler on a virtual thread that inherits no binding. The publisher's tenant reaches the handler only as an ordinal, and `IsolationKeyRegistry` has no lookup from ordinal to key. `subscribeScoped` (ADR-101) needs the tenant when the subscription is made, which a subscriber composed at boot does not have.
+
+**Owner:** Events subsystem.
+
+**Resolution:** dispatch binds the publisher's isolation scope around the handler, on the in-memory and the brokered path alike. Request-scoped resources do not travel with it (#872).
+
+**Merge Gate:** the event-bus TCK holds every binding to it: a handler of a scoped event observes the publisher's scope, a handler of an unscoped event observes none, and neither observes the publisher's request session.
+
+**1.0 disposition:** **1.0-blocking**, due in the first release candidate.
+
+**Status (v1.0): NOT STARTED.**
+
+---
+
+### Persistence: A Nested `executeManaged` Depends on Where the Caller Runs (surfaced 2026-12-22)
+
+**Gap:** Inside an HTTP request a nested `executeManaged` reuses the pinned connection and is refused with SQLSTATE `25001`. Outside a request it opens a second connection and commits independently. `TransactionalExecutor` states neither (#870).
+
+**Owner:** Persistence subsystem.
+
+**Resolution:** one stated rule for a nested call, the same in both settings. Whether the default joins or refuses is decided with the fix.
+
+**Merge Gate:** a TCK case runs the same nested call with and without a request session and expects one outcome; Community binding green.
+
+**1.0 disposition:** **1.0-blocking**, due in the first release candidate.
+
+**Status (v1.0): NOT STARTED.**
+
+---
+
+### HTTP Client: Outbound TLS Cannot Be Stated Per Client Through the SPI (surfaced 2026-12-22)
+
+**Gap:** `HttpProvider.createClientEngine(HttpConfig)` cannot say whether the peer speaks TLS. The Community driver uses verified TLS whenever a crypto provider is bound, so a client for a plain-HTTP peer fails in the handshake. The overload that takes a requirement is on the Community class, and the only other switch is process-wide (#871).
+
+**Owner:** HTTP subsystem.
+
+**Resolution:** an additive SPI way to state the outbound TLS requirement per client engine. An unstated requirement keeps today's behaviour, and a stated requirement for verified TLS never falls back to plaintext.
+
+**Merge Gate:** an integration test on a kernel with a bound crypto provider in which one client reaches a plain-HTTP peer and another a TLS peer; the SPI gate reports the change as additive.
+
+**1.0 disposition:** **1.0-blocking**, due in the first release candidate.
+
+**Status (v1.0): NOT STARTED.**
+
+---
+
 ### Cross-Cutting: Operational Limits With No Configuration Path (surfaced 2026-07-31)
 
 **Gap:** Several protective limits are compile-time constants with no key, no override, and no way to disable them. They are reasonable *defaults* and poor *only settings* — a deployment cannot raise one for scale, lower one for a constrained node, or switch one off to measure something else.
