@@ -7,9 +7,6 @@ package eu.exeris.kernel.community.bootstrap;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.sun.net.httpserver.HttpServer;
-import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.domain.JavaMethodCall;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
 import eu.exeris.kernel.community.security.CommunitySecurityProvider;
 import eu.exeris.kernel.community.telemetry.CommunityJfrEventCatalogue;
@@ -31,11 +28,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -189,12 +193,11 @@ class CommunitySecuritySubsystemJwksTest {
 
         @Test
         @DisplayName("start() builds the key set after the JFR warm-up, its last fallible step")
-        void keySetIsBuiltAfterTheWarmUp() {
-            JavaMethod start = new ClassFileImporter().importClasses(CommunitySecuritySubsystem.class)
-                    .get(CommunitySecuritySubsystem.class).getMethod("start");
+        void keySetIsBuiltAfterTheWarmUp() throws IOException {
+            List<CodeElement> start = startCode();
 
-            int warmUp = firstCallLine(start, CommunityJfrEventCatalogue.class, "warmHotPath");
-            int keySet = firstCallLine(start, DeferredSecurityProvider.class, "start");
+            int warmUp = firstCall(start, CommunityJfrEventCatalogue.class, "warmHotPath");
+            int keySet = firstCall(start, DeferredSecurityProvider.class, "start");
 
             assertThat(keySet)
                     .as("shutdown() stops only a running subsystem: a warm-up that failed after the key "
@@ -248,13 +251,29 @@ class CommunitySecuritySubsystemJwksTest {
         }
     }
 
-    private static int firstCallLine(JavaMethod method, Class<?> owner, String name) {
-        return method.getMethodCallsFromSelf().stream()
-                .filter(call -> call.getTargetOwner().isEquivalentTo(owner) && name.equals(call.getName()))
-                .mapToInt(JavaMethodCall::getLineNumber)
-                .min()
-                .orElseThrow(() -> new AssertionError(method.getFullName() + " never calls "
-                        + owner.getSimpleName() + "." + name));
+    // Read with the JDK's own class-file API: on this line ArchUnit cannot import the class.
+    private static List<CodeElement> startCode() throws IOException {
+        try (InputStream in = CommunitySecuritySubsystem.class
+                .getResourceAsStream(CommunitySecuritySubsystem.class.getSimpleName() + ".class")) {
+            return ClassFile.of().parse(in.readAllBytes()).methods().stream()
+                    .filter(method -> "start".equals(method.methodName().stringValue())
+                            && "()V".equals(method.methodType().stringValue()))
+                    .findFirst()
+                    .flatMap(MethodModel::code)
+                    .orElseThrow(() -> new AssertionError("CommunitySecuritySubsystem declares no start()"))
+                    .elementList();
+        }
+    }
+
+    private static int firstCall(List<CodeElement> code, Class<?> owner, String name) {
+        for (int i = 0; i < code.size(); i++) {
+            if (code.get(i) instanceof InvokeInstruction call
+                    && call.owner().asSymbol().equals(owner.describeConstable().orElseThrow())
+                    && name.equals(call.name().stringValue())) {
+                return i;
+            }
+        }
+        throw new AssertionError("start() never calls " + owner.getSimpleName() + "." + name);
     }
 
     private static MapConfigProvider config(Map<String, String> strings) {
