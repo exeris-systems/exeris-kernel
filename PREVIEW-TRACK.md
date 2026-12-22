@@ -227,7 +227,7 @@ Central, provisions JDK 25, and its tag trigger accepts only a strict `vMAJOR.MI
 `release.yml` from this branch cannot compile `--release 28`, so it is not a check of anything here.
 
 **Consumers depend on a cut, not on this branch.** `eu.exeris.preview:*:0.12.0` is what a preview
-adopter pins; `0.13.0-SNAPSHOT` is what a local `mvn clean install` from this branch produces.
+adopter pins; `0.13.2-SNAPSHOT` is what a local `mvn clean install` from this branch produces.
 
 ## Keeping this line in sync with `development/*`
 
@@ -378,6 +378,31 @@ have).
 
 `EventBusZeroAllocTck`'s same-instance check asserts with `isSameAs` on `EventDescriptor`, a value
 record here: it passes, but cannot tell an equal copy from the published instance on this line.
+
+### The v0.13.2 merge-up: the patch releases, in one merge
+
+`v0.13.2` contains `v0.13.1`, and `v0.13.0` is an ancestor here, so one merge of the v0.13.2 commit
+brings both. **13 conflicted files, all poms**, on `<version>` and on `eu.exeris.preview` beside it.
+No `preview/v0.13.0` is cut: the line goes from `0.12.0` to `0.13.2`.
+
+**What merged cleanly and was wrong here:**
+
+- **`close()` and `EventLoop.stop()` from a manual-commit Kafka handler deadlocked.** `KafkaEventEngine`
+  recognised such a call by thread identity, and here `publishAndAwait` runs each handler in a subtask
+  the loop thread is joining, so the call waited for the loop until its bound ran out. The loop now
+  binds a `ScopedValue` that the subtasks inherit, as `BootSession` does, and either thread is
+  recognised.
+- **`KafkaManualCommitTest` asserted that the handler runs on the poll thread.** Here it asserts the
+  subtask; the contract, that the batch commit follows every handler, is unchanged.
+- **`CommunitySecuritySubsystemJwksTest` read a class through ArchUnit**, which imports nothing at major
+  72. The one case that did so reads the method's code with `java.lang.classfile` here, so the check
+  that the key set is built after the JFR warm-up still runs on this line.
+- **Two new records without the modifier**: `CommunityJwksSettings` and `KafkaFramedTopics.Snapshot`.
+  Neither hits a disqualifier; the `AtomicReference` that holds the snapshot is only read and set, so
+  no comparison depends on its identity.
+- **Mechanism statements** in `docs/subsystems/events.md` and the `KafkaEventEngine` Javadoc said that
+  manual-mode handlers run on the loop thread. They now say that the loop waits for them. The v0.13.2
+  release notes keep their text, which describes the distributed artifact.
 
 ## Still to do on this line
 
