@@ -141,7 +141,11 @@ final class KafkaEventLog {
         return true;
     }
 
-    private static Properties consumerProps(KafkaEventConfig config) {
+    /**
+     * Builds the throwaway scan consumer's properties; it deliberately applies no
+     * {@code consumerOverrides} and no {@code clientId} from the config.
+     */
+    /* default */ static Properties consumerProps(KafkaEventConfig config) {
         Properties props = new Properties();
         props.put("bootstrap.servers",         config.bootstrapServers());
         props.put("group.id",                  "exeris-eventlog-scan-" + UUID.randomUUID());
