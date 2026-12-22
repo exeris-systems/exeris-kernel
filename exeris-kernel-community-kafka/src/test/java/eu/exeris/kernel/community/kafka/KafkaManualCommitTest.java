@@ -28,7 +28,7 @@ import static eu.exeris.kernel.community.kafka.KafkaLoopTestSupport.TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Manual-commit mode: the commit follows the handlers on the poll thread, a failure ends the loop
+ * Manual-commit mode: the commit follows the handlers the poll thread waits for, a failure ends the loop
  * without committing the batch, and auto mode never commits by hand.
  */
 @DisplayName("Kafka engine — manual commit after handlers")

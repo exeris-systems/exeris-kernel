@@ -392,8 +392,9 @@ No `preview/v0.13.0` is cut: the line goes from `0.12.0` to `0.13.2`.
   the loop thread is joining, so the call waited for the loop until its bound ran out. The loop now
   binds a `ScopedValue` that the subtasks inherit, as `BootSession` does, and either thread is
   recognised.
-- **`KafkaManualCommitTest` asserted that the handler runs on the poll thread.** Here it asserts the
-  subtask; the contract, that the batch commit follows every handler, is unchanged.
+- **`KafkaManualCommitTest` and `CommunityKafkaRawRecordIT` asserted that handlers run on the poll
+  thread.** Here they assert the subtasks; the contract, that the batch commit follows every handler,
+  is unchanged. The second is tagged `integration`, so only the Kafka gate reaches it.
 - **`CommunitySecuritySubsystemJwksTest` read a class through ArchUnit**, which imports nothing at major
   72. The one case that did so reads the method's code with `java.lang.classfile` here, so the check
   that the key set is built after the JFR warm-up still runs on this line.

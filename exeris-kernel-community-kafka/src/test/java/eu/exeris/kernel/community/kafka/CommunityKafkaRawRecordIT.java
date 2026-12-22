@@ -576,7 +576,7 @@ class CommunityKafkaRawRecordIT {
         assertThat(first.stats().failedTotal()).isEqualTo(1L);
         assertThat(first.stats().loopRunning()).isFalse();
         assertThat(first.loop().isRunning()).isFalse();
-        assertThat(handlerThreads).hasSize(1);
+        assertThat(handlerThreads).as("one subtask per event, up to and including the failing one").hasSize(k + 1);
         assertThat(firstTags).doesNotContain(k);
         first.close();
         assertThat(committed(group, framedTopic).getOrDefault(new TopicPartition(framedTopic, 0), 0L))
