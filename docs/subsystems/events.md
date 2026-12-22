@@ -292,7 +292,7 @@ shutdown described below.
 
 | | Auto (default) | Manual (`enable.auto.commit=false`) |
 |:--|:--|:--|
-| A framed record reaches its handlers | through `publish` onto the internal bus: fire-and-forget, one virtual thread per handler | through `publishAndAwait` on the loop thread: the handlers run one after another on it |
+| A framed record reaches its handlers | through `publish` onto the internal bus: fire-and-forget, one virtual thread per handler | through `publishAndAwait` from the loop thread, which waits for every handler: they run one after another on it on the distributed line, and each in a subtask on `preview` |
 | Offsets are committed | by the Kafka client, on its own schedule and when the consumer closes | by `commitAsync()` after every non-empty batch whose records were all handled, and by a final `commitSync` on a clean stop |
 | A handler throws | the loop does not see it, and the record's offset is committed in due course | the loop ends without committing the batch, and `EventEngineStats.failedTotal()` counts the event |
 | Guarantee on consumption | at-most-once | at-least-once |
@@ -316,10 +316,10 @@ once if the loop has already died), and `KafkaConsumerLoopFailedEvent` is emitte
 through `close()` or `EventLoop.stop()` is not a failure. In both modes a raw record handler or a
 rebalance listener that throws ends the loop.
 
-**Manual-mode handlers run on the loop thread, and that has consequences.** They hold up polling: a
+**The loop waits for manual-mode handlers, and that has consequences.** They hold up polling: a
 batch whose handlers together run past the consumer's `max.poll.interval.ms` gets the consumer evicted
 from its group. A handler that waits for another event this same loop would deliver deadlocks, because
-the loop that would deliver it is blocked in that handler. The loop thread, like the handler threads
+the loop that would deliver it is waiting for that handler. The loop thread, like the handler threads
 the auto mode starts, carries none of the kernel's `ScopedValue` bindings.
 
 **Shutdown.** `close()` is terminal (a later `start()` throws `IllegalStateException`) and idempotent,
@@ -330,9 +330,9 @@ consumer, after which the caller closes the producer. The commit, the consumer c
 close are each bounded by `closeTimeout` (`events.kafka.close-timeout-ms`, 30 s by default); the flush
 is not. `close()` and `EventLoop.stop()` wait for the loop thread for up to twice `closeTimeout`, plus
 one poll timeout, plus one second; a loop still running then is interrupted, and that interrupt is not
-reported as a failure. Called from the loop thread itself (a handler or a failure listener), `close()`
-does not wait, and the loop thread closes the producer when it ends. `EventLoop.stop()` from the loop
-thread does not wait either; a `start()` issued while that loop is still closing its consumer throws
+reported as a failure. Called from a handler the loop is waiting for or from a failure listener,
+`close()` does not wait, and the loop thread closes the producer when it ends. `EventLoop.stop()` called
+from there does not wait either; a `start()` issued while that loop is still closing its consumer throws
 `EventEngineException` (`EX-EVENT-6001`). Up to 0.13.1 the loop was
 interrupted at once, `stop()` waited for it at most 5 s, and the producer was closed with no time bound.
 

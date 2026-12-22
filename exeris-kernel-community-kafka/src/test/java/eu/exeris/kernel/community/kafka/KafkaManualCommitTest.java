@@ -62,9 +62,9 @@ class KafkaManualCommitTest {
     }
 
     @Test
-    @DisplayName("the batch commit is observed only after the handlers, which run on the poll thread")
+    @DisplayName("the batch commit is observed only after the handlers, which the poll thread waits for")
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
-    void commitFollowsHandlersOnThePollThread() throws Exception {
+    void commitFollowsAwaitedHandlers() throws Exception {
         AtomicReference<Thread> handlerThread = new AtomicReference<>();
         RecordingConsumer consumer = start(true, true, (descriptor, payload) -> {
             try (payload) {
@@ -78,7 +78,9 @@ class KafkaManualCommitTest {
         assertThat(log.awaitCall("consumer.commitAsync", WAIT)).as("the batch is committed").isTrue();
 
         assertThat(log.snapshot()).startsWith("handler", "handler", "consumer.commitAsync");
-        assertThat(handlerThread.get()).as("handler runs on the loop thread").isSameAs(consumer.pollThread());
+        assertThat(handlerThread.get()).as("handler runs in a subtask of the loop's scope")
+                .isNotSameAs(consumer.pollThread());
+        assertThat(handlerThread.get().isVirtual()).isTrue();
         assertThat(engine.stats().processedTotal()).isEqualTo(2L);
         assertThat(engine.loopFailure()).isEmpty();
     }

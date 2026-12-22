@@ -142,6 +142,26 @@ class KafkaCloseOrderTest {
     }
 
     @Test
+    @DisplayName("EventLoop.stop() from inside an awaited handler only signals the loop")
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    void stopFromAnAwaitedHandler() throws Exception {
+        build(true, Duration.ofSeconds(5), (descriptor, payload) -> {
+            try (payload) {
+                engine.loop().stop();
+                log.add("handler returned");
+            }
+        });
+        consumer.deliver(KafkaLoopTestSupport.frame());
+        engine.start();
+
+        assertThat(log.awaitCall("consumer.close", WAIT)).as("the loop stopped").isTrue();
+
+        assertThat(log.snapshot()).isEqualTo(List.of("handler returned", "consumer.commitAsync",
+                "producer.flush", "consumer.commitSync", "consumer.close"));
+        assertThat(engine.loopFailure()).isEmpty();
+    }
+
+    @Test
     @DisplayName("a consumer whose close blocks past closeTimeout still lets close() return and close the producer")
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
     void blockedConsumerCloseIsEscalated() throws Exception {

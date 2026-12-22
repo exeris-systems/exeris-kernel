@@ -97,7 +97,7 @@ import java.util.function.Function;
  * each record is published onto the in-process bus fire-and-forget and the Kafka client commits on
  * its own schedule, which is at-most-once on the consume side: a handler that fails after the
  * record was handed over loses it. In manual mode each record is delivered with
- * {@link EventBus#publishAndAwait} on the poll thread, and the loop calls {@code commitAsync()}
+ * {@link EventBus#publishAndAwait} from the poll thread, which waits for every handler, and the loop calls {@code commitAsync()}
  * after every non-empty batch whose records were all handled; any failure ends the loop without
  * committing that batch (see {@link #loopFailure()}), so the batch is redelivered, and a final
  * {@code commitSync} runs on a clean stop. At-least-once covers <em>consumption</em>, not the output
@@ -283,15 +283,15 @@ public final class KafkaEventEngine implements EventEngine {
      * consumer close) for a time derived from {@link KafkaEventConfig#closeTimeout()}, interrupting
      * it as an escalation when it does not finish, then closes the producer. Terminal and
      * idempotent; also closes the producer of an engine that was never started. Called from the loop
-     * thread itself (a handler or a failure listener), it does not wait: the loop thread closes the
-     * producer when it ends.
+     * thread (a raw handler or a failure listener), or from a handler the loop is waiting for in
+     * manual-commit mode, it does not wait: the loop thread closes the producer when it ends.
      */
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        if (loop.isLoopThread()) {
+        if (loop.loopAwaitsCaller()) {
             loop.closeProducerOnExit(closeTimeout);
             loop.stop();
             return;
@@ -657,6 +657,11 @@ public final class KafkaEventEngine implements EventEngine {
         // The extra time, beyond the bounded shutdown steps, that close() waits for the loop thread.
         private static final Duration JOIN_SLACK = Duration.ofSeconds(1);
 
+        // The loop whose batch the current thread is handling. Bound in manual-commit mode only: there
+        // publishAndAwait forks each handler into a subtask, which inherits the binding, and the loop
+        // thread waits for it. A stop requested by such a handler must not wait for the loop in turn.
+        private static final ScopedValue<ConsumerLoop> AWAITING_LOOP = ScopedValue.newInstance();
+
         private final String              engineName;
         private final KafkaEventConfig    config;
         private final KafkaEventRegistry  registry;
@@ -736,9 +741,12 @@ public final class KafkaEventEngine implements EventEngine {
             }
             stopping.set(false);
             String threadName = "exeris-kafka-consumer-" + config.consumerGroupId();
+            Runnable body = manualCommit
+                    ? () -> ScopedValue.where(AWAITING_LOOP, this).run(this::run)
+                    : this::run;
             Thread thread = config.loopThread() == KafkaEventConfig.LoopThread.PLATFORM
-                    ? Thread.ofPlatform().name(threadName).daemon(true).unstarted(this::run)
-                    : Thread.ofVirtual().name(threadName).unstarted(this::run);
+                    ? Thread.ofPlatform().name(threadName).daemon(true).unstarted(body)
+                    : Thread.ofVirtual().name(threadName).unstarted(body);
             // Published before it runs, so a stop() racing the start always finds the thread to join.
             loopThread.set(thread);
             thread.start();
@@ -749,7 +757,7 @@ public final class KafkaEventEngine implements EventEngine {
          * consumer: the loop sees the flag within one poll timeout, and handlers in flight finish.
          * If it has not finished after a time derived from the close timeout, the thread is
          * interrupted as an escalation (and what that causes is not a failure). From the loop
-         * thread itself it only signals.
+         * thread itself, or from a handler the loop is waiting for, it only signals.
          */
         @Override
         public void stop() {
@@ -759,7 +767,7 @@ public final class KafkaEventEngine implements EventEngine {
                 return;
             }
             LockSupport.unpark(thread);
-            if (thread.equals(Thread.currentThread())) {
+            if (loopAwaitsCaller()) {
                 return;
             }
             Duration wait = closeTimeout.multipliedBy(2L).plus(config.consumerPollTimeout()).plus(JOIN_SLACK);
@@ -775,8 +783,11 @@ public final class KafkaEventEngine implements EventEngine {
             }
         }
 
-        /* default */ boolean isLoopThread() {
-            return Thread.currentThread().equals(loopThread.get());
+        // True on the loop thread and in a handler subtask it is joining: waiting for the loop from
+        // either would deadlock.
+        /* default */ boolean loopAwaitsCaller() {
+            return Thread.currentThread().equals(loopThread.get())
+                    || AWAITING_LOOP.isBound() && AWAITING_LOOP.get().equals(this);
         }
 
         /* default */ void closeProducerOnExit(Duration timeout) {
@@ -1091,7 +1102,7 @@ public final class KafkaEventEngine implements EventEngine {
             KafkaHeapEventPayload payload =
                     KafkaHeapEventPayload.wrap(KafkaEventCodec.decodePayloadSegment(frame));
             if (manualCommit) {
-                // On this thread, so the commit that follows the batch cannot precede a handler.
+                // Awaited on this thread, so the commit that follows the batch cannot precede a handler.
                 try {
                     localDelegate.publishAndAwait(descriptor, payload);
                 } catch (EventBusException ex) {
