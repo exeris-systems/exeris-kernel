@@ -1,7 +1,7 @@
 {
   "meta" : {
     "schema" : 2,
-    "generated" : "2026-12-21T08:38:21.410602568Z",
+    "generated" : "2026-12-22T02:26:33.704970106Z",
     "jdk" : "25.0.4",
     "commit" : "2c7d02a85fd81be7a589ecf08ebd92e5acd26a60",
     "branch" : "main"
@@ -11,7 +11,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CoreBootstrapZeroAllocTckTest-Bootstrap-20261221-082105.jfr",
+        "file" : "CoreBootstrapZeroAllocTckTest-Bootstrap-20261222-020829.jfr",
         "test_class" : "CoreBootstrapZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -27,7 +27,7 @@
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 544,
+      "total_events" : 581,
       "owned" : {
         "production" : {
           "events" : 0,
@@ -47,9 +47,9 @@
           }
         },
         "test_harness" : {
-          "events" : 544,
-          "samples" : 120,
-          "sample_weight_bytes" : 76316736,
+          "events" : 581,
+          "samples" : 157,
+          "sample_weight_bytes" : 110817504,
           "tlab_refills" : 424,
           "tlab_bytes" : 111149056,
           "outside_tlab" : 0,
@@ -58,8 +58,8 @@
             "exeris" : 0,
             "loom" : 0,
             "panama" : 0,
-            "array" : 155,
-            "jdk" : 389,
+            "array" : 166,
+            "jdk" : 415,
             "other" : 0
           }
         },
@@ -104,7 +104,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 2,
       "recordings" : [ {
-        "file" : "CoreCitadelGuardTckTest-Security-20261221-082250.jfr",
+        "file" : "CoreCitadelGuardTckTest-Security-20261222-021015.jfr",
         "test_class" : "CoreCitadelGuardTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -114,13 +114,13 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
           "exeris_events_on_workload_thread" : 0,
-          "allocated_bytes_delta" : 136,
-          "bytes_per_iteration" : 0.0136,
+          "allocated_bytes_delta" : 288,
+          "bytes_per_iteration" : 0.0288,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       }, {
-        "file" : "CoreStorageContextBridgeTckTest-Security-20261221-082250.jfr",
+        "file" : "CoreStorageContextBridgeTckTest-Security-20261222-021015.jfr",
         "test_class" : "CoreStorageContextBridgeTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -130,8 +130,8 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
           "exeris_events_on_workload_thread" : 2,
-          "allocated_bytes_delta" : 400984,
-          "bytes_per_iteration" : 40.0984,
+          "allocated_bytes_delta" : 400832,
+          "bytes_per_iteration" : 40.0832,
           "satisfied" : true,
           "not_measured_reason" : null
         }
@@ -141,7 +141,7 @@
         "production" : {
           "events" : 2,
           "samples" : 1,
-          "sample_weight_bytes" : 261552,
+          "sample_weight_bytes" : 261560,
           "tlab_refills" : 1,
           "tlab_bytes" : 262144,
           "outside_tlab" : 0,
@@ -211,7 +211,7 @@
         "frame" : "eu.exeris.kernel.core.security.jfr.SecurityJfrEvents.emitStorageContextDerived(SecurityJfrEvents.java:296)",
         "events" : 2,
         "samples" : 1,
-        "sample_weight_bytes" : 261552,
+        "sample_weight_bytes" : 261560,
         "tlab_refills" : 1,
         "tlab_bytes" : 262144,
         "outside_tlab" : 0,
@@ -230,7 +230,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CoreFlowZeroAllocTckTest-FlowEngine-20261221-082240.jfr",
+        "file" : "CoreFlowZeroAllocTckTest-FlowEngine-20261222-021005.jfr",
         "test_class" : "CoreFlowZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -239,29 +239,29 @@
           "budget_per_iteration" : 10,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
-          "exeris_events_on_workload_thread" : 29,
-          "allocated_bytes_delta" : 12259672,
-          "bytes_per_iteration" : 1225.9672,
+          "exeris_events_on_workload_thread" : 20,
+          "allocated_bytes_delta" : 12231376,
+          "bytes_per_iteration" : 1223.1376,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 80,
+      "total_events" : 78,
       "owned" : {
         "production" : {
-          "events" : 80,
+          "events" : 78,
           "samples" : 30,
-          "sample_weight_bytes" : 7225728,
-          "tlab_refills" : 50,
-          "tlab_bytes" : 12361384,
+          "sample_weight_bytes" : 7558352,
+          "tlab_refills" : 48,
+          "tlab_bytes" : 12295688,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 29,
-            "loom" : 37,
+            "exeris" : 20,
+            "loom" : 38,
             "panama" : 0,
-            "array" : 2,
-            "jdk" : 12,
+            "array" : 5,
+            "jdk" : 15,
             "other" : 0
           }
         },
@@ -320,10 +320,10 @@
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:835)",
         "events" : 30,
-        "samples" : 13,
-        "sample_weight_bytes" : 3157720,
-        "tlab_refills" : 17,
-        "tlab_bytes" : 3962912,
+        "samples" : 11,
+        "sample_weight_bytes" : 2589104,
+        "tlab_refills" : 19,
+        "tlab_bytes" : 4980736,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
@@ -336,84 +336,16 @@
         }
       }, {
         "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.fromContext(RuntimeFlowInstance.java:165)",
-        "events" : 12,
+        "events" : 10,
         "samples" : 4,
-        "sample_weight_bytes" : 919912,
-        "tlab_refills" : 8,
-        "tlab_bytes" : 2097152,
+        "sample_weight_bytes" : 1046064,
+        "tlab_refills" : 6,
+        "tlab_bytes" : 1427944,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 12,
+          "exeris" : 10,
           "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:834)",
-        "events" : 9,
-        "samples" : 4,
-        "sample_weight_bytes" : 1046184,
-        "tlab_refills" : 5,
-        "tlab_bytes" : 1184528,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 5,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 2,
-          "jdk" : 2,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:838)",
-        "events" : 8,
-        "samples" : 3,
-        "sample_weight_bytes" : 784632,
-        "tlab_refills" : 5,
-        "tlab_bytes" : 1310720,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 4,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 4,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.newInstance(RuntimeFlowInstance.java:154)",
-        "events" : 8,
-        "samples" : 3,
-        "sample_weight_bytes" : 784528,
-        "tlab_refills" : 5,
-        "tlab_bytes" : 1184632,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 8,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:833)",
-        "events" : 3,
-        "samples" : 1,
-        "sample_weight_bytes" : 9632,
-        "tlab_refills" : 2,
-        "tlab_bytes" : 524288,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 3,
           "panama" : 0,
           "array" : 0,
           "jdk" : 0,
@@ -421,62 +353,130 @@
         }
       }, {
         "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.schedule(CoreFlowRuntime.java:389)",
-        "events" : 3,
-        "samples" : 0,
-        "sample_weight_bytes" : 0,
+        "events" : 8,
+        "samples" : 4,
+        "sample_weight_bytes" : 1046216,
+        "tlab_refills" : 4,
+        "tlab_bytes" : 1048576,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 2,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 6,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:838)",
+        "events" : 6,
+        "samples" : 3,
+        "sample_weight_bytes" : 784624,
         "tlab_refills" : 3,
         "tlab_bytes" : 786432,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 4,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 2,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:834)",
+        "events" : 5,
+        "samples" : 1,
+        "sample_weight_bytes" : 261568,
+        "tlab_refills" : 4,
+        "tlab_bytes" : 1048576,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
           "exeris" : 1,
           "loom" : 0,
           "panama" : 0,
-          "array" : 0,
+          "array" : 2,
           "jdk" : 2,
           "other" : 0
         }
       }, {
-        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:59)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261560,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 2,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:836)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261560,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 2,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:143)",
-        "events" : 2,
-        "samples" : 0,
-        "sample_weight_bytes" : 0,
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.newInstance(RuntimeFlowInstance.java:154)",
+        "events" : 4,
+        "samples" : 2,
+        "sample_weight_bytes" : 523008,
         "tlab_refills" : 2,
         "tlab_bytes" : 524288,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 4,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 0,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:150)",
+        "events" : 4,
+        "samples" : 2,
+        "sample_weight_bytes" : 523120,
+        "tlab_refills" : 2,
+        "tlab_bytes" : 524288,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 4,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:833)",
+        "events" : 4,
+        "samples" : 1,
+        "sample_weight_bytes" : 261528,
+        "tlab_refills" : 3,
+        "tlab_bytes" : 786432,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 4,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 0,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.fromContext(RuntimeFlowInstance.java:174)",
+        "events" : 3,
+        "samples" : 1,
+        "sample_weight_bytes" : 261552,
+        "tlab_refills" : 2,
+        "tlab_bytes" : 381984,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 3,
+          "jdk" : 0,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.FlowKey.from(FlowKey.java:26)",
+        "events" : 2,
+        "samples" : 1,
+        "sample_weight_bytes" : 261568,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
@@ -488,7 +488,7 @@
           "other" : 0
         }
       }, {
-        "frame" : "eu.exeris.kernel.core.flow.FlowKey.from(FlowKey.java:26)",
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:143)",
         "events" : 1,
         "samples" : 0,
         "sample_weight_bytes" : 0,
@@ -504,13 +504,30 @@
           "jdk" : 0,
           "other" : 0
         }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:836)",
+        "events" : 1,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 1,
+          "other" : 0
+        }
       } ]
     },
     "crypto" : {
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CoreOffHeapTlsEngineZeroAllocTckTest-Crypto-20261221-082306.jfr",
+        "file" : "CoreOffHeapTlsEngineZeroAllocTckTest-Crypto-20261222-021031.jfr",
         "test_class" : "CoreOffHeapTlsEngineZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -520,8 +537,8 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
           "exeris_events_on_workload_thread" : 0,
-          "allocated_bytes_delta" : 152,
-          "bytes_per_iteration" : 0.0152,
+          "allocated_bytes_delta" : 80,
+          "bytes_per_iteration" : 0.008,
           "satisfied" : true,
           "not_measured_reason" : null
         }
@@ -603,7 +620,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CorePersistenceZeroAllocTckTest-Persistence-20261221-082057.jfr",
+        "file" : "CorePersistenceZeroAllocTckTest-Persistence-20261222-020820.jfr",
         "test_class" : "CorePersistenceZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -696,7 +713,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CoreTelemetryZeroAllocTckTest-Telemetry-20261221-082056.jfr",
+        "file" : "CoreTelemetryZeroAllocTckTest-Telemetry-20261222-020819.jfr",
         "test_class" : "CoreTelemetryZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -705,25 +722,25 @@
           "budget_per_iteration" : 2,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 100000,
-          "exeris_events_on_workload_thread" : 50,
+          "exeris_events_on_workload_thread" : 48,
           "allocated_bytes_delta" : 6400320,
           "bytes_per_iteration" : 64.0032,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 50,
+      "total_events" : 48,
       "owned" : {
         "production" : {
-          "events" : 50,
-          "samples" : 25,
-          "sample_weight_bytes" : 6446016,
-          "tlab_refills" : 25,
-          "tlab_bytes" : 6460544,
+          "events" : 48,
+          "samples" : 24,
+          "sample_weight_bytes" : 6277608,
+          "tlab_refills" : 24,
+          "tlab_bytes" : 6291456,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 50,
+            "exeris" : 48,
             "loom" : 0,
             "panama" : 0,
             "array" : 0,
@@ -785,15 +802,15 @@
       },
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.core.telemetry.JfrTelemetrySink.emitLifecycle(JfrTelemetrySink.java:171)",
-        "events" : 50,
-        "samples" : 25,
-        "sample_weight_bytes" : 6446016,
-        "tlab_refills" : 25,
-        "tlab_bytes" : 6460544,
+        "events" : 48,
+        "samples" : 24,
+        "sample_weight_bytes" : 6277608,
+        "tlab_refills" : 24,
+        "tlab_bytes" : 6291456,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 50,
+          "exeris" : 48,
           "loom" : 0,
           "panama" : 0,
           "array" : 0,
@@ -808,7 +825,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 3,
       "recordings" : [ {
-        "file" : "CommunityCitadelGuardTckTest-Security-20261221-082445.jfr",
+        "file" : "CommunityCitadelGuardTckTest-Security-20261222-021241.jfr",
         "test_class" : "CommunityCitadelGuardTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -824,7 +841,7 @@
           "not_measured_reason" : null
         }
       }, {
-        "file" : "CommunityRequiresRoleZeroAllocTckTest-Security-20261221-082448.jfr",
+        "file" : "CommunityRequiresRoleZeroAllocTckTest-Security-20261222-021245.jfr",
         "test_class" : "CommunityRequiresRoleZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -840,7 +857,7 @@
           "not_measured_reason" : null
         }
       }, {
-        "file" : "CommunityStorageContextBridgeTckTest-Security-20261221-082446.jfr",
+        "file" : "CommunityStorageContextBridgeTckTest-Security-20261222-021242.jfr",
         "test_class" : "CommunityStorageContextBridgeTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -849,25 +866,25 @@
           "budget_per_iteration" : 1,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
-          "exeris_events_on_workload_thread" : 4,
+          "exeris_events_on_workload_thread" : 2,
           "allocated_bytes_delta" : 400752,
           "bytes_per_iteration" : 40.0752,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 4,
+      "total_events" : 2,
       "owned" : {
         "production" : {
-          "events" : 4,
-          "samples" : 2,
-          "sample_weight_bytes" : 523096,
-          "tlab_refills" : 2,
-          "tlab_bytes" : 524288,
+          "events" : 2,
+          "samples" : 1,
+          "sample_weight_bytes" : 261536,
+          "tlab_refills" : 1,
+          "tlab_bytes" : 262144,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 4,
+            "exeris" : 2,
             "loom" : 0,
             "panama" : 0,
             "array" : 0,
@@ -929,15 +946,15 @@
       },
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.core.security.jfr.SecurityJfrEvents.emitStorageContextDerived(SecurityJfrEvents.java:296)",
-        "events" : 4,
-        "samples" : 2,
-        "sample_weight_bytes" : 523096,
-        "tlab_refills" : 2,
-        "tlab_bytes" : 524288,
+        "events" : 2,
+        "samples" : 1,
+        "sample_weight_bytes" : 261536,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 4,
+          "exeris" : 2,
           "loom" : 0,
           "panama" : 0,
           "array" : 0,
@@ -950,7 +967,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 2,
       "recordings" : [ {
-        "file" : "CommunityEventBusZeroAllocTckTest-EventBus-20261221-082537.jfr",
+        "file" : "CommunityEventBusZeroAllocTckTest-EventBus-20261222-021337.jfr",
         "test_class" : "CommunityEventBusZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -960,13 +977,13 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 100000,
           "exeris_events_on_workload_thread" : 2,
-          "allocated_bytes_delta" : 67019456,
-          "bytes_per_iteration" : 670.19456,
+          "allocated_bytes_delta" : 67011896,
+          "bytes_per_iteration" : 670.11896,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       }, {
-        "file" : "IsolationStampedPublish-EventBus-20261221-082538.jfr",
+        "file" : "IsolationStampedPublish-EventBus-20261222-021337.jfr",
         "test_class" : "IsolationStampedPublish",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -975,38 +992,38 @@
           "budget_per_iteration" : 4,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 100000,
-          "exeris_events_on_workload_thread" : 3,
-          "allocated_bytes_delta" : 69619528,
-          "bytes_per_iteration" : 696.19528,
+          "exeris_events_on_workload_thread" : 2,
+          "allocated_bytes_delta" : 69937336,
+          "bytes_per_iteration" : 699.37336,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 644,
+      "total_events" : 641,
       "owned" : {
         "production" : {
-          "events" : 644,
-          "samples" : 120,
-          "sample_weight_bytes" : 31368992,
-          "tlab_refills" : 524,
-          "tlab_bytes" : 137363456,
+          "events" : 640,
+          "samples" : 117,
+          "sample_weight_bytes" : 30508672,
+          "tlab_refills" : 523,
+          "tlab_bytes" : 136997824,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 5,
-            "loom" : 583,
+            "exeris" : 4,
+            "loom" : 581,
             "panama" : 0,
-            "array" : 1,
+            "array" : 0,
             "jdk" : 55,
             "other" : 0
           }
         },
         "test_harness" : {
-          "events" : 0,
+          "events" : 1,
           "samples" : 0,
           "sample_weight_bytes" : 0,
-          "tlab_refills" : 0,
-          "tlab_bytes" : 0,
+          "tlab_refills" : 1,
+          "tlab_bytes" : 262144,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
@@ -1014,7 +1031,7 @@
             "loom" : 0,
             "panama" : 0,
             "array" : 0,
-            "jdk" : 0,
+            "jdk" : 1,
             "other" : 0
           }
         },
@@ -1055,36 +1072,19 @@
       },
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.core.events.InMemoryEventBus.publish(InMemoryEventBus.java:185)",
-        "events" : 643,
-        "samples" : 120,
-        "sample_weight_bytes" : 31368992,
+        "events" : 640,
+        "samples" : 117,
+        "sample_weight_bytes" : 30508672,
         "tlab_refills" : 523,
-        "tlab_bytes" : 137101312,
+        "tlab_bytes" : 136997824,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 5,
-          "loom" : 583,
+          "exeris" : 4,
+          "loom" : 581,
           "panama" : 0,
           "array" : 0,
           "jdk" : 55,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.events.InMemoryEventBus.resolveSlots(InMemoryEventBus.java:460)",
-        "events" : 1,
-        "samples" : 0,
-        "sample_weight_bytes" : 0,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 1,
-          "jdk" : 0,
           "other" : 0
         }
       } ]
@@ -1093,7 +1093,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CommunityFlowZeroAllocTckTest-FlowEngine-20261221-082435.jfr",
+        "file" : "CommunityFlowZeroAllocTckTest-FlowEngine-20261222-021231.jfr",
         "test_class" : "CommunityFlowZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1102,29 +1102,29 @@
           "budget_per_iteration" : 10,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
-          "exeris_events_on_workload_thread" : 18,
-          "allocated_bytes_delta" : 11369464,
-          "bytes_per_iteration" : 1136.9464,
+          "exeris_events_on_workload_thread" : 19,
+          "allocated_bytes_delta" : 12283152,
+          "bytes_per_iteration" : 1228.3152,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 62,
+      "total_events" : 52,
       "owned" : {
         "production" : {
-          "events" : 62,
-          "samples" : 15,
-          "sample_weight_bytes" : 3467912,
-          "tlab_refills" : 47,
-          "tlab_bytes" : 11326360,
+          "events" : 52,
+          "samples" : 4,
+          "sample_weight_bytes" : 1045792,
+          "tlab_refills" : 48,
+          "tlab_bytes" : 12563584,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 18,
-            "loom" : 24,
+            "exeris" : 19,
+            "loom" : 19,
             "panama" : 0,
-            "array" : 4,
-            "jdk" : 16,
+            "array" : 3,
+            "jdk" : 11,
             "other" : 0
           }
         },
@@ -1182,11 +1182,11 @@
       },
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:835)",
-        "events" : 16,
+        "events" : 15,
         "samples" : 3,
-        "sample_weight_bytes" : 575400,
-        "tlab_refills" : 13,
-        "tlab_bytes" : 3268080,
+        "sample_weight_bytes" : 784224,
+        "tlab_refills" : 12,
+        "tlab_bytes" : 3145728,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
@@ -1194,37 +1194,71 @@
           "loom" : 15,
           "panama" : 0,
           "array" : 0,
-          "jdk" : 1,
+          "jdk" : 0,
           "other" : 0
         }
       }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:834)",
-        "events" : 13,
-        "samples" : 4,
-        "sample_weight_bytes" : 1046192,
-        "tlab_refills" : 9,
-        "tlab_bytes" : 2359296,
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.fromContext(RuntimeFlowInstance.java:165)",
+        "events" : 6,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 6,
+        "tlab_bytes" : 1572864,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
           "exeris" : 6,
           "loom" : 0,
           "panama" : 0,
-          "array" : 1,
-          "jdk" : 6,
+          "array" : 0,
+          "jdk" : 0,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:838)",
+        "events" : 5,
+        "samples" : 1,
+        "sample_weight_bytes" : 261568,
+        "tlab_refills" : 4,
+        "tlab_bytes" : 1029248,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 3,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 2,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.FlowKey.from(FlowKey.java:26)",
+        "events" : 5,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 5,
+        "tlab_bytes" : 1310720,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 5,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 0,
           "other" : 0
         }
       }, {
         "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.newInstance(RuntimeFlowInstance.java:154)",
-        "events" : 8,
-        "samples" : 2,
-        "sample_weight_bytes" : 523000,
-        "tlab_refills" : 6,
-        "tlab_bytes" : 1173040,
+        "events" : 4,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 4,
+        "tlab_bytes" : 1048576,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 8,
+          "exeris" : 4,
           "loom" : 0,
           "panama" : 0,
           "array" : 0,
@@ -1233,57 +1267,6 @@
         }
       }, {
         "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.schedule(CoreFlowRuntime.java:389)",
-        "events" : 8,
-        "samples" : 3,
-        "sample_weight_bytes" : 784672,
-        "tlab_refills" : 5,
-        "tlab_bytes" : 1064688,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 2,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 6,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:833)",
-        "events" : 7,
-        "samples" : 2,
-        "sample_weight_bytes" : 523120,
-        "tlab_refills" : 5,
-        "tlab_bytes" : 1101960,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 7,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:838)",
-        "events" : 3,
-        "samples" : 1,
-        "sample_weight_bytes" : 15528,
-        "tlab_refills" : 2,
-        "tlab_bytes" : 524288,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 2,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 1,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.fromContext(RuntimeFlowInstance.java:174)",
         "events" : 3,
         "samples" : 0,
         "sample_weight_bytes" : 0,
@@ -1292,15 +1275,32 @@
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 0,
+          "exeris" : 2,
           "loom" : 0,
           "panama" : 0,
-          "array" : 3,
-          "jdk" : 0,
+          "array" : 0,
+          "jdk" : 1,
           "other" : 0
         }
       }, {
-        "frame" : "eu.exeris.kernel.core.flow.FlowKey.from(FlowKey.java:26)",
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:834)",
+        "events" : 3,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 3,
+        "tlab_bytes" : 786432,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 1,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 1,
+          "jdk" : 1,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.fromContext(RuntimeFlowInstance.java:174)",
         "events" : 2,
         "samples" : 0,
         "sample_weight_bytes" : 0,
@@ -1309,10 +1309,10 @@
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 2,
+          "exeris" : 0,
           "loom" : 0,
           "panama" : 0,
-          "array" : 0,
+          "array" : 2,
           "jdk" : 0,
           "other" : 0
         }
@@ -1333,13 +1333,98 @@
           "jdk" : 2,
           "other" : 0
         }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:59)",
+        "events" : 2,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 2,
+        "tlab_bytes" : 524288,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 2,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:150)",
+        "events" : 2,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 2,
+        "tlab_bytes" : 524288,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 2,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:58)",
+        "events" : 1,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 1,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.RuntimeFlowInstance.<init>(RuntimeFlowInstance.java:143)",
+        "events" : 1,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 1,
+          "loom" : 0,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 0,
+          "other" : 0
+        }
+      }, {
+        "frame" : "eu.exeris.kernel.core.flow.CoreFlowRuntime.launch(CoreFlowRuntime.java:833)",
+        "events" : 1,
+        "samples" : 0,
+        "sample_weight_bytes" : 0,
+        "tlab_refills" : 1,
+        "tlab_bytes" : 262144,
+        "outside_tlab" : 0,
+        "outside_tlab_bytes" : 0,
+        "by_kind" : {
+          "exeris" : 0,
+          "loom" : 1,
+          "panama" : 0,
+          "array" : 0,
+          "jdk" : 0,
+          "other" : 0
+        }
       } ]
     },
     "persistence" : {
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CommunityPersistenceZeroAllocTckTest-Persistence-20261221-082342.jfr",
+        "file" : "CommunityPersistenceZeroAllocTckTest-Persistence-20261222-021114.jfr",
         "test_class" : "CommunityPersistenceZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1348,25 +1433,25 @@
           "budget_per_iteration" : 64,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 1000,
-          "exeris_events_on_workload_thread" : 8,
-          "allocated_bytes_delta" : 8492328,
-          "bytes_per_iteration" : 8492.328,
+          "exeris_events_on_workload_thread" : 0,
+          "allocated_bytes_delta" : 8484376,
+          "bytes_per_iteration" : 8484.376,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 66,
+      "total_events" : 64,
       "owned" : {
         "production" : {
-          "events" : 10,
-          "samples" : 5,
-          "sample_weight_bytes" : 1307744,
-          "tlab_refills" : 5,
-          "tlab_bytes" : 1310720,
+          "events" : 2,
+          "samples" : 1,
+          "sample_weight_bytes" : 261544,
+          "tlab_refills" : 1,
+          "tlab_bytes" : 262144,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 8,
+            "exeris" : 0,
             "loom" : 0,
             "panama" : 0,
             "array" : 0,
@@ -1392,20 +1477,20 @@
           }
         },
         "third_party" : {
-          "events" : 56,
-          "samples" : 28,
-          "sample_weight_bytes" : 7110392,
-          "tlab_refills" : 28,
-          "tlab_bytes" : 7127248,
+          "events" : 62,
+          "samples" : 31,
+          "sample_weight_bytes" : 8077224,
+          "tlab_refills" : 31,
+          "tlab_bytes" : 8095824,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
             "exeris" : 0,
             "loom" : 0,
             "panama" : 0,
-            "array" : 18,
-            "jdk" : 16,
-            "other" : 22
+            "array" : 10,
+            "jdk" : 28,
+            "other" : 24
           }
         },
         "no_owner" : {
@@ -1427,23 +1512,6 @@
         }
       },
       "top_production_frames" : [ {
-        "frame" : "eu.exeris.kernel.core.persistence.ConnectionAcquireEvent.commitAcquire(ConnectionAcquireEvent.java:109)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261544,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 2,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
         "frame" : "eu.exeris.kernel.community.persistence.CommunityPersistenceEngine.applyConnectionInterceptors(CommunityPersistenceEngine.java:240)",
         "events" : 2,
         "samples" : 1,
@@ -1460,64 +1528,13 @@
           "jdk" : 2,
           "other" : 0
         }
-      }, {
-        "frame" : "eu.exeris.kernel.community.persistence.jdbc.JdbcQueryResult.<init>(JdbcQueryResult.java:47)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261544,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 2,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.community.persistence.CommunityPersistenceEngine.resolvePoolForTenant(CommunityPersistenceEngine.java:379)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261568,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 2,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.community.persistence.jdbc.JdbcQueryResult.execute(JdbcQueryResult.java:53)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261544,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 2,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
       } ]
     },
     "storagecontext" : {
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CommunityStorageContextTckTest-StorageContext-20261221-082446.jfr",
+        "file" : "CommunityStorageContextTckTest-StorageContext-20261222-021242.jfr",
         "test_class" : "CommunityStorageContextTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1610,7 +1627,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 3,
       "recordings" : [ {
-        "file" : "CommunityTransportZeroAllocMultiReactor2TckTest-Transport-20261221-082517.jfr",
+        "file" : "CommunityTransportZeroAllocMultiReactor2TckTest-Transport-20261222-021316.jfr",
         "test_class" : "CommunityTransportZeroAllocMultiReactor2TckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1620,13 +1637,13 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 1000,
           "exeris_events_on_workload_thread" : 0,
-          "allocated_bytes_delta" : 305080,
-          "bytes_per_iteration" : 305.08,
+          "allocated_bytes_delta" : 305008,
+          "bytes_per_iteration" : 305.008,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       }, {
-        "file" : "CommunityTransportZeroAllocMultiReactor4TckTest-Transport-20261221-082517.jfr",
+        "file" : "CommunityTransportZeroAllocMultiReactor4TckTest-Transport-20261222-021316.jfr",
         "test_class" : "CommunityTransportZeroAllocMultiReactor4TckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1636,13 +1653,13 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 1000,
           "exeris_events_on_workload_thread" : 0,
-          "allocated_bytes_delta" : 305080,
-          "bytes_per_iteration" : 305.08,
+          "allocated_bytes_delta" : 305176,
+          "bytes_per_iteration" : 305.176,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       }, {
-        "file" : "CommunityTransportZeroAllocTckTest-Transport-20261221-082534.jfr",
+        "file" : "CommunityTransportZeroAllocTckTest-Transport-20261222-021333.jfr",
         "test_class" : "CommunityTransportZeroAllocTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1652,8 +1669,8 @@
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 1000,
           "exeris_events_on_workload_thread" : 2,
-          "allocated_bytes_delta" : 305080,
-          "bytes_per_iteration" : 305.08,
+          "allocated_bytes_delta" : 305008,
+          "bytes_per_iteration" : 305.008,
           "satisfied" : true,
           "not_measured_reason" : null
         }
@@ -1661,28 +1678,28 @@
       "total_events" : 6,
       "owned" : {
         "production" : {
-          "events" : 6,
-          "samples" : 3,
-          "sample_weight_bytes" : 784616,
-          "tlab_refills" : 3,
-          "tlab_bytes" : 786432,
+          "events" : 4,
+          "samples" : 2,
+          "sample_weight_bytes" : 523072,
+          "tlab_refills" : 2,
+          "tlab_bytes" : 524288,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
             "exeris" : 2,
             "loom" : 0,
-            "panama" : 2,
+            "panama" : 0,
             "array" : 0,
             "jdk" : 2,
             "other" : 0
           }
         },
         "test_harness" : {
-          "events" : 0,
-          "samples" : 0,
-          "sample_weight_bytes" : 0,
-          "tlab_refills" : 0,
-          "tlab_bytes" : 0,
+          "events" : 2,
+          "samples" : 1,
+          "sample_weight_bytes" : 261568,
+          "tlab_refills" : 1,
+          "tlab_bytes" : 262144,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
@@ -1691,7 +1708,7 @@
             "panama" : 0,
             "array" : 0,
             "jdk" : 0,
-            "other" : 0
+            "other" : 2
           }
         },
         "third_party" : {
@@ -1730,27 +1747,10 @@
         }
       },
       "top_production_frames" : [ {
-        "frame" : "eu.exeris.kernel.community.transport.NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(NativeTcpStreamPlainSocketIo.java:133)",
-        "events" : 2,
-        "samples" : 1,
-        "sample_weight_bytes" : 261560,
-        "tlab_refills" : 1,
-        "tlab_bytes" : 262144,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 0,
-          "panama" : 2,
-          "array" : 0,
-          "jdk" : 0,
-          "other" : 0
-        }
-      }, {
         "frame" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
         "events" : 2,
         "samples" : 1,
-        "sample_weight_bytes" : 261560,
+        "sample_weight_bytes" : 261568,
         "tlab_refills" : 1,
         "tlab_bytes" : 262144,
         "outside_tlab" : 0,
@@ -1767,7 +1767,7 @@
         "frame" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
         "events" : 2,
         "samples" : 1,
-        "sample_weight_bytes" : 261496,
+        "sample_weight_bytes" : 261504,
         "tlab_refills" : 1,
         "tlab_bytes" : 262144,
         "outside_tlab" : 0,
@@ -1786,7 +1786,7 @@
       "verdict" : "PASS",
       "measured_recordings" : 1,
       "recordings" : [ {
-        "file" : "CommunityZeroGcJfrMonitorTckTest-Memory-20261221-082418.jfr",
+        "file" : "CommunityZeroGcJfrMonitorTckTest-Memory-20261222-021202.jfr",
         "test_class" : "CommunityZeroGcJfrMonitorTckTest",
         "window_source" : "marker",
         "verdict" : "PASS",
@@ -1795,29 +1795,29 @@
           "budget_per_iteration" : 3,
           "budget_bytes_per_iteration" : -1.0,
           "iterations" : 10000,
-          "exeris_events_on_workload_thread" : 24,
-          "allocated_bytes_delta" : 1360000,
-          "bytes_per_iteration" : 136.0,
+          "exeris_events_on_workload_thread" : 66,
+          "allocated_bytes_delta" : 1360144,
+          "bytes_per_iteration" : 136.0144,
           "satisfied" : true,
           "not_measured_reason" : null
         }
       } ],
-      "total_events" : 44,
+      "total_events" : 66,
       "owned" : {
         "production" : {
-          "events" : 44,
-          "samples" : 22,
-          "sample_weight_bytes" : 1321208,
-          "tlab_refills" : 22,
-          "tlab_bytes" : 1333168,
+          "events" : 66,
+          "samples" : 33,
+          "sample_weight_bytes" : 1372920,
+          "tlab_refills" : 33,
+          "tlab_bytes" : 1394496,
           "outside_tlab" : 0,
           "outside_tlab_bytes" : 0,
           "by_kind" : {
-            "exeris" : 24,
+            "exeris" : 66,
             "loom" : 0,
             "panama" : 0,
             "array" : 0,
-            "jdk" : 20,
+            "jdk" : 0,
             "other" : 0
           }
         },
@@ -1875,36 +1875,19 @@
       },
       "top_production_frames" : [ {
         "frame" : "eu.exeris.kernel.community.memory.CommunityLoanedBuffer.allocateOwnedPooled(CommunityLoanedBuffer.java:109)",
-        "events" : 24,
-        "samples" : 12,
-        "sample_weight_bytes" : 708168,
-        "tlab_refills" : 12,
-        "tlab_bytes" : 714848,
+        "events" : 66,
+        "samples" : 33,
+        "sample_weight_bytes" : 1372920,
+        "tlab_refills" : 33,
+        "tlab_bytes" : 1394496,
         "outside_tlab" : 0,
         "outside_tlab_bytes" : 0,
         "by_kind" : {
-          "exeris" : 24,
+          "exeris" : 66,
           "loom" : 0,
           "panama" : 0,
           "array" : 0,
           "jdk" : 0,
-          "other" : 0
-        }
-      }, {
-        "frame" : "eu.exeris.kernel.community.memory.CommunityArenaShardPool$Bucket.offerIfBelow(CommunityArenaShardPool$Bucket.java:267)",
-        "events" : 20,
-        "samples" : 10,
-        "sample_weight_bytes" : 613040,
-        "tlab_refills" : 10,
-        "tlab_bytes" : 618320,
-        "outside_tlab" : 0,
-        "outside_tlab_bytes" : 0,
-        "by_kind" : {
-          "exeris" : 0,
-          "loom" : 0,
-          "panama" : 0,
-          "array" : 0,
-          "jdk" : 20,
           "other" : 0
         }
       } ]

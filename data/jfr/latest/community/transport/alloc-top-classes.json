@@ -1,11 +1,11 @@
 [ {
-  "class" : "jdk.internal.foreign.NativeMemorySegmentImpl",
-  "kind" : "panama",
-  "category" : "production",
+  "class" : "org.mockito.internal.util.concurrent.WeakConcurrentMap$LatentKey",
+  "kind" : "other",
+  "category" : "test_harness",
   "count" : 2,
   "events" : 2,
   "samples" : 1,
-  "sample_weight_bytes" : 261560,
+  "sample_weight_bytes" : 261568,
   "tlab_refills" : 1,
   "tlab_bytes" : 262144,
   "outside_tlab" : 0,
@@ -13,10 +13,10 @@
   "by_kind" : {
     "exeris" : 0,
     "loom" : 0,
-    "panama" : 2,
+    "panama" : 0,
     "array" : 0,
     "jdk" : 0,
-    "other" : 0
+    "other" : 2
   }
 }, {
   "class" : "java.util.concurrent.ConcurrentLinkedQueue$Node",
@@ -25,7 +25,7 @@
   "count" : 2,
   "events" : 2,
   "samples" : 1,
-  "sample_weight_bytes" : 261560,
+  "sample_weight_bytes" : 261568,
   "tlab_refills" : 1,
   "tlab_bytes" : 262144,
   "outside_tlab" : 0,
@@ -45,7 +45,7 @@
   "count" : 2,
   "events" : 2,
   "samples" : 1,
-  "sample_weight_bytes" : 261496,
+  "sample_weight_bytes" : 261504,
   "tlab_refills" : 1,
   "tlab_bytes" : 262144,
   "outside_tlab" : 0,
