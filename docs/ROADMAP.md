@@ -4220,7 +4220,7 @@ This is a genuine product-SPI gap rather than a stylistic one. Request/response 
 
 **1.0 disposition:** **1.0-blocking**, due in the first release candidate.
 
-**Status (v1.0): DONE.** `AbstractNestedTransactionTck`, bound in Community over a pinning and a non-pinning engine.
+**Status (v1.0): DONE.** `AbstractNestedTransactionTck`, bound in Community over a pinning and a non-pinning engine. A host can ask about pinning through `PersistenceEngine.connectionAffinity` (#822).
 
 ---
 

@@ -9,6 +9,7 @@ import com.zaxxer.hikari.pool.HikariPool;
 import eu.exeris.kernel.community.persistence.jdbc.JdbcPersistenceConnection;
 import eu.exeris.kernel.core.persistence.PersistenceEngineBootstrapEvent;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
+import eu.exeris.kernel.spi.persistence.ConnectionAffinity;
 import eu.exeris.kernel.spi.persistence.ConnectionInterceptor;
 import eu.exeris.kernel.spi.persistence.EngineStats;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
@@ -55,9 +56,10 @@ import java.util.concurrent.atomic.AtomicReference;
 // the request-scope session-box, the per-tenant pool registry, the interceptor chain,
 // and the admission controller through one PersistenceEngine façade. Further
 // decomposition (lifecycle vs. acquisition vs. admission) is the candidate if the
-// WMC / method count stays above the gate threshold. PMD.CouplingBetweenObjects is not
-// suppressed: PMD reports it as unnecessary against this surface.
-@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.GodClass", "PMD.TooManyMethods"})
+// WMC / method count stays above the gate threshold. PMD.CouplingBetweenObjects is the same
+// façade role seen as imports: each PersistenceEngine member brings its SPI type with it.
+@SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.CyclomaticComplexity", "PMD.GodClass",
+        "PMD.TooManyMethods"})
 final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalConnectionSource {
 
     /**
@@ -207,6 +209,34 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         }
 
         return openPhysicalConnection(storageContext, tenantKey, snapshot);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>{@code PINNED} while a request session of this engine is bound and either holds no
+     * connection yet or holds one under the context's scope key. {@code INDEPENDENT} with no
+     * session bound, with another engine's, or under another scope key. {@code UNKNOWN} where the
+     * open would fail: a closed engine, a released request session, or a {@code DEDICATED} context
+     * naming no configured datasource.
+     */
+    @Override
+    public ConnectionAffinity connectionAffinity(StorageContext storageContext) {
+        Objects.requireNonNull(storageContext, "storageContext must not be null");
+        if (closed || storageContext.strategy() == StorageContext.IsolationStrategy.DEDICATED
+                && storageContext.dataSourceKey().filter(config.dedicatedDataSources()::containsKey).isEmpty()) {
+            return ConnectionAffinity.UNKNOWN;
+        }
+        PersistenceSessionBox requestBox = PersistenceSessionBox.currentOrNull();
+        if (requestBox == null || !requestBox.belongsTo(this)) {
+            return ConnectionAffinity.INDEPENDENT;
+        }
+        if (requestBox.isReleased()) {
+            return ConnectionAffinity.UNKNOWN;
+        }
+        return requestBox.wouldServe(selectTenantKey(storageContext))
+                ? ConnectionAffinity.PINNED
+                : ConnectionAffinity.INDEPENDENT;
     }
 
     private JdbcPersistenceConnection openPhysicalConnection(StorageContext storageContext,

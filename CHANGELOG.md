@@ -20,6 +20,10 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 - **A nested `TransactionalExecutor` call joins the enclosing transaction (behaviour, stable `spi.persistence`).** A call made inside a managed transaction, on its thread and over the same engine, runs on that connection, in and out of a request. Outside a request a nested `executeManaged` used to commit on a second connection; on a request route it was refused with `25001` and rolled the outer transaction back, so a caller that caught the refusal had its later statements autocommit. Now: an exception leaving a joined call makes the transaction rollback-only, so the outermost call rolls back and throws (`25P02`) even if it was caught; retry happens only at the outermost level; `query()` and read sessions inside a transaction see its uncommitted rows; a stronger isolation, `execute()` or a different `StorageContext` is refused (`25001`), as is a read-write call in a read-only transaction (`25006`). An executor no longer rolls back a transaction it did not begin: it refuses (`25001`) and leaves it. No signature changes; see `MIGRATION.md`.
 
+### Added
+
+- **`PersistenceEngine.connectionAffinity(StorageContext)` and `ConnectionAffinity` (stable `spi.persistence`, additive).** Says whether an open on the calling thread would return the connection pinned to the current scope (`PINNED`), a connection of the caller's own (`INDEPENDENT`), or cannot be told (`UNKNOWN`, the default), without opening one. Community implements it; a released request session answers `UNKNOWN`.
+
 ### Added — verification
 
 - **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.

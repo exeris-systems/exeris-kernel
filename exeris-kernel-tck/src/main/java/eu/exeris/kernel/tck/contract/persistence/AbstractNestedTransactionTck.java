@@ -6,6 +6,7 @@ package eu.exeris.kernel.tck.contract.persistence;
 
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
+import eu.exeris.kernel.spi.persistence.ConnectionAffinity;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
 import eu.exeris.kernel.spi.persistence.TransactionIsolation;
@@ -468,6 +469,27 @@ public abstract class AbstractNestedTransactionTck {
                 failure -> assertThat(failure.rawArgs()[0]).isEqualTo("40001")));
 
         assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("connectionAffinity() never contradicts what an open does, and acquires nothing")
+    void connectionAffinity() {
+        ConnectionAffinity truth =
+                pinsConnection() ? ConnectionAffinity.PINNED : ConnectionAffinity.INDEPENDENT;
+
+        inEngineScope(engine, () -> {
+            int activeBefore = engine.stats().activeConnections();
+            ConnectionAffinity beforeAnyOpen =
+                    engine.connectionAffinity(ImmutableStorageContext.GLOBAL);
+            assertThat(engine.stats().activeConnections()).isEqualTo(activeBefore);
+            assertThat(beforeAnyOpen).isIn(truth, ConnectionAffinity.UNKNOWN);
+            try (PersistenceConnection held = engine.openConnection()) {
+                assertThat(held.isOpen()).isTrue();
+                assertThat(engine.connectionAffinity(ImmutableStorageContext.GLOBAL))
+                        .isEqualTo(beforeAnyOpen);
+            }
+        });
+        assertThatThrownBy(() -> engine.connectionAffinity(null)).isInstanceOf(NullPointerException.class);
     }
 
     private void failInJoinedCallAndCatch(TransactionalExecutor tx) {

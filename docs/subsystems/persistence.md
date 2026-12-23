@@ -327,6 +327,21 @@ binds a `PersistenceSessionBox` for the request; the first persistence call acqu
 connection, every later call reuses it, and `box.release()` in the handler's
 `finally` returns it to the pool.
 
+### Asking whether a connection is pinned (since 1.0)
+
+`PersistenceEngine.connectionAffinity(storageContext)` answers, without opening anything, whether
+`openConnection(storageContext)` on this thread would return the connection pinned to the current
+scope. A host that must suspend a transaction uses it to refuse before any inner work runs.
+
+| Answer | Community engine |
+|:--|:--|
+| `PINNED` | A request session of this engine is bound, and holds no connection yet or holds one under the context's scope key. |
+| `INDEPENDENT` | No request session (no request, or a `LONG_RUNNING` route), another engine's session, or another scope key. |
+| `UNKNOWN` | The open would fail: closed engine, released request session, or a `DEDICATED` key with no datasource. |
+
+`UNKNOWN` is also the SPI default, so a driver or decorator that does not implement the question is
+never read as `INDEPENDENT`. The answer reports pinning, not whether a transaction is open.
+
 ### The promise is scoped to `PROMPT` routes (ADR-077, since 0.12)
 
 `PROMPT` is what every `RouteRequirement` factory returns, so a route that declares nothing

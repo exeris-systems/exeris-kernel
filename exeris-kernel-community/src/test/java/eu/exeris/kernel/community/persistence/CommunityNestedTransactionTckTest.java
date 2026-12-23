@@ -6,15 +6,20 @@ package eu.exeris.kernel.community.persistence;
 
 import eu.exeris.kernel.core.persistence.TransactionOrchestrator;
 import eu.exeris.kernel.core.persistence.TransactionRetryPolicy;
+import eu.exeris.kernel.spi.persistence.ConnectionAffinity;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
 import eu.exeris.kernel.spi.persistence.QueryResult;
 import eu.exeris.kernel.spi.persistence.TransactionalExecutor;
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 import eu.exeris.kernel.tck.contract.persistence.AbstractNestedTransactionTck;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Community binding of the nested-call contract outside a request session, where every open is a
@@ -22,6 +27,19 @@ import java.util.Map;
  */
 @DisplayName("Community: nested transactions, unpinned engine")
 class CommunityNestedTransactionTckTest extends AbstractNestedTransactionTck {
+
+    @Test
+    @DisplayName("connectionAffinity() is INDEPENDENT with no request session, UNKNOWN once closed")
+    void affinityWithoutARequestSession() {
+        PersistenceEngine engine = createEngine();
+        if (!pinsConnection()) {
+            assertThat(engine.connectionAffinity(ImmutableStorageContext.GLOBAL))
+                    .isEqualTo(ConnectionAffinity.INDEPENDENT);
+        }
+        engine.close();
+        assertThat(engine.connectionAffinity(ImmutableStorageContext.GLOBAL))
+                .isEqualTo(ConnectionAffinity.UNKNOWN);
+    }
 
     @Override
     protected PersistenceEngine createEngine() {

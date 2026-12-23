@@ -7,6 +7,8 @@ package eu.exeris.kernel.spi.persistence;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.security.StorageContext;
 
+import java.util.Objects;
+
 /**
  * SPI: Manages {@link PersistenceConnection} lifecycle, pooling, and query execution.
  *
@@ -113,6 +115,34 @@ public interface PersistenceEngine extends AutoCloseable {
      */
     PersistenceConnection openConnection(StorageContext storageContext);
 
+    /**
+     * Answers whether {@link #openConnection(StorageContext)}, called now on this thread with
+     * {@code storageContext}, would return the connection pinned to the current scope, without
+     * opening one. A host that must suspend a transaction asks this before it runs any inner work.
+     * For {@link #openConnection()}, pass
+     * {@link eu.exeris.kernel.spi.context.KernelProviders#storageContextOrSystem()}.
+     *
+     * @param storageContext the context the connection would be opened for; never {@code null}
+     * @return the affinity of the connection such a call would return
+     * @throws NullPointerException if {@code storageContext} is {@code null}
+     * @implSpec An implementation MUST NOT acquire or pin a connection, or run a
+     *           {@link ConnectionInterceptor}, to answer. It MUST answer
+     *           {@link ConnectionAffinity#UNKNOWN} rather than guess, including where
+     *           {@code openConnection} would fail for the current scope. The default answers
+     *           {@code UNKNOWN}, so an engine or decorator that says nothing about pinning is never
+     *           taken to hand out independent connections.
+     * @apiNote The answer holds for the calling thread and scope at the time of the call.
+     *          {@link ConnectionAffinity#PINNED} does not say that a transaction is open: inside
+     *          {@link TransactionalExecutor#executeManaged(TransactionalExecutor.TransactionalWork)}
+     *          on an unpinned engine, {@code openConnection} still returns a fresh connection that
+     *          is not part of that transaction, and the answer is
+     *          {@link ConnectionAffinity#INDEPENDENT}.
+     * @since 1.0
+     */
+    default ConnectionAffinity connectionAffinity(StorageContext storageContext) {
+        Objects.requireNonNull(storageContext, "storageContext must not be null");
+        return ConnectionAffinity.UNKNOWN;
+    }
 
     /**
      * Performs a lightweight health check and returns a structured result.
