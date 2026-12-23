@@ -4,7 +4,13 @@
  */
 package eu.exeris.kernel.tck.contract.http;
 
+import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import eu.exeris.kernel.spi.exceptions.http.HttpException;
+import eu.exeris.kernel.spi.http.HttpClientEngine;
+import eu.exeris.kernel.spi.http.HttpClientTls;
+import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpProvider;
+import eu.exeris.kernel.spi.http.HttpServerEngine;
 import eu.exeris.kernel.tck.support.PriorityRivals;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,8 +30,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * TCK: Abstract base for {@link HttpProvider} contract verification.
@@ -40,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       test's own priority; real precedence between differently-prioritized providers sharing
  *       one classpath is not exercised by this fixture</li>
  *   <li>Identity fields are stable across calls</li>
+ *   <li>A provider that does not override the two-argument {@code createClientEngine} creates an
+ *       engine for {@link HttpClientTls#UNSTATED} and refuses every stated requirement</li>
  * </ul>
  *
  * <h2>Usage</h2>
@@ -269,5 +279,82 @@ public abstract class AbstractHttpProviderTck {
             assertThat(selectAmong(List.of(lower, provider))).as("provider under test listed last").isSameAs(provider);
             assertThat(selectAmong(List.of(provider, lower))).as("provider under test listed first").isSameAs(provider);
         }
+    }
+
+    @Nested
+    @DisplayName("Client TLS requirement")
+    class ClientTlsRequirement {
+
+        @Test
+        @DisplayName("UNSTATED creates a client engine that is not started")
+        void unstatedCreatesAnEngine() {
+            try (HttpClientEngine engine =
+                         provider.createClientEngine(HttpConfig.defaultClient(), HttpClientTls.UNSTATED)) {
+                assertThat(engine.isRunning()).isFalse();
+            }
+        }
+
+        @Test
+        @DisplayName("a null configuration or requirement is refused with NullPointerException")
+        void nullArgumentsAreRefused() {
+            assertThatThrownBy(() -> provider.createClientEngine(null, HttpClientTls.UNSTATED))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> provider.createClientEngine(HttpConfig.defaultClient(), null))
+                    .isInstanceOf(NullPointerException.class);
+        }
+
+        @Test
+        @DisplayName("the SPI default refuses a stated requirement and creates no engine")
+        void defaultRefusesAStatedRequirement() {
+            AtomicInteger created = new AtomicInteger();
+            HttpProvider unaware = withoutClientTlsSupport(provider, created);
+
+            for (HttpClientTls stated : List.of(HttpClientTls.PLAINTEXT, HttpClientTls.VERIFIED)) {
+                assertThatThrownBy(() -> unaware.createClientEngine(HttpConfig.defaultClient(), stated))
+                        .as("requirement %s on a provider that cannot honour it", stated)
+                        .isInstanceOfSatisfying(HttpException.class,
+                                refusal -> assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_HTTP_4007));
+            }
+            assertThat(created.get()).as("engines created for a refused requirement").isZero();
+        }
+
+        @Test
+        @DisplayName("the SPI default answers UNSTATED with the one-argument factory")
+        void defaultPassesUnstatedThrough() {
+            AtomicInteger created = new AtomicInteger();
+            HttpProvider unaware = withoutClientTlsSupport(provider, created);
+
+            try (HttpClientEngine engine =
+                         unaware.createClientEngine(HttpConfig.defaultClient(), HttpClientTls.UNSTATED)) {
+                assertThat(engine).isNotNull();
+            }
+            assertThat(created.get()).isEqualTo(1);
+        }
+    }
+
+    /** A provider that implements only what an implementer must, leaving the SPI's defaults in place. */
+    private static HttpProvider withoutClientTlsSupport(HttpProvider delegate, AtomicInteger created) {
+        return new HttpProvider() {
+            @Override
+            public HttpServerEngine createServerEngine(HttpConfig config) {
+                return delegate.createServerEngine(config);
+            }
+
+            @Override
+            public HttpClientEngine createClientEngine(HttpConfig config) {
+                created.incrementAndGet();
+                return delegate.createClientEngine(config);
+            }
+
+            @Override
+            public String providerId() {
+                return delegate.providerId();
+            }
+
+            @Override
+            public String providerName() {
+                return delegate.providerName();
+            }
+        };
     }
 }

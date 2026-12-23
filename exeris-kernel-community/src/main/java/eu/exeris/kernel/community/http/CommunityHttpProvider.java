@@ -5,7 +5,10 @@
 package eu.exeris.kernel.community.http;
 
 import eu.exeris.kernel.community.transport.CommunityOutboundTls;
+import eu.exeris.kernel.spi.exceptions.http.HttpException;
+import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.http.HttpClientEngine;
+import eu.exeris.kernel.spi.http.HttpClientTls;
 import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpProvider;
 import eu.exeris.kernel.spi.http.HttpRequestBodyDecoderRegistry;
@@ -31,8 +34,8 @@ import java.util.Optional;
  * mapper per codec quadrant through the {@link CommunityJsonMappers} customization seam; with no
  * {@code JsonMapperCustomizer} registered, each mapper is the plain Jackson default.
  */
-// TooManyMethods: SPI contract surface. Every public method but the two-argument createClientEngine
-// implements HttpProvider, and that overload is the Community-internal outbound TLS requirement.
+// TooManyMethods: SPI contract surface. Every public method implements HttpProvider except the
+// createClientEngine overload taking the Community-internal outbound TLS requirement.
 @SuppressWarnings("PMD.TooManyMethods")
 public final class CommunityHttpProvider implements HttpProvider {
 
@@ -107,9 +110,36 @@ public final class CommunityHttpProvider implements HttpProvider {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>A stated requirement is held by the engine's transport, as
+     * {@link #createClientEngine(HttpConfig, CommunityOutboundTls)} describes. The refusal's cause is
+     * the {@link TransportException} ({@code EX-NET-4004}) naming why no transport could be built.
+     */
+    @Override
+    public HttpClientEngine createClientEngine(HttpConfig config, HttpClientTls tls) {
+        Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(tls, "tls must not be null");
+        return switch (tls) {
+            case UNSTATED -> createClientEngine(config);
+            case PLAINTEXT -> createStatedClientEngine(config, CommunityOutboundTls.PLAINTEXT);
+            case VERIFIED -> createStatedClientEngine(config, CommunityOutboundTls.VERIFIED);
+        };
+    }
+
+    private HttpClientEngine createStatedClientEngine(HttpConfig config, CommunityOutboundTls outboundTls) {
+        try {
+            return createClientEngine(config, outboundTls);
+        } catch (TransportException refusal) {
+            throw HttpException.providerBootstrapFailure(PROVIDER_NAME, refusal);
+        }
+    }
+
+    /**
      * Builds a client engine whose transport holds its outbound connections to {@code outboundTls}.
      *
-     * <p>Community-internal, and not an {@link HttpProvider} method: for an owner whose engine dials
+     * <p>Community-internal, and not an {@link HttpProvider} method; an application states the same
+     * through {@link #createClientEngine(HttpConfig, HttpClientTls)}. It serves an owner whose engine dials
      * peers of one known scheme, such as the S3 blob client. {@link CommunityOutboundTls#PLAINTEXT}
      * dials plaintext whatever crypto provider is bound; {@link CommunityOutboundTls#VERIFIED} dials
      * TLS that verifies the server, or builds no engine.

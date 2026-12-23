@@ -326,7 +326,8 @@ dials plaintext. A configured `crypto.tls.client.trustFile` is checked under eve
 is when TLS is not armed. The S3 blob client and the OIDC provider's JWKS fetch state the
 requirement their endpoint's scheme names (`CommunityEndpointScheme`): `PLAINTEXT` for `http://`,
 `VERIFIED` for `https://` ([storage.md](storage.md#s3-compatible-driver-notes),
-[security.md](security.md)).
+[security.md](security.md)). An application states the same for an HTTP client engine through the
+SPI's `HttpClientTls` ([http.md](http.md#client-tls-since-v0120--adr-074-4-amendment-a1)).
 
 A verifying carrier opens one trust store — `crypto.tls.client.trustFile`, else OpenSSL's default —
 and shares it across its connections; `close()` gives up the carrier's reference, and each engine

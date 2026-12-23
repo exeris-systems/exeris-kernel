@@ -269,7 +269,8 @@ rule 7). This section indexes them.
     `http`, verified TLS or no engine for `https`. Each `CLIENT` or `DUAL` carrier records its
     decision, and the requirement it was held to, in the
     `eu.exeris.kernel.transport.TransportTlsClientPosture` JFR event and an INFO log line, so the
-    plaintext case is visible rather than inferred.
+    plaintext case is visible rather than inferred. *(Amendment A4, 2026-12-23: any owner of a
+    client engine states the requirement through the SPI — see [Amendments](#amendments).)*
   - **A provider that cannot verify.** A bound crypto provider other than the Community one fails a
     `CLIENT` carrier at construction and a `DUAL` carrier's `connect`, rather than dialling
     unverified; a carrier whose owner requires plaintext is built.
@@ -336,3 +337,10 @@ rule 7). This section indexes them.
   `SSL_CTX_use_certificate_chain_file`, so every certificate the file holds after the leaf is sent to
   the peer, and a client that trusts the root alone verifies a chained server. The Enterprise client
   remains outside this amendment, as A1 states.
+- **2026-12-23 — A4: the engine's owner states the TLS requirement through the SPI.** A request has
+  no scheme, so the owner of a client engine is the one who knows it.
+  `HttpProvider.createClientEngine(HttpConfig, HttpClientTls)` takes `UNSTATED`, `PLAINTEXT` or
+  `VERIFIED`; `UNSTATED` is the decision A1 describes. It is a default method that refuses a stated
+  value, not an `HttpConfig` component: a provider that predates a component compiles and ignores it,
+  and one that predates the method refuses. `AbstractHttpClientTlsRequirementTck` judges a provider
+  that honours it. A scheme on the authority and a per-request choice are not decided here.
