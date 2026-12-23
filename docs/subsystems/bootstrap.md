@@ -99,7 +99,7 @@ never on a request path.
   reports `true`. The orchestrator imposes no deadline of its own: each `stop()` does whatever its
   subsystem does, and one that throws anything other than a `VirtualMachineError` is logged at `WARNING`
   and skipped. The transport subsystem's `stop()` is the one that drains: `NativeTcpCarrier.stop()` closes ingress, keeps the reactors serving
-  while `PaqsScheduler.close()` waits for streams in service to finish under a 60-second hard deadline,
+  while it waits, under one 60-second hard deadline, for streams in service to finish and queued writes to leave,
   and only then force-closes what is left.
 
 ---

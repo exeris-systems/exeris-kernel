@@ -93,6 +93,23 @@ import java.util.function.Function;
 @SuppressWarnings("PMD.CyclomaticComplexity")
 public final class PaqsScheduler implements AutoCloseable {
 
+    /**
+     * Hard ceiling on the drain, after which shutdown proceeds regardless.
+     *
+     * <p>Sixty seconds, and deliberately <b>longer than a typical container grace period</b> — the
+     * Kubernetes default is thirty. That looks backwards until you ask what each bound protects. The
+     * orchestrator's timer decides how long the platform waits; this one decides how long the kernel
+     * is willing to strand a request that is still being served. Setting it under the platform's
+     * would make the kernel the one that severs live work, quietly, while the platform still had
+     * time to spare. Above it, the platform stays the authority — a handler that blocks this long is
+     * an application defect, and SIGKILL is the correct answer to it.
+     *
+     * <p>Not configurable. The drain waits on streams being <em>served</em> rather than
+     * open, so a normal shutdown ends in milliseconds and this bound is only reached when a handler
+     * will not return. Adding a knob would invite tuning it in place of fixing that.
+     */
+    public static final long DRAIN_DEADLINE_NANOS = 60_000_000_000L;
+
     private static final System.Logger LOG = System.getLogger(PaqsScheduler.class.getName());
     /**
      * Spins to take before the drain loop starts parking instead.
@@ -111,22 +128,6 @@ public final class PaqsScheduler implements AutoCloseable {
     /** Longest single park, which bounds how late the drain notices the last stream finishing. */
     private static final long MAX_DRAIN_PARK_NANOS = 10_000_000L;
 
-    /**
-     * Hard ceiling on the drain, after which shutdown proceeds regardless.
-     *
-     * <p>Sixty seconds, and deliberately <b>longer than a typical container grace period</b> — the
-     * Kubernetes default is thirty. That looks backwards until you ask what each bound protects. The
-     * orchestrator's timer decides how long the platform waits; this one decides how long the kernel
-     * is willing to strand a request that is still being served. Setting it under the platform's
-     * would make the kernel the one that severs live work, quietly, while the platform still had
-     * time to spare. Above it, the platform stays the authority — a handler that blocks this long is
-     * an application defect, and SIGKILL is the correct answer to it.
-     *
-     * <p>Not configurable. The drain waits on streams being <em>served</em> rather than
-     * open, so a normal shutdown ends in milliseconds and this bound is only reached when a handler
-     * will not return. Adding a knob would invite tuning it in place of fixing that.
-     */
-    private static final long DRAIN_DEADLINE_NANOS = 60_000_000_000L;
     private static final String PHASE_HANDLER = "HANDLER";
 
     private final AdmissionController admissionController;

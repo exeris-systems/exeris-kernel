@@ -5,7 +5,9 @@
 package eu.exeris.kernel.community.http;
 
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
+import eu.exeris.kernel.community.transport.CommunityQueuedWriteBoundResolver;
 import eu.exeris.kernel.core.transport.TransportScopes;
+import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpMode;
@@ -14,8 +16,10 @@ import eu.exeris.kernel.spi.http.HttpResponse;
 import eu.exeris.kernel.spi.http.HttpServerEngine;
 import eu.exeris.kernel.spi.http.HttpStatus;
 import eu.exeris.kernel.spi.http.HttpVersion;
+import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
+import eu.exeris.kernel.spi.transport.TransportConfig;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,9 +28,13 @@ import org.junit.jupiter.api.Timeout;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Proxy;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +60,8 @@ class CommunityHttpDrainIntegrationTest {
 
     /** Well under the drain's 60 s deadline, well over an unblocked shutdown. */
     private static final long ACCEPTABLE_SHUTDOWN_SECONDS = 15L;
+
+    private static final int LARGE_BODY_BYTES = 8 * 1024 * 1024;
 
     @AfterAll
     @SuppressWarnings("unused")
@@ -234,6 +244,69 @@ class CommunityHttpDrainIntegrationTest {
                 server.close();
             }
         });
+    }
+
+    @Test
+    @DisplayName("a slow reader receives the whole body across close()")
+    void slowReaderReceivesTheWholeBody() {
+        int port = nextFreePort();
+
+        // With no outbound write bound respond() queues the whole body and returns, so the connection
+        // is idle while nearly all of it is still unsent.
+        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR)
+                .where(KernelProviders.CURRENT_CONFIG, unboundedWrites())
+                .run(() -> {
+            CountDownLatch responded = new CountDownLatch(1);
+            HttpServerEngine server = new CommunityHttpProvider().createServerEngine(serverConfig(port));
+            server.setHandler(exchange -> {
+                LoanedBuffer body = ALLOCATOR.allocateNetwork(LARGE_BODY_BYTES);
+                body.segment().asSlice(0, LARGE_BODY_BYTES).fill((byte) 'x');
+                body.setSize(LARGE_BODY_BYTES);
+                exchange.respond(new HttpResponse(HttpStatus.OK, exchange.request().version(), List.of(), body));
+                responded.countDown();
+            });
+            server.start();
+
+            Thread stopper = null;
+            try (Socket client = new Socket()) {
+                client.setReceiveBufferSize(32 * 1024);
+                client.connect(new InetSocketAddress("127.0.0.1", port));
+                client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(10L));
+                sendKeepAliveRequest(client);
+                assertThat(awaitQuietly(responded)).isTrue();
+
+                stopper = Thread.ofPlatform().start(server::close);
+                stopper.join(500L);
+                assertThat(readResponseHead(client)).startsWith("HTTP/1.1 200");
+
+                assertThat(client.getInputStream().readNBytes(LARGE_BODY_BYTES)).hasSize(LARGE_BODY_BYTES);
+                stopper.join(TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+                assertThat(stopper.isAlive()).isFalse();
+            } catch (IOException e) {
+                throw new IllegalStateException("the response was cut off", e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", e);
+            } finally {
+                if (stopper != null) {
+                    joinQuietly(stopper);
+                }
+                server.close();
+            }
+        });
+    }
+
+    private static ConfigProvider unboundedWrites() {
+        return (ConfigProvider) Proxy.newProxyInstance(ConfigProvider.class.getClassLoader(),
+                new Class<?>[] {ConfigProvider.class},
+                (proxy, method, args) -> {
+                    if ("getInt".equals(method.getName())) {
+                        return CommunityQueuedWriteBoundResolver.KEY.equals(args[0])
+                                ? Optional.of(TransportConfig.UNBOUNDED_QUEUED_WRITE_BYTES)
+                                : Optional.empty();
+                    }
+                    return method.getReturnType() == Optional.class ? Optional.empty() : null;
+                });
     }
 
     private static void pauseMillis(long millis) {

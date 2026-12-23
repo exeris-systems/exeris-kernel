@@ -108,7 +108,8 @@ to an ordered stop. Measured on `development/0.13.0`:
 - The ordered stop already exists: `SubsystemOrchestrator.shutdown()` marks the kernel `SHUTTING_DOWN`
   (readiness turns `503`), then calls `stop()` in reverse topological order. The transport stops first:
   `NativeTcpCarrier.stop()` closes ingress, drains streams in service through `PaqsScheduler.close()`
-  bounded by `PaqsScheduler.DRAIN_DEADLINE_NANOS` (60 s), then tears down. Memory stops last. Both
+  and then their queued writes, both bounded by `PaqsScheduler.DRAIN_DEADLINE_NANOS` (60 s), then
+  tears down. Memory stops last. Both
   `NativeTcpCarrier.stop()` (a CAS on `draining`) and `PaqsScheduler.close()` (a sealed coordinator) are
   already idempotent.
 

@@ -19,6 +19,7 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 ### Fixed
 
 - **Graceful shutdown no longer waits on idle HTTP connections (Community HTTP).** An HTTP/1.1 keep-alive connection that had taken more than 100 ms over a request was counted as busy again once it was parked, so `close()` waited for the idle timeout. An HTTP/2 connection with no open stream was never counted as idle, so `close()` waited out the 60 s drain deadline; it is now sent `GOAWAY(NO_ERROR)` and released. An open stream or a request in flight still holds the drain.
+- **A graceful stop sends queued response bytes before it closes (Community transport).** `stop()` now waits, within the same 60 s deadline, until no stream holds queued writes, so a response still queued for a slow reader is not cut off. A stream that still holds queued writes at the deadline is reset, which releases its socket and buffers; `CommunityTransportDrainEvent` reports the count as `queuedRemaining`. A peer that is still sending when the socket closes can lose bytes the kernel has not delivered.
 - **The drain wait parks instead of spinning (Core `PaqsScheduler`).** After a short spin the stopping thread parks for up to 10 ms at a time, where it yielded in a loop and kept a core busy for the whole wait.
 
 ## [0.13.2] — 2026-11-18

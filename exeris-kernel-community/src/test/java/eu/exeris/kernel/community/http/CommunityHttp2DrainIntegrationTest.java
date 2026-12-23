@@ -18,6 +18,7 @@ import eu.exeris.kernel.spi.http.HttpVersion;
 import eu.exeris.kernel.spi.http.StreamEvent;
 import eu.exeris.kernel.spi.http.StreamMatch;
 import eu.exeris.kernel.spi.http.StreamRouteResolver;
+import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
 import org.junit.jupiter.api.AfterAll;
@@ -26,9 +27,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -45,6 +52,7 @@ class CommunityHttp2DrainIntegrationTest {
 
     private static final long ACCEPTABLE_SHUTDOWN_SECONDS = 15L;
     private static final long HELD_OBSERVATION_MILLIS = 500L;
+    private static final int LARGE_BODY_BYTES = 8 * 1024 * 1024;
 
     @AfterAll
     static void closeAllocator() {
@@ -137,6 +145,105 @@ class CommunityHttp2DrainIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("a slow reader with a large window receives the whole body across close()")
+    void slowReaderReceivesTheWholeBody() {
+        Routes routes = new Routes();
+        Started server = startServer(routes);
+        Thread stopper = null;
+        try (Http2TestClient client = Http2TestClient.connectSlowReader(server.port(), "/large")) {
+            assertThat(await(routes.responded)).isTrue();
+
+            stopper = Thread.ofPlatform().start(server.engine()::close);
+            join(stopper, HELD_OBSERVATION_MILLIS);
+            client.startReading();
+
+            assertThat(client.awaitEndOfStream()).as("END_STREAM after %s bytes", client.bodyBytes()).isTrue();
+            assertThat(client.bodyBytes()).isEqualTo(LARGE_BODY_BYTES);
+            join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            assertThat(stopper.isAlive()).isFalse();
+        } finally {
+            if (stopper != null) {
+                join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            }
+            server.engine().close();
+        }
+    }
+
+    @Test
+    @DisplayName("a stream opened after the drain GOAWAY is not served and ends the connection")
+    void headersAfterTheDrainGoAwayAreNotServed() {
+        Routes routes = new Routes();
+        Started server = startServer(routes);
+        Thread stopper = null;
+        try (Http2TestClient idle = Http2TestClient.connectPlain(
+                     server.port(), "/ping", 65_535, Http2TestClient.Start.PRIOR_KNOWLEDGE);
+             Http2TestClient holder = Http2TestClient.connectPlain(
+                     server.port(), "/held", 65_535, Http2TestClient.Start.PRIOR_KNOWLEDGE)) {
+            assertThat(idle.awaitHead()).isNotNull();
+            assertThat(await(routes.entered)).isTrue();
+
+            stopper = Thread.ofPlatform().start(server.engine()::close);
+            assertThat(idle.awaitGoAway()).isEqualTo(1);
+            idle.sendRequest(3, "/ping");
+
+            assertThat(idle.awaitConnectionEnd()).isTrue();
+            assertThat(idle.headCount()).as("only the request before the GOAWAY is answered").isEqualTo(1);
+            assertThat(routes.pings.get()).isEqualTo(1);
+            assertThat(stopper.isAlive()).as("the other connection still holds the drain").isTrue();
+
+            routes.release.countDown();
+            assertThat(holder.awaitHead()).isNotNull();
+            join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            assertThat(stopper.isAlive()).isFalse();
+        } finally {
+            routes.release.countDown();
+            if (stopper != null) {
+                join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            }
+            server.engine().close();
+        }
+    }
+
+    @Test
+    @DisplayName("a preface after an HTTP/1.1 request leaves the connection busy while it serves")
+    void prefaceAfterHttp1RequestHoldsShutdown() throws IOException {
+        Routes routes = new Routes();
+        Started server = startServer(routes);
+        Thread stopper = null;
+        try (Socket client = new Socket("127.0.0.1", server.port())) {
+            client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(30L));
+            OutputStream out = client.getOutputStream();
+            out.write("GET /ping HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            InputStream in = client.getInputStream();
+            StringBuilder head = new StringBuilder();
+            while (!head.toString().endsWith("\r\n\r\n")) {
+                int next = in.read();
+                assertThat(next).isNotNegative();
+                head.append((char) next);
+            }
+            // One write, so the frame loop finds the request already buffered and serves it unread.
+            out.write(Http2TestClient.prefaceAndRequest("/held"));
+            out.flush();
+            assertThat(await(routes.entered)).isTrue();
+
+            stopper = Thread.ofPlatform().start(server.engine()::close);
+            join(stopper, HELD_OBSERVATION_MILLIS);
+            assertThat(stopper.isAlive()).as("the drain waits for the request").isTrue();
+
+            routes.release.countDown();
+            join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            assertThat(stopper.isAlive()).isFalse();
+        } finally {
+            routes.release.countDown();
+            if (stopper != null) {
+                join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            }
+            server.engine().close();
+        }
+    }
+
     private static void assertIdleConnectionReleased(Http2TestClient.Start start, int lastStreamId) {
         Started server = startServer(new Routes());
         try (Http2TestClient client = Http2TestClient.connectPlain(server.port(), "/ping", 65_535, start)) {
@@ -202,18 +309,32 @@ class CommunityHttp2DrainIntegrationTest {
 
     /**
      * {@code /stream} emits one event and closes on {@code release}; {@code /held} is answered on
-     * {@code release}; every other path is answered at once.
+     * {@code release}; {@code /large} is answered at once with a body; every other path is answered at
+     * once without one.
      */
     private static final class Routes implements HttpHandler, StreamRouteResolver {
 
         private final CountDownLatch entered = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
+        private final CountDownLatch responded = new CountDownLatch(1);
+        private final AtomicInteger pings = new AtomicInteger();
 
         @Override
         public void handle(HttpExchange exchange) {
             if ("/held".equals(exchange.request().path())) {
                 entered.countDown();
                 await(release);
+            }
+            if ("/ping".equals(exchange.request().path())) {
+                pings.incrementAndGet();
+            }
+            if ("/large".equals(exchange.request().path())) {
+                LoanedBuffer body = ALLOCATOR.allocateNetwork(LARGE_BODY_BYTES);
+                body.segment().asSlice(0, LARGE_BODY_BYTES).fill((byte) 'x');
+                body.setSize(LARGE_BODY_BYTES);
+                exchange.respond(new HttpResponse(HttpStatus.OK, exchange.request().version(), List.of(), body));
+                responded.countDown();
+                return;
             }
             exchange.respond(HttpResponse.noBody(HttpStatus.OK, exchange.request().version()));
         }
