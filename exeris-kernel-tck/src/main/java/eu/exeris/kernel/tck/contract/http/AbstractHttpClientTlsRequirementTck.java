@@ -5,6 +5,7 @@
 package eu.exeris.kernel.tck.contract.http;
 
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import eu.exeris.kernel.spi.exceptions.crypto.TlsHandshakeException;
 import eu.exeris.kernel.spi.exceptions.http.HttpException;
 import eu.exeris.kernel.spi.http.HttpClientEngine;
 import eu.exeris.kernel.spi.http.HttpClientTls;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -45,6 +47,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>{@link HttpClientTls#VERIFIED} reaches a trusted TLS peer and never sends a request in clear
  *       text; where the provider cannot verify, no engine is created
  *       ({@code EX-HTTP-4007}).</li>
+ *   <li>A {@code VERIFIED} engine verifies the server: an issuer it does not trust, a DNS host no DNS
+ *       subject alternative name matches and an IP literal no IP entry matches each fail
+ *       {@code send} with {@link TlsHandshakeException} ({@code EX-NET-2001}), and the server reads
+ *       no request.</li>
  *   <li>{@link HttpClientTls#UNSTATED} decides as the one-argument factory does.</li>
  *   <li>The requirement belongs to one engine: engines holding different requirements work side by
  *       side.</li>
@@ -55,14 +61,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <h2>Binding</h2>
  * <p>A binding supplies the provider, the certificate material, and two scopes: one where the
  * provider can verify a TLS server trusting a given anchor ({@link #inTlsCapableScope}), in which an
- * unstated requirement means TLS, and one where it cannot ({@link #inPlaintextScope}).
+ * unstated requirement means TLS, and one where it cannot ({@link #inPlaintextScope}). The DNS case
+ * dials {@code localhost} and binds its server on the address that name resolves to; every other
+ * case dials {@code 127.0.0.1}.
  *
  * @since 1.0
  */
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
 public abstract class AbstractHttpClientTlsRequirementTck {
 
+    private static final String LOCALHOST = "localhost";
     private static final String LOOPBACK = "127.0.0.1";
+    private static final Duration QUIET_LIMIT = Duration.ofSeconds(15);
     private static final int STATUS_OK = 200;
 
     private final Deque<AutoCloseable> opened = new ArrayDeque<>();
@@ -156,7 +166,7 @@ public abstract class AbstractHttpClientTlsRequirementTck {
         HttpClientEngine client = capable(HttpClientTls.PLAINTEXT, tls.port());
 
         assertThatThrownBy(() -> statusOf(client)).isInstanceOf(RuntimeException.class);
-        tls.awaitQuiet(java.time.Duration.ofSeconds(15));
+        tls.awaitQuiet(QUIET_LIMIT);
         assertThat(tls.requestsServed()).isZero();
     }
 
@@ -189,6 +199,50 @@ public abstract class AbstractHttpClientTlsRequirementTck {
         assertThat(plain.connectionsAccepted()).isZero();
     }
 
+    @Test
+    @DisplayName("fixtures: each leaf differs from an accepted one in exactly the respect its case relies on")
+    void fixturesHaveTheShapesTheCasesRelyOn() {
+        TlsPeerFixtureShapes.assertShapes(material);
+    }
+
+    @Test
+    @DisplayName("VERIFIED refuses a leaf from an issuer it does not trust, and the server reads no request")
+    void verifiedRefusesAnUntrustedIssuer() throws InterruptedException {
+        TlsPeerServer server = tlsPeer(material.untrustedIssuerLeaf(), loopback);
+
+        assertVerificationRefuses(capable(HttpClientTls.VERIFIED, server.port()), server);
+    }
+
+    @Test
+    @DisplayName("VERIFIED refuses a trusted leaf naming another DNS host, and the server reads no request")
+    void verifiedRefusesANameMismatch() throws IOException, InterruptedException {
+        InetAddress localhost = InetAddress.getByName(LOCALHOST);
+        TlsPeerServer named = tlsPeer(material.localhostLeaf(), localhost);
+        assertThat(statusOf(capable(HttpClientTls.VERIFIED, LOCALHOST, named.port())))
+                .as("the DNS host is reachable when the leaf names it").isEqualTo(STATUS_OK);
+
+        TlsPeerServer other = tlsPeer(material.otherNameLeaf(), localhost);
+
+        assertVerificationRefuses(capable(HttpClientTls.VERIFIED, LOCALHOST, other.port()), other);
+    }
+
+    @Test
+    @DisplayName("VERIFIED refuses a trusted leaf naming no such IP address, and the server reads no request")
+    void verifiedRefusesAnAddressMismatch() throws InterruptedException {
+        TlsPeerServer server = tlsPeer(material.localhostLeaf(), loopback);
+
+        assertVerificationRefuses(capable(HttpClientTls.VERIFIED, server.port()), server);
+    }
+
+    private static void assertVerificationRefuses(HttpClientEngine client, TlsPeerServer server)
+            throws InterruptedException {
+        assertThatThrownBy(() -> statusOf(client))
+                .isInstanceOfSatisfying(TlsHandshakeException.class,
+                        refusal -> assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_NET_2001));
+        server.awaitQuiet(QUIET_LIMIT);
+        assertThat(server.requestsServed()).as("request heads the server read from a refused client").isZero();
+    }
+
     private PlainPeerServer plainPeer() {
         PlainPeerServer server = PlainPeerServer.start(loopback);
         opened.push(server);
@@ -196,20 +250,28 @@ public abstract class AbstractHttpClientTlsRequirementTck {
     }
 
     private TlsPeerServer tlsPeer() {
-        TlsPeerServer server = JsseTlsPeerServer.start(material.loopbackAddressLeaf(), loopback);
+        return tlsPeer(material.loopbackAddressLeaf(), loopback);
+    }
+
+    private TlsPeerServer tlsPeer(TlsPeerFixtures.Leaf leaf, InetAddress bindAddress) {
+        TlsPeerServer server = JsseTlsPeerServer.start(leaf, bindAddress);
         opened.push(server);
         return server;
     }
 
     private HttpClientEngine capable(HttpClientTls tls, int port) {
+        return capable(tls, LOOPBACK, port);
+    }
+
+    private HttpClientEngine capable(HttpClientTls tls, String host, int port) {
         HttpProvider provider = createProvider();
         return started(inTlsCapableScope(material.trustedRoot(),
-                () -> provider.createClientEngine(config(port), tls)));
+                () -> provider.createClientEngine(config(host, port), tls)));
     }
 
     private HttpClientEngine incapable(HttpClientTls tls, int port) {
         HttpProvider provider = createProvider();
-        return started(inPlaintextScope(() -> provider.createClientEngine(config(port), tls)));
+        return started(inPlaintextScope(() -> provider.createClientEngine(config(LOOPBACK, port), tls)));
     }
 
     private HttpClientEngine started(HttpClientEngine engine) {
@@ -230,7 +292,7 @@ public abstract class AbstractHttpClientTlsRequirementTck {
         }
     }
 
-    private static HttpConfig config(int port) {
+    private static HttpConfig config(String host, int port) {
         HttpConfig defaults = HttpConfig.defaultClient();
         return new HttpConfig(HttpMode.CLIENT, null, -1,
                 defaults.maxConnections(),
@@ -240,7 +302,7 @@ public abstract class AbstractHttpClientTlsRequirementTck {
                 defaults.maxRequestBodyBytes(),
                 false,
                 HttpVersion.HTTP_1_1,
-                LOOPBACK + ":" + port,
+                host + ":" + port,
                 defaults.maxHeaderBlockSize(),
                 defaults.maxHeaderListSize(),
                 defaults.maxStringLiteralSize(),
