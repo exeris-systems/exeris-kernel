@@ -19,6 +19,7 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 ### Fixed
 
 - **A response carrying `Connection: close` ends the connection (Community HTTP/1.1).** The header was written on the wire while the connection stayed open and served the next request with `Connection: keep-alive`. The connection is now closed after the write, and a pipelined request behind it is not dispatched. `AbstractHttpProviderLoopbackTck` gains the case, so an out-of-repo binding of it runs one more test.
+- **An exception from a request handler is logged and recorded (Community HTTP/1.1 and HTTP/2).** It was answered `500`, or dropped if the handler had already responded, and appeared nowhere. It is now logged once with its stack trace and the route, and committed as `eu.exeris.kernel.http.HandlerFailure`. The response body stays empty; the query string and header values are not recorded.
 
 ## [0.13.2] — 2026-11-18
 

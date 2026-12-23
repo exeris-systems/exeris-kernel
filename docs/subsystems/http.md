@@ -243,6 +243,15 @@ for keep-alive, when a graceful drain has started, or when the response's `Conne
 from a closing connection, a pipelined one already buffered included. A streaming response is
 close-delimited, so its connection ends with the stream.
 
+### Handler failures
+
+A `RuntimeException` that leaves an `HttpHandler` is answered with a `500` with no body, unless the
+handler had already responded. Either way the Community server logs it at `WARNING` with its stack
+trace and the route (method and path, without the query string) and commits
+`eu.exeris.kernel.http.HandlerFailure`. A closed-stream signal raised after the response was given,
+a peer that disconnected during the write, is recorded as the event and not logged. This covers
+HTTP/1.1 and HTTP/2; no request header value is recorded.
+
 ### Client connection pooling and keep-alive (since v0.12.0)
 
 Outbound HTTP/1.1 requests managed by `CommunityHttpClientEngine` support persistent TCP connection reuse via `CommunityHttpClientConnectionPool`:

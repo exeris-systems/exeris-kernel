@@ -1,0 +1,285 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.community.http;
+
+import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
+import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
+import eu.exeris.kernel.spi.http.HttpHandler;
+import eu.exeris.kernel.spi.http.HttpResponseBodyEncoderRegistry;
+import eu.exeris.kernel.spi.http.HttpStatus;
+import eu.exeris.kernel.spi.memory.LoanedBuffer;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
+import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
+import eu.exeris.kernel.spi.transport.TransportConnection;
+import eu.exeris.kernel.spi.transport.TransportStream;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@DisplayName("Community: an exception from a request handler is logged and recorded")
+class CommunityHttpHandlerFailureTest {
+
+    private static final String EVENT_NAME = "eu.exeris.kernel.http.HandlerFailure";
+    private static final String TARGET = "/orders/7?token=query-secret";
+    private static final String HEADER_SECRET = "header-secret";
+
+    private static final MemoryAllocator ALLOCATOR =
+            new CommunityMemoryProvider().createAllocator(MemoryProviderConfig.defaults());
+
+    @TempDir
+    /* default */ Path recordingDir;
+
+    private record Observed(List<LogRecord> logs, List<RecordedEvent> events, byte[] written) {
+    }
+
+    @AfterAll
+    static void closeAllocator() {
+        ALLOCATOR.close();
+    }
+
+    @Test
+    void http11FailureIsAnsweredWithAnEmpty500AndReportedOnce() throws IOException {
+        IllegalStateException failure = new IllegalStateException("x");
+
+        Observed observed = observe(http1Request(), exchange -> {
+            throw failure;
+        });
+
+        assertThat(new String(observed.written(), StandardCharsets.US_ASCII))
+                .startsWith("HTTP/1.1 500 ")
+                .contains("Content-Length: 0")
+                .endsWith("\r\n\r\n");
+        assertReported(observed, failure, "HTTP_1_1", false);
+    }
+
+    @Test
+    void http11FailureAfterTheResponseIsStillReported() throws IOException {
+        IllegalStateException failure = new IllegalStateException("after respond");
+
+        Observed observed = observe(http1Request(), exchange -> {
+            exchange.respond(HttpStatus.OK);
+            throw failure;
+        });
+
+        assertThat(new String(observed.written(), StandardCharsets.US_ASCII))
+                .startsWith("HTTP/1.1 200 ")
+                .containsOnlyOnce("HTTP/1.1 ");
+        assertReported(observed, failure, "HTTP_1_1", true);
+    }
+
+    @Test
+    void http2FailureIsAnsweredWithAnEmpty500AndReportedOnce() throws IOException {
+        IllegalStateException failure = new IllegalStateException("x");
+
+        Observed observed = observe(http2Request(), exchange -> {
+            throw failure;
+        });
+
+        // ":status 500" is entry 14 of the HPACK static table; flag 0x1 is END_STREAM, so no body follows.
+        byte[] head = responseHeadersFrame(observed.written());
+        assertThat(head[4] & 0x1).isEqualTo(1);
+        assertThat(head[9]).isEqualTo((byte) 0x8E);
+        assertReported(observed, failure, "HTTP_2", false);
+    }
+
+    @Test
+    void http2FailureAfterTheResponseIsStillReported() throws IOException {
+        IllegalStateException failure = new IllegalStateException("after respond");
+
+        Observed observed = observe(http2Request(), exchange -> {
+            exchange.respond(HttpStatus.OK);
+            throw failure;
+        });
+
+        // ":status 200" is entry 8 of the HPACK static table.
+        assertThat(responseHeadersFrame(observed.written())[9]).isEqualTo((byte) 0x88);
+        assertReported(observed, failure, "HTTP_2", true);
+    }
+
+    @Test
+    void peerGoneAfterTheResponseIsRecordedButNotLogged() throws IOException {
+        Observed observed = observe(http1Request(), exchange -> {
+            exchange.respond(HttpStatus.OK);
+            throw TransportStreamClosedException.peerClosed();
+        });
+
+        assertThat(observed.logs()).isEmpty();
+        assertThat(observed.events()).hasSize(1);
+    }
+
+    private static void assertReported(Observed observed, Throwable failure, String protocol,
+                                       boolean alreadyResponded) {
+        assertThat(observed.logs()).hasSize(1);
+        LogRecord record = observed.logs().getFirst();
+        assertThat(record.getThrown()).isSameAs(failure);
+        assertThat(record.getMessage())
+                .isEqualTo("Community HTTP request handler failed: GET /orders/7");
+
+        assertThat(observed.events()).hasSize(1);
+        RecordedEvent event = observed.events().getFirst();
+        assertThat(event.getString("method")).isEqualTo("GET");
+        assertThat(event.getString("path")).isEqualTo("/orders/7");
+        assertThat(event.getString("protocol")).isEqualTo(protocol);
+        assertThat(event.getString("exceptionClass")).isEqualTo(IllegalStateException.class.getName());
+        assertThat(event.getBoolean("alreadyResponded")).isEqualTo(alreadyResponded);
+        assertThat(event.toString()).doesNotContain("query-secret", HEADER_SECRET);
+    }
+
+    private static byte[] http1Request() {
+        return ("GET " + TARGET + " HTTP/1.1\r\nHost: localhost\r\nX-Api-Key: " + HEADER_SECRET
+                + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] http2Request() {
+        return Http2Frames.concat(
+                Http2Frames.PREFACE,
+                Http2Frames.emptySettings(),
+                Http2Frames.headers(1, Http2Frames.requestBlock(ALLOCATOR, "GET", TARGET), true));
+    }
+
+    /** The first HEADERS frame written, nine-byte frame header included. */
+    private static byte[] responseHeadersFrame(byte[] written) {
+        int offset = 0;
+        while (offset + 9 <= written.length) {
+            int length = ((written[offset] & 0xFF) << 16)
+                    | ((written[offset + 1] & 0xFF) << 8)
+                    | (written[offset + 2] & 0xFF);
+            if (written[offset + 3] == 0x1) {
+                return Arrays.copyOfRange(written, offset, offset + 9 + length);
+            }
+            offset += 9 + length;
+        }
+        throw new AssertionError("no HEADERS frame was written");
+    }
+
+    private Observed observe(byte[] inbound, HttpHandler handler) throws IOException {
+        List<LogRecord> logs = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                logs.add(record);
+            }
+
+            @Override
+            public void flush() {
+                // nothing is buffered
+            }
+
+            @Override
+            public void close() {
+                // nothing to release
+            }
+        };
+        Logger logger = Logger.getLogger(CommunityHttpHandlerFailures.class.getName());
+        boolean parentHandlers = logger.getUseParentHandlers();
+        logger.addHandler(capture);
+        logger.setUseParentHandlers(false);
+        ScriptedStream stream = new ScriptedStream(inbound);
+        Path dump = recordingDir.resolve("handler-failure.jfr");
+        try (Recording recording = new Recording()) {
+            recording.enable(EVENT_NAME);
+            recording.start();
+            new CommunityHttpRequestProcessor(ALLOCATOR, HttpResponseBodyEncoderRegistry.empty())
+                    .process(stream, handler);
+            recording.stop();
+            recording.dump(dump);
+        } finally {
+            logger.removeHandler(capture);
+            logger.setUseParentHandlers(parentHandlers);
+        }
+        List<RecordedEvent> events = RecordingFile.readAllEvents(dump).stream()
+                .filter(event -> EVENT_NAME.equals(event.getEventType().getName()))
+                .toList();
+        return new Observed(logs, events, stream.written());
+    }
+
+    /** Delivers the scripted bytes, then end of stream, and keeps what is written. */
+    private static final class ScriptedStream implements TransportStream {
+        private final byte[] inbound;
+        private final ByteArrayOutputStream writes = new ByteArrayOutputStream();
+        private int readOffset;
+
+        private ScriptedStream(byte[] inbound) {
+            this.inbound = inbound;
+        }
+
+        @Override
+        public int read(MemorySegment target, int maxBytes) {
+            if (readOffset >= inbound.length) {
+                return -1;
+            }
+            int count = Math.min(maxBytes, inbound.length - readOffset);
+            MemorySegment.copy(MemorySegment.ofArray(inbound), ValueLayout.JAVA_BYTE, readOffset,
+                    target, ValueLayout.JAVA_BYTE, 0, count);
+            readOffset += count;
+            return count;
+        }
+
+        @Override
+        public void write(MemorySegment source, int length) {
+            writes.writeBytes(source.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE));
+        }
+
+        @Override
+        public void queueWrite(LoanedBuffer buffer, int length) {
+            try (buffer) {
+                write(buffer.segment(), length);
+            }
+        }
+
+        @Override
+        public long streamId() {
+            return 1L;
+        }
+
+        @Override
+        public boolean isBidirectional() {
+            return true;
+        }
+
+        @Override
+        public boolean isClientInitiated() {
+            return true;
+        }
+
+        @Override
+        public TransportConnection connection() {
+            throw new UnsupportedOperationException("no handler here asks for the peer");
+        }
+
+        @Override
+        public boolean hasPendingData() {
+            return false;
+        }
+
+        @Override
+        public void close() {
+            // what was written stays readable
+        }
+
+        private byte[] written() {
+            return writes.toByteArray();
+        }
+    }
+}
