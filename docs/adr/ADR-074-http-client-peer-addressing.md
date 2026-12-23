@@ -11,10 +11,10 @@ slug: adr/ADR-074
 
 | Attribute       | Value                                                                                     |
 |:----------------|:------------------------------------------------------------------------------------------|
-| **Status**      | **ACCEPTED — REVISED 2026-10-20**                                                         |
+| **Status**      | **ACCEPTED — REVISED 2026-12-23**                                                         |
 | **Deciders**    | Arkadiusz Przychocki                                                                      |
 | **Date**        | 2026-08-26                                                                                |
-| **Revised**     | 2026-09-27, 2026-10-20 — [Amendments](#amendments)                                        |
+| **Revised**     | 2026-09-27, 2026-10-20, 2026-12-23 — [Amendments](#amendments)                            |
 | **Scope**       | `kernel/http`                                                                             |
 | **Owning Repo** | `exeris-kernel`                                                                           |
 | **Driven By**   | [RFC-2026-06-29](../rfc/RFC-2026-06-29-webclient-service-addressing.md) Open Question 1; 1.0 scope per its split disposition |
