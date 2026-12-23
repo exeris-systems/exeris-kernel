@@ -64,7 +64,6 @@ public final class CommunityHttpHandlerFailureEvent extends Event {
      * JFR runtime when the type is registered.
      */
     public CommunityHttpHandlerFailureEvent() {
-        // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
         super();
     }
 

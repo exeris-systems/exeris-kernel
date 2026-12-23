@@ -38,7 +38,7 @@ import eu.exeris.kernel.spi.http.HttpRequest;
      */
     /* default */ static void report(HttpRequest request, RuntimeException failure, boolean alreadyResponded) {
         boolean peerGone = alreadyResponded && failure instanceof TransportStreamClosedException;
-        record(request, failure, alreadyResponded, !peerGone);
+        recordFailure(request, failure, alreadyResponded, !peerGone);
     }
 
     /**
@@ -49,7 +49,7 @@ import eu.exeris.kernel.spi.http.HttpRequest;
      * @param failure the exception that left the stream handler
      */
     /* default */ static void reportStream(HttpRequest request, RuntimeException failure) {
-        record(request, failure, true, true);
+        recordFailure(request, failure, true, true);
     }
 
     /**
@@ -70,8 +70,8 @@ import eu.exeris.kernel.spi.http.HttpRequest;
         return false;
     }
 
-    private static void record(HttpRequest request, RuntimeException failure, boolean alreadyResponded,
-                               boolean log) {
+    private static void recordFailure(HttpRequest request, RuntimeException failure, boolean alreadyResponded,
+                                      boolean log) {
         String method = request.method().name();
         String path = printablePath(request.path());
         CommunityHttpHandlerFailureEvent.emit(

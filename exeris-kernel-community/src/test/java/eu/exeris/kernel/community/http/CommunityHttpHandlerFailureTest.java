@@ -141,9 +141,9 @@ class CommunityHttpHandlerFailureTest {
     private static void assertReported(Observed observed, Throwable failure, String protocol,
                                        boolean alreadyResponded) {
         assertThat(observed.logs()).hasSize(1);
-        LogRecord record = observed.logs().getFirst();
-        assertThat(record.getThrown()).isSameAs(failure);
-        assertThat(record.getMessage())
+        LogRecord logged = observed.logs().getFirst();
+        assertThat(logged.getThrown()).isSameAs(failure);
+        assertThat(logged.getMessage())
                 .isEqualTo("Community HTTP request handler failed: GET /orders/7");
 
         assertThat(observed.events()).hasSize(1);
@@ -329,9 +329,9 @@ class CommunityHttpHandlerFailureTest {
         List<LogRecord> logs = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
             @Override
-            public void publish(LogRecord record) {
-                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
-                    logs.add(record);
+            public void publish(LogRecord logged) {
+                if (logged.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    logs.add(logged);
                 }
             }
 
