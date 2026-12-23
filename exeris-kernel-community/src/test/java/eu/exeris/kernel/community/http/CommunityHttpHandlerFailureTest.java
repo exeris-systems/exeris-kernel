@@ -5,10 +5,18 @@
 package eu.exeris.kernel.community.http;
 
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
+import eu.exeris.kernel.core.http.http2.Http2FrameType;
+import eu.exeris.kernel.spi.exceptions.http.StreamClosedException;
 import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
+import eu.exeris.kernel.spi.http.HttpExchange;
 import eu.exeris.kernel.spi.http.HttpHandler;
+import eu.exeris.kernel.spi.http.HttpMethod;
 import eu.exeris.kernel.spi.http.HttpResponseBodyEncoderRegistry;
 import eu.exeris.kernel.spi.http.HttpStatus;
+import eu.exeris.kernel.spi.http.HttpStreamHandler;
+import eu.exeris.kernel.spi.http.StreamEvent;
+import eu.exeris.kernel.spi.http.StreamMatch;
+import eu.exeris.kernel.spi.http.StreamRouteResolver;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
@@ -28,16 +36,18 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("Community: an exception from a request handler is logged and recorded")
+@DisplayName("Community: an exception from a handler is logged and recorded")
 class CommunityHttpHandlerFailureTest {
 
     private static final String EVENT_NAME = "eu.exeris.kernel.http.HandlerFailure";
@@ -146,16 +156,112 @@ class CommunityHttpHandlerFailureTest {
         assertThat(event.toString()).doesNotContain("query-secret", HEADER_SECRET);
     }
 
+    @Test
+    void controlCharactersInAnHttp2PathDoNotReachTheLogRecord() throws IOException {
+        String path = "/orders/7\r\nforged entry\u0000\u007f?token=query-secret";
+
+        Observed observed = observe(http2Request(path), exchange -> {
+            throw new IllegalStateException("x");
+        });
+
+        assertThat(observed.logs()).hasSize(1);
+        assertThat(observed.logs().getFirst().getMessage())
+                .isEqualTo("Community HTTP request handler failed: GET /orders/7??forged entry??");
+        assertThat(observed.events()).hasSize(1);
+        assertThat(observed.events().getFirst().getString("path")).isEqualTo("/orders/7??forged entry??");
+    }
+
+    @Test
+    void http11StreamHandlerFailureIsReportedOnceWithItsRoute() throws IOException {
+        IllegalStateException failure = new IllegalStateException("stream defect");
+
+        Observed observed = observe(http1Request(), streaming(exchange -> {
+            exchange.emit(StreamEvent.of("before the failure"));
+            throw failure;
+        }));
+
+        assertThat(new String(observed.written(), StandardCharsets.US_ASCII)).startsWith("HTTP/1.1 200 ");
+        assertReported(observed, failure, "HTTP_1_1", true);
+    }
+
+    @Test
+    void http2StreamHandlerFailureIsReportedOnceWithItsRoute() throws IOException {
+        IllegalStateException failure = new IllegalStateException("stream defect");
+
+        Observed observed = observeHttp2Stream(exchange -> {
+            exchange.emit(StreamEvent.of("before the failure"));
+            throw failure;
+        });
+
+        assertReported(observed, failure, "HTTP_2", true);
+    }
+
+    @Test
+    void aClosedSignalFromSomethingElseThanTheOpenStreamIsAStreamHandlerFailure() throws IOException {
+        TransportStreamClosedException upstream = TransportStreamClosedException.peerClosed();
+
+        Observed observed = observe(http1Request(), streaming(exchange -> {
+            throw upstream;
+        }));
+
+        assertThat(observed.logs()).hasSize(1);
+        assertThat(observed.logs().getFirst().getThrown()).isSameAs(upstream);
+        assertThat(observed.events()).hasSize(1);
+    }
+
+    @Test
+    void aStreamClientThatDisconnectedIsNotReported() throws IOException {
+        Observed observed = observe(http1Request(), true, streaming(exchange ->
+                exchange.emit(StreamEvent.of("to a peer that is gone"))));
+
+        assertThat(observed.logs()).isEmpty();
+        assertThat(observed.events()).isEmpty();
+    }
+
+    @Test
+    void aDisconnectTheStreamHandlerWrappedIsNotReported() throws IOException {
+        Observed observed = observe(http1Request(), true, streaming(exchange -> {
+            try {
+                exchange.emit(StreamEvent.of("to a peer that is gone"));
+            } catch (StreamClosedException gone) {
+                throw new IllegalStateException("producer stopped", gone);
+            }
+        }));
+
+        assertThat(observed.logs()).isEmpty();
+        assertThat(observed.events()).isEmpty();
+    }
+
+    /** A root handler whose every route is a stream served by {@code stream}. */
+    private static HttpHandler streaming(HttpStreamHandler stream) {
+        class Streaming implements HttpHandler, StreamRouteResolver {
+            @Override
+            public void handle(HttpExchange exchange) {
+                throw new AssertionError("a stream route was dispatched respond-once");
+            }
+
+            @Override
+            public StreamMatch resolveStream(HttpMethod method, String path) {
+                return StreamMatch.exact(stream);
+            }
+        }
+        return new Streaming();
+    }
+
     private static byte[] http1Request() {
         return ("GET " + TARGET + " HTTP/1.1\r\nHost: localhost\r\nX-Api-Key: " + HEADER_SECRET
                 + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
     }
 
     private static byte[] http2Request() {
+        return http2Request(TARGET);
+    }
+
+    private static byte[] http2Request(String target) {
         return Http2Frames.concat(
                 Http2Frames.PREFACE,
                 Http2Frames.emptySettings(),
-                Http2Frames.headers(1, Http2Frames.requestBlock(ALLOCATOR, "GET", TARGET), true));
+                Http2Frames.headers(1, Http2Frames.requestBlock(ALLOCATOR, "GET", target), true));
     }
 
     /** The first HEADERS frame written, nine-byte frame header included. */
@@ -174,11 +280,59 @@ class CommunityHttpHandlerFailureTest {
     }
 
     private Observed observe(byte[] inbound, HttpHandler handler) throws IOException {
-        List<LogRecord> logs = new ArrayList<>();
+        return observe(inbound, false, handler);
+    }
+
+    private Observed observe(byte[] inbound, boolean peerGoneOnQueuedWrite, HttpHandler handler)
+            throws IOException {
+        ScriptedStream stream = new ScriptedStream(inbound, peerGoneOnQueuedWrite);
+        Captured captured = capture(() -> new CommunityHttpRequestProcessor(
+                ALLOCATOR, HttpResponseBodyEncoderRegistry.empty()).process(stream, handler));
+        return new Observed(captured.logs(), captured.events(), stream.written());
+    }
+
+    /**
+     * Opens a stream over HTTP/2 and keeps the connection open until the stream is reset, so the
+     * handler runs on a live stream.
+     */
+    private Observed observeHttp2Stream(HttpStreamHandler handler) throws IOException {
+        Http2ScriptedTransport transport = new Http2ScriptedTransport();
+        transport.feed(http2Request());
+        Captured captured = capture(() -> {
+            Thread connection = Thread.ofVirtual().start(() -> new CommunityHttpRequestProcessor(
+                    ALLOCATOR, HttpResponseBodyEncoderRegistry.empty()).process(transport, streaming(handler)));
+            try {
+                transport.awaitFrame(frame -> frame.type() == Http2FrameType.RST_STREAM.code(),
+                        Duration.ofSeconds(10));
+            } finally {
+                transport.feedEof();
+                join(connection);
+            }
+        });
+        return new Observed(captured.logs(), captured.events(), new byte[0]);
+    }
+
+    private static void join(Thread thread) {
+        try {
+            assertThat(thread.join(Duration.ofSeconds(10))).isTrue();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        }
+    }
+
+    private record Captured(List<LogRecord> logs, List<RecordedEvent> events) {
+    }
+
+    /** Runs {@code exchange}, keeping what the HTTP package logged at WARNING or above, and the events. */
+    private Captured capture(Runnable exchange) throws IOException {
+        List<LogRecord> logs = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
             @Override
             public void publish(LogRecord record) {
-                logs.add(record);
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    logs.add(record);
+                }
             }
 
             @Override
@@ -191,17 +345,15 @@ class CommunityHttpHandlerFailureTest {
                 // nothing to release
             }
         };
-        Logger logger = Logger.getLogger(CommunityHttpHandlerFailures.class.getName());
+        Logger logger = Logger.getLogger(CommunityHttpHandlerFailures.class.getPackageName());
         boolean parentHandlers = logger.getUseParentHandlers();
         logger.addHandler(capture);
         logger.setUseParentHandlers(false);
-        ScriptedStream stream = new ScriptedStream(inbound);
         Path dump = recordingDir.resolve("handler-failure.jfr");
         try (Recording recording = new Recording()) {
             recording.enable(EVENT_NAME);
             recording.start();
-            new CommunityHttpRequestProcessor(ALLOCATOR, HttpResponseBodyEncoderRegistry.empty())
-                    .process(stream, handler);
+            exchange.run();
             recording.stop();
             recording.dump(dump);
         } finally {
@@ -211,17 +363,19 @@ class CommunityHttpHandlerFailureTest {
         List<RecordedEvent> events = RecordingFile.readAllEvents(dump).stream()
                 .filter(event -> EVENT_NAME.equals(event.getEventType().getName()))
                 .toList();
-        return new Observed(logs, events, stream.written());
+        return new Captured(logs, events);
     }
 
     /** Delivers the scripted bytes, then end of stream, and keeps what is written. */
     private static final class ScriptedStream implements TransportStream {
         private final byte[] inbound;
         private final ByteArrayOutputStream writes = new ByteArrayOutputStream();
+        private final boolean peerGoneOnQueuedWrite;
         private int readOffset;
 
-        private ScriptedStream(byte[] inbound) {
+        private ScriptedStream(byte[] inbound, boolean peerGoneOnQueuedWrite) {
             this.inbound = inbound;
+            this.peerGoneOnQueuedWrite = peerGoneOnQueuedWrite;
         }
 
         @Override
@@ -243,6 +397,10 @@ class CommunityHttpHandlerFailureTest {
 
         @Override
         public void queueWrite(LoanedBuffer buffer, int length) {
+            if (peerGoneOnQueuedWrite) {
+                // The buffer stays the caller's when a write is refused.
+                throw TransportStreamClosedException.peerClosed();
+            }
             try (buffer) {
                 write(buffer.segment(), length);
             }

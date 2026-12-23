@@ -198,6 +198,8 @@ public final class CommunityHttpRequestProcessor {
             while (continueProcessing) {
                 continueProcessing = processIteration(codec, stream, handler, state);
             }
+        } catch (CommunityHttpHandlerFailures.ReportedStreamFailureException _) {
+            // Logged where the stream handler threw; closing the stream, done by now, is all that is left.
         } catch (RuntimeException streamError) {
             if (isExpectedStreamClose(streamError)) {
                 return;

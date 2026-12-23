@@ -246,11 +246,17 @@ close-delimited, so its connection ends with the stream.
 ### Handler failures
 
 A `RuntimeException` that leaves an `HttpHandler` is answered with a `500` with no body, unless the
-handler had already responded. Either way the Community server logs it at `WARNING` with its stack
-trace and the route (method and path, without the query string) and commits
-`eu.exeris.kernel.http.HandlerFailure`. A closed-stream signal raised after the response was given,
-a peer that disconnected during the write, is recorded as the event and not logged. This covers
-HTTP/1.1 and HTTP/2; no request header value is recorded.
+handler had already responded. One that leaves an `HttpStreamHandler` comes after the response head,
+so no status follows it: the HTTP/1.1 connection is closed, and the HTTP/2 stream is reset with
+`INTERNAL_ERROR`. In every case the Community server logs it at `WARNING` with its stack trace and
+the route (method and path, without the query string, control characters replaced by `?`) and commits
+`eu.exeris.kernel.http.HandlerFailure`. No request header value is recorded.
+
+A client disconnect is not a handler failure. From a request handler, a closed-stream signal raised
+after the response was given is recorded as the event and not logged. From a stream handler, a
+closed-stream signal raised once the stream has ended, thrown as it is or as the cause of the
+handler's own exception, is neither logged nor recorded. The stream learns of a disconnect from an
+`emit`, so an exception thrown before that is reported as a failure.
 
 ### Client connection pooling and keep-alive (since v0.12.0)
 

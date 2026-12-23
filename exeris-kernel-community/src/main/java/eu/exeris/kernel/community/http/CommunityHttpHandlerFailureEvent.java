@@ -13,12 +13,15 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * JFR event emitted when an exception leaves a request handler, over HTTP/1.1 or HTTP/2.
+ * JFR event emitted when an exception leaves a request handler or a stream handler, over HTTP/1.1 or
+ * HTTP/2.
  *
- * <p>The client sees at most an empty {@code 500}, so this event and the log record written beside
- * it are what tell a handler failure apart from a {@code 500} the handler answered itself.
+ * <p>The client of a request handler sees at most an empty {@code 500}, and the client of a stream
+ * handler a stream that stops, so this event and the log record written beside it are what tell a
+ * handler failure apart from a {@code 500} the handler answered itself or a stream that ended.
  *
- * <p><b>What it carries.</b> The route is the method and the request path without its query string.
+ * <p><b>What it carries.</b> The route is the method and the request path without its query string
+ * and with control characters replaced by {@code ?}.
  * The exception is named by its class only: a message is caller-influenced text, and it belongs to
  * the log record that carries the stack trace. No header value is recorded.
  *
@@ -28,7 +31,7 @@ import jdk.jfr.StackTrace;
  */
 @Name("eu.exeris.kernel.http.HandlerFailure")
 @Label("HTTP Handler Failure")
-@Description("An exception left a request handler")
+@Description("An exception left a request handler or a stream handler")
 @Category({"Exeris Kernel", "HTTP"})
 @StackTrace(false)
 public final class CommunityHttpHandlerFailureEvent extends Event {

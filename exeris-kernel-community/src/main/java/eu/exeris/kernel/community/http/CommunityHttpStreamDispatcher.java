@@ -210,10 +210,7 @@ final class CommunityHttpStreamDispatcher {
 
     private StreamClosedException runHandler(HttpStreamEngine engine, StreamMatch match) {
         try {
-            // An exact stream route gets the engine itself; only a template pays for the decorator.
-            match.handler().handle(match.params().isEmpty()
-                    ? engine
-                    : new PathParamStreamExchange(engine, match.params()));
+            handleReportingFailure(engine, match);
             engine.close();
         } catch (StreamClosedException _) {
             // Designed unwind: peer disconnect or fail-closed teardown. The engine already reset the
@@ -224,5 +221,30 @@ final class CommunityHttpStreamDispatcher {
         // The terminal signal is recorded even when the handler swallows the throw, so callers can
         // surface "what ended the stream" (null on graceful close).
         return engine.terminalSignal();
+    }
+
+    /**
+     * Runs the stream handler and reports what leaves it. An exception that carries the closed-stream
+     * signal after the stream has ended is the peer's disconnect in the handler's own wrapping, and
+     * ends the loop like the signal itself. The same signal while this stream is still open belongs to
+     * something else the handler was using, and is a failure.
+     */
+    // Whatever a handler throws is its failure, so the catch is as wide as the handler's signature.
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void handleReportingFailure(HttpStreamEngine engine, StreamMatch match) {
+        try {
+            // An exact stream route gets the engine itself; only a template pays for the decorator.
+            match.handler().handle(match.params().isEmpty()
+                    ? engine
+                    : new PathParamStreamExchange(engine, match.params()));
+        } catch (StreamClosedException designedUnwind) {
+            throw designedUnwind;
+        } catch (RuntimeException failure) {
+            // An ended stream is already torn down, so a disconnect needs nothing further here.
+            if (engine.terminalSignal() == null || !CommunityHttpHandlerFailures.isClosedSignal(failure)) {
+                CommunityHttpHandlerFailures.reportStream(engine.request(), failure);
+                throw new CommunityHttpHandlerFailures.ReportedStreamFailureException(failure);
+            }
+        }
     }
 }

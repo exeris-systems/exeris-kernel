@@ -18,8 +18,8 @@ import java.util.logging.Logger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Fails a test class whose run logged a handler failure from the HTTP/1.1 request loop or the HTTP/2
- * stream handler. A peer that ended the connection is an expected outcome, and neither layer logs it
+ * Fails a test class whose run logged a handler failure, or a failure of the HTTP/1.1 request loop or
+ * of an HTTP/2 stream task. A peer that ended the connection is an expected outcome, and neither layer logs it
  * as a failure, so a record here means a write or read was reported as something other than the
  * closed-stream signal.
  *
@@ -31,6 +31,7 @@ public final class HandlerFailureLogGuard implements BeforeAllCallback, AfterAll
     private static final String COMMUNITY_LOGGER = "eu.exeris.kernel.community";
     private static final String HTTP1_FAILURE = "Community HTTP stream handling failed";
     private static final String HTTP2_FAILURE = "Community HTTP/2 stream handler failed";
+    private static final String HANDLER_FAILURE = "Community HTTP request handler failed: ";
     private static final ExtensionContext.Namespace NAMESPACE =
             ExtensionContext.Namespace.create(HandlerFailureLogGuard.class);
 
@@ -77,7 +78,8 @@ public final class HandlerFailureLogGuard implements BeforeAllCallback, AfterAll
                 return;
             }
             String message = logRecord.getMessage();
-            if (HTTP1_FAILURE.equals(message) || HTTP2_FAILURE.equals(message)) {
+            if (HTTP1_FAILURE.equals(message) || HTTP2_FAILURE.equals(message)
+                    || message != null && message.startsWith(HANDLER_FAILURE)) {
                 failures.add(message + ": " + logRecord.getThrown());
             }
         }
