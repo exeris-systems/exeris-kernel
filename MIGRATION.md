@@ -38,7 +38,9 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 2. **Catching a failure from a nested call no longer saves the outer transaction.** The outermost call
    throws `PersistenceProviderException` (SQLSTATE `25P02`). Where a failure is expected, test for
    the condition in SQL (`ON CONFLICT`, `EXISTS`) instead of catching it, or move the call outside
-   the transaction.
+   the transaction. A `40001` or `40P01` is different: the outermost call retries it, also when your
+   callback wraps it in a `RuntimeException` of its own, and after the last attempt it throws the
+   `PersistenceProviderException` with your exception suppressed, not your exception.
 3. **Remove nested calls the transaction cannot honour.** A stronger isolation level, `execute()`, a
    different `StorageContext` (`25001`) and a read-write `executeManaged` in a read-only transaction
    (`25006`) are refused. This includes a `query()` under another `StorageContext`, and any

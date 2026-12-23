@@ -642,7 +642,7 @@ engine pins one connection, and outside one. A managed transaction is `executeMa
 |:--|:--|
 | `executeManaged`, `query`, `inReadSession` | Runs on the enclosing connection: no `BEGIN`, no `COMMIT`, no second pool slot, one attempt. |
 | An exception leaves a joined call | The transaction is rollback-only. The outermost call rolls back and throws (`25P02`, cause attached), even if the exception was caught. No savepoints. |
-| A `40001` or `40P01` leaves a joined call | The outermost call retries under its own policy, whether or not the exception was caught. |
+| A `40001` or `40P01` leaves a joined call | The outermost call retries under its own policy, whether the callback then returns or throws any `RuntimeException`, a wrapper of the failure included. Exhausted, it throws that failure with the callback's exception suppressed. An `Error` propagates as it is, without a retry. |
 | Weaker or equal isolation | Joins. |
 | Stronger isolation | Refused, `25001`. |
 | Read-write `executeManaged` in a read-only transaction | Refused, `25006`. |
@@ -658,7 +658,10 @@ A refusal happens before the nested callback runs and leaves the transaction as 
   route, the transaction a host or a caller opened on the request's connection.
 - **Threads.** A thread started with `Thread.ofVirtual()` or `StructuredScope` does not inherit the
   binding that marks the transaction, so its executor call is independent. A thread that does see the
-  binding, or is handed the owner's pinned connection, is refused.
+  binding is refused. A thread that does not, but is handed the owner's pinned connection, is
+  refused only for a call that would open a transaction on it (`execute`, `executeManaged`, isolated
+  `inReadSession`); `query()` and a `READ_COMMITTED` read session there are unsupported and not
+  detected.
 - **`openConnection()` is not an executor call.** It returns what the engine returns for the scope,
   joined to nothing. Stores that manage their own connection (flow snapshots, outbox, event log) are
   unaffected by these rules.

@@ -354,16 +354,16 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
             conn.commit();
             TransactionLifecycleEvent.recordCommit(attempt, durationNs);
             return null;
-        } catch (PersistenceProviderException ppe) {
+        } catch (RuntimeException failure) {
             safeRollback(conn, attempt);
-            PersistenceProviderException prevailing = scope == null ? ppe : scope.prevailing(ppe);
+            RuntimeException prevailing = scope == null ? failure : scope.prevailing(failure);
             if (TransactionScope.isRetryable(prevailing)) {
-                return prevailing;
+                return (PersistenceProviderException) prevailing;
             }
             throw prevailing;
-        } catch (RuntimeException | Error failure) {
+        } catch (Error error) {
             safeRollback(conn, attempt);
-            throw failure;
+            throw error;
         }
     }
 
@@ -459,12 +459,12 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
                 TransactionLifecycleEvent.recordCommit(attempt, durationNs);
             }
             return result;
-        } catch (PersistenceProviderException ppe) {
+        } catch (RuntimeException failure) {
             safeRollback(conn, attempt);
-            throw scope == null ? ppe : scope.prevailing(ppe);
-        } catch (RuntimeException | Error failure) {
+            throw scope == null ? failure : scope.prevailing(failure);
+        } catch (Error error) {
             safeRollback(conn, attempt);
-            throw failure;
+            throw error;
         }
     }
 

@@ -472,6 +472,124 @@ public abstract class AbstractNestedTransactionTck {
     }
 
     @Test
+    @DisplayName("a retryable failure prevails over the exception that wraps it, in both entry points")
+    void wrappedRetryableFailureRetries() {
+        TransactionalExecutor tx = createExecutor(engine, 3);
+        AtomicInteger writes = new AtomicInteger();
+        AtomicInteger reads = new AtomicInteger();
+        AtomicInteger result = new AtomicInteger();
+
+        inEngineScope(engine, () -> {
+            tx.executeManaged(outer -> {
+                writeRow(outer, "wrapped");
+                if (writes.incrementAndGet() == 1) {
+                    failInJoinedCallAndWrap(tx);
+                }
+            });
+            result.set(tx.inReadSession(TransactionIsolation.REPEATABLE_READ, session -> {
+                if (reads.incrementAndGet() == 1) {
+                    failInJoinedQueryAndWrap(tx);
+                }
+                return session.query(conn -> countRows(conn, "wrapped"));
+            }));
+        });
+
+        assertThat(writes).hasValue(2);
+        assertThat(reads).hasValue(2);
+        assertThat(result).hasValue(1);
+        assertThat(committed("wrapped")).isOne();
+    }
+
+    @Test
+    @DisplayName("an exhausted retry throws the retryable failure with the wrapper suppressed")
+    void exhaustedRetryKeepsTheWrapperSuppressed() {
+        TransactionalExecutor tx = createExecutor(engine, 2);
+        AtomicInteger writes = new AtomicInteger();
+        AtomicInteger reads = new AtomicInteger();
+
+        inEngineScope(engine, () -> {
+            assertSerializationFailureSuppressing(DomainFailure.class, () -> tx.executeManaged(outer -> {
+                writeRow(outer, "exhausted");
+                writes.incrementAndGet();
+                failInJoinedCallAndWrap(tx);
+            }));
+            assertSerializationFailureSuppressing(DomainFailure.class,
+                    () -> tx.inReadSession(TransactionIsolation.REPEATABLE_READ, session -> {
+                        reads.incrementAndGet();
+                        failInJoinedQueryAndWrap(tx);
+                        return null;
+                    }));
+        });
+
+        assertThat(writes).hasValue(2);
+        assertThat(reads).hasValue(2);
+        assertThat(committed("exhausted")).isZero();
+    }
+
+    @Test
+    @DisplayName("a retryable failure that is not caught surfaces with nothing suppressed")
+    void uncaughtRetryableFailureIsNotSuppressedOnItself() {
+        TransactionalExecutor tx = createExecutor(engine, 2);
+        PersistenceProviderException failure = serializationFailure();
+
+        inEngineScope(engine, () -> {
+            assertThatThrownBy(() -> tx.executeManaged(outer -> tx.executeManaged(inner -> {
+                throw failure;
+            }))).isSameAs(failure);
+            assertThatThrownBy(() -> tx.inReadSession(TransactionIsolation.REPEATABLE_READ,
+                    session -> tx.query(conn -> {
+                        throw failure;
+                    }))).isSameAs(failure);
+        });
+
+        assertThat(failure.getSuppressed()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an Error propagates as it is, whatever a joined call recorded, and is not retried")
+    void errorIsNeitherReplacedNorRetried() {
+        TransactionalExecutor tx = createExecutor(engine, 3);
+        AtomicInteger writes = new AtomicInteger();
+        AtomicInteger reads = new AtomicInteger();
+        AssertionError error = new AssertionError("TCK: forced error in the outer call");
+
+        inEngineScope(engine, () -> {
+            assertThatThrownBy(() -> tx.executeManaged(outer -> {
+                writeRow(outer, "error");
+                writes.incrementAndGet();
+                failInJoinedCallAndCatch(tx);
+                throw error;
+            })).isSameAs(error);
+            assertThatThrownBy(() -> tx.inReadSession(TransactionIsolation.REPEATABLE_READ, session -> {
+                reads.incrementAndGet();
+                failInJoinedCallOfAReadSession(tx);
+                throw error;
+            })).isSameAs(error);
+        });
+
+        assertThat(writes).hasValue(1);
+        assertThat(reads).hasValue(1);
+        assertThat(committed("error")).isZero();
+    }
+
+    @Test
+    @DisplayName("a non-retryable failure of a joined call does not replace the callback's exception")
+    void nonRetryableFailureDoesNotReplaceTheCallbackException() {
+        TransactionalExecutor tx = createExecutor(engine, 3);
+        AtomicInteger runs = new AtomicInteger();
+
+        inEngineScope(engine, () -> assertThatThrownBy(() -> tx.executeManaged(outer -> {
+            runs.incrementAndGet();
+            assertThatThrownBy(() -> tx.executeManaged(inner -> {
+                throw new InnerFailure();
+            })).isInstanceOf(InnerFailure.class);
+            throw new OuterFailure();
+        })).isInstanceOf(OuterFailure.class));
+
+        assertThat(runs).hasValue(1);
+    }
+
+    @Test
     @DisplayName("connectionAffinity() never contradicts what an open does, and acquires nothing")
     void connectionAffinity() {
         ConnectionAffinity truth =
@@ -496,6 +614,40 @@ public abstract class AbstractNestedTransactionTck {
         assertThatThrownBy(() -> tx.executeManaged(inner -> {
             throw serializationFailure();
         })).isInstanceOf(PersistenceProviderException.class);
+    }
+
+    private static void failInJoinedCallAndWrap(TransactionalExecutor tx) {
+        try {
+            tx.executeManaged(inner -> {
+                throw serializationFailure();
+            });
+        } catch (PersistenceProviderException failure) {
+            throw new DomainFailure(failure);
+        }
+    }
+
+    private static void failInJoinedQueryAndWrap(TransactionalExecutor tx) {
+        try {
+            tx.query(conn -> {
+                throw serializationFailure();
+            });
+        } catch (PersistenceProviderException failure) {
+            throw new DomainFailure(failure);
+        }
+    }
+
+    private static void failInJoinedCallOfAReadSession(TransactionalExecutor tx) {
+        assertThatThrownBy(() -> tx.query(conn -> {
+            throw serializationFailure();
+        })).isInstanceOf(PersistenceProviderException.class);
+    }
+
+    private static void assertSerializationFailureSuppressing(Class<? extends Throwable> suppressed,
+                                                              Runnable call) {
+        assertThatThrownBy(call::run).isInstanceOfSatisfying(PersistenceProviderException.class, failure -> {
+            assertThat(failure.rawArgs()[0]).isEqualTo("40001");
+            assertThat(failure.getSuppressed()).hasExactlyElementsOfTypes(suppressed);
+        });
     }
 
     /**
@@ -541,6 +693,12 @@ public abstract class AbstractNestedTransactionTck {
     private static final class InnerFailure extends RuntimeException {
         private InnerFailure() {
             super("TCK: forced failure in a joined call");
+        }
+    }
+
+    private static final class DomainFailure extends RuntimeException {
+        private DomainFailure(Throwable cause) {
+            super("TCK: the callback's own exception around a failed call", cause);
         }
     }
 

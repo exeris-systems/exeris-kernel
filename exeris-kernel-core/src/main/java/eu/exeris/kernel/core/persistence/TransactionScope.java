@@ -201,11 +201,21 @@ final class TransactionScope implements Runnable {
 
     /**
      * The failure that decides what follows a rollback when {@code thrown} left the outermost
-     * work. A retryable failure of a joined call prevails: after a serialization failure the
-     * database answers every later statement with a state that is not retryable.
+     * work. A retryable failure of a joined call prevails over it, and carries it as suppressed:
+     * the database aborted the transaction, so whatever the work threw afterwards, its own
+     * wrapper of that failure included, does not describe an outcome a retry cannot change.
      */
-    /* default */ PersistenceProviderException prevailing(PersistenceProviderException thrown) {
-        return isRetryable(rollbackCause) ? (PersistenceProviderException) rollbackCause : thrown;
+    // Identity: a throwable must not be suppressed on itself.
+    @SuppressWarnings("PMD.CompareObjectsWithEquals")
+    /* default */ RuntimeException prevailing(RuntimeException thrown) {
+        if (!isRetryable(rollbackCause)) {
+            return thrown;
+        }
+        PersistenceProviderException retryable = (PersistenceProviderException) rollbackCause;
+        if (retryable != thrown) {
+            retryable.addSuppressed(thrown);
+        }
+        return retryable;
     }
 
     /**

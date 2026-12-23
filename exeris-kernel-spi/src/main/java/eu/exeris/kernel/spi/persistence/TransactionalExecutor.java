@@ -64,6 +64,12 @@ import java.util.function.Function;
  *       savepoints, so there is no partial rollback.</li>
  *   <li>Retry happens only at the outermost level, including for a {@code 40001} or
  *       {@code 40P01} that left a joined call and was caught.</li>
+ *   <li>Such a {@code 40001} or {@code 40P01} prevails over any {@link RuntimeException} that
+ *       then leaves the outermost callback, a wrapper of the failure included: the call is
+ *       retried, and once the attempts are exhausted it throws the failure of the joined call with
+ *       that exception attached as suppressed. An {@link Error} propagates as it is and is not
+ *       retried. A non-retryable failure of a joined call does not replace an exception the
+ *       callback throws.</li>
  * </ul>
  * <p>A call the enclosing transaction cannot honour is refused with a
  * {@link PersistenceProviderException} before its callback runs. The refusal touches neither the
@@ -76,6 +82,11 @@ import java.util.function.Function;
  *       other than the owner that can see the transaction. A thread that does not inherit the
  *       caller's scoped bindings is not inside the transaction, and its call is independent.</li>
  * </ul>
+ * <p>A connection belongs to its owner thread. A thread that cannot see the transaction but is
+ * handed the owner's pinned connection is refused only where a call would open a transaction on it
+ * while one is open: {@code execute}, {@code executeManaged} and an isolated {@code inReadSession}.
+ * {@code query} and a {@code READ_COMMITTED} read session from such a thread are unsupported and
+ * are not detected.
  * <p>The callback of {@code execute} owns its transaction boundary, so nothing joins it: while the
  * transaction it began is open, a nested {@code executeManaged}, {@code execute} or isolated
  * {@code inReadSession} is refused with {@code 25001}, and {@code query} and a
@@ -128,6 +139,9 @@ public interface TransactionalExecutor {
      * <p>The {@code work} lambda only performs data operations — no explicit
      * {@code BEGIN} or {@code COMMIT} is required.
      *
+     * <p>A call that joins an enclosing transaction opens no boundary of its own and is not
+     * retried by itself; see <i>Nested calls</i> above.
+     *
      * @param work data operations to execute; must not be {@code null}
      * @throws PersistenceProviderException on failure or exhausted retries
      */
@@ -136,6 +150,11 @@ public interface TransactionalExecutor {
     /**
      * Executes a managed write with explicit isolation level and read-only flag.
      *
+     * <p>A call that joins an enclosing transaction begins and commits nothing: the work runs
+     * under the enclosing transaction's isolation and read-only flag, and that transaction is
+     * still open when the call returns. See <i>Nested calls</i> above for the calls that are
+     * refused instead.
+     *
      * @param isolation transaction isolation level; must not be {@code null}
      * @param readOnly  {@code true} for read-only transactions
      * @param work      data operations to execute; must not be {@code null}
@@ -143,7 +162,8 @@ public interface TransactionalExecutor {
      * @implSpec An implementation MAY optimise the {@code readOnly=true} +
      *           {@link TransactionIsolation#READ_COMMITTED} combination by running the work
      *           without an explicit {@code BEGIN}/{@code COMMIT} cycle (auto-commit semantics),
-     *           but MUST still leave no transaction open when the call returns.
+     *           but MUST still leave no transaction that the call itself began open when it
+     *           returns.
      */
     void executeManaged(TransactionIsolation isolation, boolean readOnly, TransactionalWork work);
 
@@ -151,7 +171,9 @@ public interface TransactionalExecutor {
      * Executes a read-only query and returns a result.
      *
      * <p>No transaction boundary is opened — auto-commit semantics.
-     * The connection is closed when the lambda returns.
+     * The connection is closed when the lambda returns. A call that joins an enclosing
+     * transaction runs inside it instead, on its connection, which stays open; see
+     * <i>Nested calls</i> above.
      *
      * @param query lambda that receives a connection and returns a value;
      *              must not be {@code null}
