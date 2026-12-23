@@ -4214,13 +4214,13 @@ This is a genuine product-SPI gap rather than a stylistic one. Request/response 
 
 **Owner:** Persistence subsystem.
 
-**Resolution:** one stated rule for a nested call, the same in both settings. Whether the default joins or refuses is decided with the fix.
+**Resolution:** one stated rule for a nested call, the same in both settings: it joins the enclosing transaction, and a call that cannot be honoured on that connection is refused without touching it. See `docs/subsystems/persistence.md`.
 
 **Merge Gate:** a TCK case runs the same nested call with and without a request session and expects one outcome; Community binding green.
 
 **1.0 disposition:** **1.0-blocking**, due in the first release candidate.
 
-**Status (v1.0): NOT STARTED.**
+**Status (v1.0): DONE.** `AbstractNestedTransactionTck`, bound in Community over a pinning and a non-pinning engine.
 
 ---
 

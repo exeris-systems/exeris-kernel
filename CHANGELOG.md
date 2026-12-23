@@ -14,6 +14,16 @@ This file is intentionally terse: it lists what landed, with a pointer to the re
 
 Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project versions follow [SemVer](https://semver.org/spec/v2.0.0.html), with the pre-1.0 caveat that minor versions may carry observable contract additions while remaining backwards-compatible at the SPI level. Which SPI surfaces are `stable` / `preview` / `experimental`, and what each label commits to for semver, is declared in [`docs/stability-matrix.md`](docs/stability-matrix.md) — the authoritative source for the semver policy.
 
+## [Unreleased] — 1.0.0
+
+### Breaking
+
+- **A nested `TransactionalExecutor` call joins the enclosing transaction (behaviour, stable `spi.persistence`).** A call made inside a managed transaction, on its thread and over the same engine, runs on that connection, in and out of a request. Outside a request a nested `executeManaged` used to commit on a second connection; on a request route it was refused with `25001` and rolled the outer transaction back, so a caller that caught the refusal had its later statements autocommit. Now: an exception leaving a joined call makes the transaction rollback-only, so the outermost call rolls back and throws (`25P02`) even if it was caught; retry happens only at the outermost level; `query()` and read sessions inside a transaction see its uncommitted rows; a stronger isolation, `execute()` or a different `StorageContext` is refused (`25001`), as is a read-write call in a read-only transaction (`25006`). An executor no longer rolls back a transaction it did not begin: it refuses (`25001`) and leaves it. No signature changes; see `MIGRATION.md`.
+
+### Added — verification
+
+- **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.
+
 ## [0.13.2] — 2026-11-18
 
 ### Breaking

@@ -48,6 +48,44 @@ import java.util.function.Function;
  * {@link eu.exeris.kernel.spi.context.KernelProviders#TRANSACTIONAL_EXECUTOR} takes that maximum
  * from {@code persistence.transaction.retry.maxAttempts}, which defaults to a single attempt.
  *
+ * <h2>Nested calls</h2>
+ * <p>A call made from inside the callback of a managed transaction — {@code executeManaged}, or
+ * {@code inReadSession} above {@link TransactionIsolation#READ_COMMITTED} — on the thread that
+ * runs it, through an executor over the same {@link PersistenceEngine} instance, <b>joins</b> that
+ * transaction. This holds whether or not the engine pins a connection to the caller's scope.
+ * <ul>
+ *   <li>A joined {@code executeManaged}, {@code query} or {@code inReadSession} runs on the
+ *       enclosing connection. It begins and commits nothing, acquires no further connection and
+ *       makes one attempt. Its callback MUST NOT commit, roll back or close that connection.</li>
+ *   <li>An exception that leaves a joined call marks the transaction rollback-only. The outermost
+ *       call then rolls back and throws, even when the enclosing callback caught the exception:
+ *       a {@link PersistenceProviderException} with SQLSTATE {@code 25P02} whose cause is that
+ *       exception, or, for {@code 40001} and {@code 40P01}, the failure itself. There are no
+ *       savepoints, so there is no partial rollback.</li>
+ *   <li>Retry happens only at the outermost level, including for a {@code 40001} or
+ *       {@code 40P01} that left a joined call and was caught.</li>
+ * </ul>
+ * <p>A call the enclosing transaction cannot honour is refused with a
+ * {@link PersistenceProviderException} before its callback runs. The refusal touches neither the
+ * connection nor the outcome of the transaction, so a callback that catches it may go on and commit:
+ * <ul>
+ *   <li>SQLSTATE {@code 25006}: {@code executeManaged} with {@code readOnly == false} inside a
+ *       read-only transaction.</li>
+ *   <li>SQLSTATE {@code 25001}: an isolation level stronger than the enclosing one; a
+ *       {@code StorageContext} that differs from the enclosing one; {@code execute}; or a thread
+ *       other than the owner that can see the transaction. A thread that does not inherit the
+ *       caller's scoped bindings is not inside the transaction, and its call is independent.</li>
+ * </ul>
+ * <p>The callback of {@code execute} owns its transaction boundary, so nothing joins it: while the
+ * transaction it began is open, a nested {@code executeManaged}, {@code execute} or isolated
+ * {@code inReadSession} is refused with {@code 25001}, and {@code query} and a
+ * {@code READ_COMMITTED} read session run on its connection.
+ * <p>An executor never rolls back a transaction it did not begin. When the connection it is handed
+ * already has one, {@code execute}, {@code executeManaged} and an isolated {@code inReadSession}
+ * are refused with {@code 25001} and leave it as it was.
+ * <p>{@link PersistenceEngine#openConnection()} is not an executor call and joins nothing: inside
+ * a transaction it returns whatever the engine returns for the calling scope.
+ *
  * <h2>ScopedValue Flow</h2>
  * <p>The {@link eu.exeris.kernel.spi.security.StorageContext} is read from
  * {@link eu.exeris.kernel.spi.context.KernelProviders#STORAGE_CONTEXT}.
