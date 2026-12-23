@@ -18,7 +18,8 @@ import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
  *
  * <h2>Error Code Variants</h2>
  * <ul>
- *   <li>{@link #providerBootstrapFailure(String, Throwable)}   → {@value KernelErrorCodes#EX_HTTP_4007}</li>
+ *   <li>{@link #providerBootstrapFailure(String, Throwable)}   → {@value KernelErrorCodes#EX_HTTP_4007}, also
+ *       the code of a refused {@link eu.exeris.kernel.spi.http.HttpClientTls} requirement</li>
  *   <li>{@link #serverStartFailure(String, int, Throwable)}    → {@value KernelErrorCodes#EX_HTTP_4008}</li>
  *   <li>{@link #clientConnectFailure(String, String, int, Throwable)} → {@value KernelErrorCodes#EX_HTTP_4009}</li>
  * </ul>

@@ -4242,7 +4242,7 @@ This is a genuine product-SPI gap rather than a stylistic one. Request/response 
 
 **1.0 disposition:** **1.0-blocking**, due in the first release candidate.
 
-**Status (v1.0): NOT STARTED.**
+**Status (v1.0): DELIVERED** — `HttpProvider.createClientEngine(HttpConfig, HttpClientTls)` (ADR-074 A4), a default method; `CommunityHttpBootstrapIntegrationTest#httpSubsystemServesHealthEndpointOverTls` runs a `VERIFIED` and a `PLAINTEXT` client on one booted kernel, and `AbstractHttpClientTlsRequirementTck` judges the contract.
 
 ---
 
