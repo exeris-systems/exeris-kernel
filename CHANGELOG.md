@@ -14,6 +14,12 @@ This file is intentionally terse: it lists what landed, with a pointer to the re
 
 Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project versions follow [SemVer](https://semver.org/spec/v2.0.0.html), with the pre-1.0 caveat that minor versions may carry observable contract additions while remaining backwards-compatible at the SPI level. Which SPI surfaces are `stable` / `preview` / `experimental`, and what each label commits to for semver, is declared in [`docs/stability-matrix.md`](docs/stability-matrix.md) — the authoritative source for the semver policy.
 
+## [Unreleased]
+
+### Fixed
+
+- **A boot with flow persistence and no `exeris_saga_state` table fails (behaviour, Community flow).** With `flow.persistenceEnabled=true` and a persistence engine, the `flow` subsystem's `initialize()` now queries the table and fails, naming it and `persistence.runMigrations`; before, the kernel booted and every `schedule` failed. The boot also fails when the query cannot run for another reason, such as a role without `SELECT` on the table, and says the table could not be verified. No DDL right is needed. See `docs/subsystems/flow.md`.
+
 ## [0.13.2] — 2026-11-18
 
 ### Breaking
