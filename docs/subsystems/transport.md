@@ -800,7 +800,7 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 | Scenario               | Community (TCP)                                     |
 |:-----------------------|:----------------------------------------------------|
 | **PAQS load shed**     | `FIN` (graceful close) — no response is written; the client sees the connection end, not a status |
-| **Graceful shutdown**  | `FIN` once no stream is busy and no stream holds queued writes |
+| **Graceful shutdown**  | `FIN` once no stream is busy and no stream holds queued writes, then input is discarded until the peer ends or a bound passes (lingering close) |
 | **Hard shutdown timeout** | `FIN` — the coordinator seals unconditionally at 60 s and remaining streams close through `stream.close()`. A stream that still holds queued writes then is reset (`RST`, queued writes abandoned), because no reactor is left to finish its close |
 | **`TransportStream.reset(long)`** | `RST` (abortive) — `SO_LINGER 0` then close; queued writes abandoned (no drain wait) |
 | **Unrecoverable outbound-write failure** | `RST` (abortive) — queued writes abandoned so teardown cannot hang |
@@ -826,7 +826,7 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 
 1. **Close ingress** — the listening channel closes and the acceptor joins. No new connections; the
    reactors keep serving the ones already admitted.
-2. **Drain** — two waits under one 60-second hard deadline, with the reactors deliberately still
+2. **Drain** — three waits under one 60-second hard deadline, with the reactors deliberately still
    looping so responses are flushed:
    - `PaqsScheduler.close()` marks the engine draining and waits for the count of **busy**
      streams to reach zero. The waiting thread spins briefly and then parks for doubling intervals of
@@ -836,17 +836,40 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
      that has gone fails the send, which discards its queue. A peer that stays and does not read holds
      the stop until the deadline, or until the idle timeout reclaims the connection. With nothing
      queued this wait ends at once.
+   - The carrier then closes every stream through a **lingering close** (below) and parks until each
+     has released its socket.
 
-   An interrupt does not shorten either wait; the interrupt status is restored afterwards.
+   An interrupt does not shorten any wait; the interrupt status is restored afterwards.
 3. **Teardown** — reactors are woken and joined, then the selector and all remaining channels close.
    The carrier's channel registry is sealed in the same step that takes the set of channels to
    close, so an outbound `connect` still in flight is either in that set or is refused its
    registration (`Engine is not running`) and closes its own stream, socket and TLS engine.
 
-**What the drain does not cover.** An empty queue means the socket has taken the bytes, not that the
-peer has. The kernel goes on sending them after `close()`, but a peer that is still sending when the
-socket closes, such as an HTTP/2 client returning flow-control credit as it reads, draws a `RST`, and
-the bytes not yet delivered are lost. Teardown does not half-close and linger.
+**Lingering close.** An empty queue means the socket has taken the bytes, not that the peer has, and
+closing a socket that holds unread input, or receives input afterwards, makes the kernel answer with a
+`RST` and drop what its send buffer still holds. So once a stream of a stopping carrier with nothing
+queued is closed, whether by the drain or by its protocol, it is closed to the application at once but
+keeps its socket (`NativeTcpStreamLinger`): TLS sends `close_notify` (best effort: a full send buffer
+drops it), the output is half-closed, and the reactor reads and discards whatever arrives, unbuffered
+and never handed to a handler. A stream that has sent no application byte, or whose peer's end was
+already observed, does not linger. The socket is released when the first of these holds:
+
+| Condition | What it covers |
+|:--|:--|
+| the peer ends its side | a client that closes on `FIN` or `GOAWAY`; released within a round trip |
+| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client may. A connection already quiet that long is released at once |
+| send buffer empty for 10 s | a peer that stays open and keeps sending |
+| send buffer not shrinking for 5 s | a peer that has stopped reading; the kernel goes on delivering after the close |
+| the 60 s drain deadline | everything else |
+
+"Send buffer empty" is the kernel's own count of unacknowledged bytes (`ioctl(SIOCOUTQ)`), so it is
+available on Linux only; elsewhere the two time bounds after it decide alone. The bounds are fixed.
+
+**What the drain does not cover.** No count shows what the peer's application has read. A peer that
+leaves part of a delivered response unread and first sends again more than 1 s later, after the socket
+was released, draws a `RST`, and its stack may discard what it had not read. The same holds for a peer
+still sending when the 10 s bound or the drain deadline releases the socket. A client-only carrier has no
+drain, so its streams do not linger.
 
 **Observing zero and committing to teardown are one step.** `DrainCoordinator.sealIfIdle()` is a
 compare-and-set on the busy count, not a read followed by a decision. Read as two steps, a request that
@@ -1120,7 +1143,7 @@ into it for `closeKeyStream`, `readIngress`, `flushStream` and stream resolution
 Alongside it, `NativeTcpSocketBackend` / `NativeTcpSocketProbe` now hold the FFM socket-backend
 selection and validation responsibility line, `ChannelRuntimeRegistry` holds channel/stream/owner
 bookkeeping, and on the stream side `NativeTcpStreamPendingWrite`, `NativeTcpStreamConsumerGate`, `NativeTcpStreamRegistrationGate` and
-`NativeTcpStreamPlainSocketIo`, `NativeTcpStreamTeardown`, `NativeTcpStreamTlsDrain`, `NativeTcpStreamTlsHandshake` and `NativeTcpStreamWriteBound` have been split out of what was one file. `registerAndHandshakeConnection`
+`NativeTcpStreamPlainSocketIo`, `NativeTcpStreamTeardown`, `NativeTcpStreamLinger`, `NativeTcpStreamLingerBounds`, `NativeTcpStreamTlsDrain`, `NativeTcpStreamTlsHandshake` and `NativeTcpStreamWriteBound` have been split out of what was one file. `registerAndHandshakeConnection`
 below is `registerConnection` in the current source. Whether this extraction was driven by the
 per-reactor idle-reaper state introduced in 0.12 (`NativeTcpIdleReaper`, which needed a natural
 per-reactor owner) or by the general pressure below has not been confirmed against a PR history for

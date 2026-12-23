@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
@@ -294,6 +295,89 @@ class CommunityHttpDrainIntegrationTest {
                 server.close();
             }
         });
+    }
+
+    @Test
+    @DisplayName("input sent after the half-close is discarded: not dispatched, and no reset")
+    void inputAfterTheHalfCloseIsDiscarded() {
+        int port = nextFreePort();
+
+        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR).run(() -> {
+            AtomicInteger requests = new AtomicInteger();
+            HttpServerEngine server = new CommunityHttpProvider().createServerEngine(serverConfig(port));
+            server.setHandler(exchange -> {
+                requests.incrementAndGet();
+                exchange.respond(HttpResponse.noBody(HttpStatus.OK, exchange.request().version()));
+            });
+            server.start();
+
+            Thread stopper = null;
+            try (Socket client = new Socket("127.0.0.1", port)) {
+                client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(10L));
+                exchangeOneKeepAliveRequest(client);
+
+                stopper = Thread.ofPlatform().start(server::close);
+                assertThat(client.getInputStream().read()).as("the server half-closed").isEqualTo(-1);
+                sendKeepAliveRequest(client);
+                pauseMillis(200L);
+                // A socket closed by now would have answered the first request with a reset, which
+                // fails this write.
+                sendKeepAliveRequest(client);
+                assertThat(stopper.isAlive()).as("the socket is held while the peer sends").isTrue();
+
+                stopper.join(TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+                assertThat(stopper.isAlive()).isFalse();
+                assertThat(requests).hasValue(1);
+            } catch (IOException e) {
+                throw new IllegalStateException("the connection was reset", e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", e);
+            } finally {
+                if (stopper != null) {
+                    joinQuietly(stopper);
+                }
+                server.close();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("an idle keep-alive connection whose peer closes on EOF is released at once")
+    void idleKeepAliveConnectionWithAClosingPeerIsReleasedAtOnce() {
+        int port = nextFreePort();
+
+        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR).run(() -> {
+            HttpServerEngine server = new CommunityHttpProvider().createServerEngine(serverConfig(port));
+            server.setHandler(exchange ->
+                    exchange.respond(HttpResponse.noBody(HttpStatus.OK, exchange.request().version())));
+            server.start();
+
+            try (Socket client = new Socket("127.0.0.1", port)) {
+                client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(10L));
+                exchangeOneKeepAliveRequest(client);
+                Thread peer = Thread.ofPlatform().start(() -> closeOnEndOfStream(client));
+
+                long startNanos = System.nanoTime();
+                server.close();
+
+                assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                        .isLessThan(900L);
+                joinQuietly(peer);
+            } catch (IOException e) {
+                throw new IllegalStateException("keep-alive exchange failed", e);
+            } finally {
+                server.close();
+            }
+        });
+    }
+
+    private static void closeOnEndOfStream(Socket client) {
+        try (client) {
+            client.getInputStream().readAllBytes();
+        } catch (IOException _) {
+            // The connection is gone either way.
+        }
     }
 
     private static ConfigProvider unboundedWrites() {

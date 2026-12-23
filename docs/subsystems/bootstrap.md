@@ -99,8 +99,8 @@ never on a request path.
   reports `true`. The orchestrator imposes no deadline of its own: each `stop()` does whatever its
   subsystem does, and one that throws anything other than a `VirtualMachineError` is logged at `WARNING`
   and skipped. The transport subsystem's `stop()` is the one that drains: `NativeTcpCarrier.stop()` closes ingress, keeps the reactors serving
-  while it waits, under one 60-second hard deadline, for streams in service to finish and queued writes to leave,
-  and only then force-closes what is left.
+  while it waits, under one 60-second hard deadline, for streams in service to finish, queued writes to
+  leave and peers to take what was sent, and only then force-closes what is left.
 
 ---
 
@@ -729,7 +729,7 @@ sequenceDiagram
 > that disabled the hook (`registerShutdownHook(false)`) starts it by calling `KernelBootstrap.shutdown()`.
 
 > **`terminationGracePeriodSeconds`:** the orchestrator imposes no overall deadline; the transport's `stop()`
-> drains streams in service for up to 60 s. Size the grace period to the application's own drain plus that
+> drains its streams for up to 60 s. Size the grace period to the application's own drain plus that
 > transport drain plus the slowest other `stop()`; a `SIGKILL` before `shutdown()` finishes leaves the
 > remaining subsystems unstopped.
 

@@ -4,6 +4,9 @@
  */
 package eu.exeris.kernel.community.http;
 
+import eu.exeris.kernel.community.transport.MapConfigProvider;
+import eu.exeris.kernel.community.transport.TlsTestCertificate;
+import eu.exeris.kernel.community.crypto.CommunityKernelCryptoProvider;
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.http.HttpConfig;
@@ -25,6 +28,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.net.ssl.SSLContext;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,7 +38,9 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,6 +61,13 @@ class CommunityHttp2DrainIntegrationTest {
     private static final long ACCEPTABLE_SHUTDOWN_SECONDS = 15L;
     private static final long HELD_OBSERVATION_MILLIS = 500L;
     private static final int LARGE_BODY_BYTES = 8 * 1024 * 1024;
+    /** Under the second a lingering close waits for a peer that says nothing. */
+    private static final long PROMPT_MILLIS = 900L;
+
+    @TempDir
+    /* default */ static Path tlsMaterialDir;
+
+    private SSLContext clientTrust;
 
     @AfterAll
     static void closeAllocator() {
@@ -171,6 +186,47 @@ class CommunityHttp2DrainIntegrationTest {
     }
 
     @Test
+    @DisplayName("a slow reader that returns credit while it reads receives the whole body")
+    void slowReaderReturningCreditReceivesTheWholeBody() {
+        assertSlowReaderGetsEverything(startServer(new Routes()), false);
+    }
+
+    @Test
+    @DisplayName("over TLS, a slow reader that returns credit while it reads receives the whole body")
+    void slowTlsReaderReturningCreditReceivesTheWholeBody() throws Exception {
+        CommunityKernelCryptoProvider crypto = new CommunityKernelCryptoProvider();
+        TlsTestCertificate certificate = TlsTestCertificate.generateInto(tlsMaterialDir);
+        clientTrust = Http2TestClient.trusting(certificate.certificate());
+        MapConfigProvider kernelConfig = new MapConfigProvider(
+                Map.of("transport.certPath", certificate.certificate().toString(),
+                        "transport.keyPath", certificate.privateKey().toString()),
+                Map.of());
+        assertSlowReaderGetsEverything(startServer(new Routes(), ScopedValue
+                .where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR)
+                .where(KernelProviders.CRYPTO_PROVIDER, crypto)
+                .where(KernelProviders.CURRENT_CONFIG, kernelConfig)), true);
+    }
+
+    @Test
+    @DisplayName("an idle connection whose peer closes on EOF is released without waiting out the quiet bound")
+    void idleConnectionWithAClosingPeerIsReleasedAtOnce() {
+        Started server = startServer(new Routes());
+        try (Http2TestClient client = Http2TestClient.connectPlain(
+                server.port(), "/ping", 65_535, Http2TestClient.Start.PRIOR_KNOWLEDGE)) {
+            client.closeWhenConnectionEnds();
+            assertThat(client.awaitHead()).isNotNull();
+
+            long startNanos = System.nanoTime();
+            server.engine().close();
+
+            assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                    .isLessThan(PROMPT_MILLIS);
+        } finally {
+            server.engine().close();
+        }
+    }
+
+    @Test
     @DisplayName("a stream opened after the drain GOAWAY is not served and ends the connection")
     void headersAfterTheDrainGoAwayAreNotServed() {
         Routes routes = new Routes();
@@ -244,6 +300,29 @@ class CommunityHttp2DrainIntegrationTest {
         }
     }
 
+    private void assertSlowReaderGetsEverything(Started server, boolean tls) {
+        Thread stopper = null;
+        try (Http2TestClient client = tls
+                ? Http2TestClient.connectSlowReaderTls(server.port(), clientTrust, "/large")
+                : Http2TestClient.connectSlowReader(server.port(), "/large")) {
+            assertThat(await(server.routes().responded)).isTrue();
+
+            stopper = Thread.ofPlatform().start(server.engine()::close);
+            join(stopper, HELD_OBSERVATION_MILLIS);
+            client.startReadingAndReturningCredit();
+
+            assertThat(client.awaitEndOfStream()).as("END_STREAM after %s bytes", client.bodyBytes()).isTrue();
+            assertThat(client.bodyBytes()).isEqualTo(LARGE_BODY_BYTES);
+            join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            assertThat(stopper.isAlive()).isFalse();
+        } finally {
+            if (stopper != null) {
+                join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            }
+            server.engine().close();
+        }
+    }
+
     private static void assertIdleConnectionReleased(Http2TestClient.Start start, int lastStreamId) {
         Started server = startServer(new Routes());
         try (Http2TestClient client = Http2TestClient.connectPlain(server.port(), "/ping", 65_535, start)) {
@@ -282,6 +361,10 @@ class CommunityHttp2DrainIntegrationTest {
     }
 
     private static Started startServer(Routes routes) {
+        return startServer(routes, ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR));
+    }
+
+    private static Started startServer(Routes routes, ScopedValue.Carrier scope) {
         int port = freePort();
         HttpConfig config = new HttpConfig(
                 HttpMode.SERVER, "127.0.0.1", port,
@@ -289,11 +372,10 @@ class CommunityHttp2DrainIntegrationTest {
                 HttpConfig.DEFAULT_MAX_HEADER_COUNT, HttpConfig.DEFAULT_MAX_HEADER_SIZE,
                 HttpConfig.DEFAULT_MAX_REQUEST_BODY_BYTES, true, HttpVersion.HTTP_2);
         HttpServerEngine[] holder = new HttpServerEngine[1];
-        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR)
-                .run(() -> holder[0] = new CommunityHttpProvider().createServerEngine(config));
+        scope.run(() -> holder[0] = new CommunityHttpProvider().createServerEngine(config));
         holder[0].setHandler(routes);
         holder[0].start();
-        return new Started(holder[0], port);
+        return new Started(holder[0], port, routes);
     }
 
     private static int freePort() {
@@ -304,7 +386,7 @@ class CommunityHttp2DrainIntegrationTest {
         }
     }
 
-    private record Started(HttpServerEngine engine, int port) {
+    private record Started(HttpServerEngine engine, int port, Routes routes) {
     }
 
     /**

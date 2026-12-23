@@ -24,6 +24,8 @@ import java.nio.channels.SocketChannel;
 @SuppressWarnings("PMD.AvoidCatchingGenericException") // best effort: no failure here may stop a later step
 final class NativeTcpStreamTeardown {
 
+    private static final System.Logger LOG = System.getLogger(NativeTcpStream.class.getName());
+
     private NativeTcpStreamTeardown() {
         // package-private static utility — never instantiated.
     }
@@ -74,16 +76,28 @@ final class NativeTcpStreamTeardown {
      */
     /* default */ static void closeChannelQuietly(SocketChannel channel, boolean reset) {
         if (!reset) {
-            try {
-                channel.shutdownOutput();
-            } catch (IOException | RuntimeException _) {
-                // best effort half-close before full close
-            }
+            shutdownOutputQuietly(channel);
         }
         try {
             channel.close();
         } catch (IOException _) {
             // best effort close
+        }
+    }
+
+    /** Half-closes the output, which sends a FIN after whatever the send buffer still holds. */
+    /* default */ static void shutdownOutputQuietly(SocketChannel channel) {
+        try {
+            channel.shutdownOutput();
+        } catch (IOException | RuntimeException _) {
+            // best effort
+        }
+    }
+
+    /** Records a teardown step that failed and was passed over. */
+    /* default */ static void logBestEffortCleanupFailure(String stage, RuntimeException error) {
+        if (LOG.isLoggable(System.Logger.Level.DEBUG)) {
+            LOG.log(System.Logger.Level.DEBUG, "Best-effort cleanup failed at stage: " + stage, error);
         }
     }
 }

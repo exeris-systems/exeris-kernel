@@ -1,0 +1,154 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.community.transport;
+
+import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
+import eu.exeris.kernel.spi.memory.LoanedBuffer;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
+import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
+import eu.exeris.kernel.spi.transport.TransportConfig;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** How long a graceful stop holds a half-closed socket for a peer that does not close its own side. */
+@Timeout(value = 60, unit = TimeUnit.SECONDS)
+@DisplayName("Native TCP carrier: lingering close during a graceful stop")
+class NativeTcpCarrierLingerTest {
+
+    private static final MemoryAllocator ALLOCATOR =
+            new CommunityMemoryProvider().createAllocator(MemoryProviderConfig.defaults());
+
+    private static final int SMALL_BYTES = 64;
+    /** More than the peer's receive buffer holds, and no more than the server's send buffer takes. */
+    private static final int BUFFERED_BYTES = 256 * 1024;
+
+    @AfterAll
+    static void releaseAllocator() {
+        ALLOCATOR.close();
+    }
+
+    @Test
+    @DisplayName("a connection quiet for the whole bound is released at once, though the peer stays")
+    void quietConnectionIsReleasedAtOnce() throws Exception {
+        try (Served served = serve(SMALL_BYTES)) {
+            assertThat(served.peer().getInputStream().readNBytes(SMALL_BYTES)).hasSize(SMALL_BYTES);
+            pause(NativeTcpStreamLingerBounds.QUIET_NANOS + TimeUnit.MILLISECONDS.toNanos(200L));
+
+            assertThat(stopMillis(served.carrier())).isLessThan(500L);
+        }
+    }
+
+    @Test
+    @DisplayName("a peer that stays open after the half-close is released by the quiet bound")
+    void silentPeerIsReleasedByTheQuietBound() throws Exception {
+        try (Served served = serve(SMALL_BYTES)) {
+            assertThat(served.peer().getInputStream().readNBytes(SMALL_BYTES)).hasSize(SMALL_BYTES);
+
+            assertThat(stopMillis(served.carrier())).isBetween(500L, 5_000L);
+            assertThat(served.peer().getInputStream().read()).isEqualTo(-1);
+        }
+    }
+
+    @Test
+    @DisplayName("a peer that keeps sending is released by the drained bound")
+    void chattyPeerIsReleasedByTheDrainedBound() throws Exception {
+        try (Served served = serve(SMALL_BYTES)) {
+            assertThat(served.peer().getInputStream().readNBytes(SMALL_BYTES)).hasSize(SMALL_BYTES);
+
+            long startNanos = System.nanoTime();
+            Thread stopper = Thread.ofPlatform().start(served.carrier()::stop);
+            while (stopper.isAlive() && System.nanoTime() - startNanos < TimeUnit.SECONDS.toNanos(30L)) {
+                send(served.peer());
+                pause(TimeUnit.MILLISECONDS.toNanos(100L));
+            }
+            stopper.join(TimeUnit.SECONDS.toMillis(5L));
+
+            assertThat(stopper.isAlive()).isFalse();
+            assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                    .isBetween(9_000L, 25_000L);
+        }
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    @DisplayName("a peer that never reads what the socket holds is released by the stall bound")
+    void stalledPeerIsReleasedByTheStallBound() throws Exception {
+        try (Served served = serve(BUFFERED_BYTES)) {
+            assertThat(stopMillis(served.carrier())).isBetween(4_000L, 20_000L);
+            // The close left the kernel delivering: the bytes are still there for a peer that wakes.
+            assertThat(served.peer().getInputStream().readNBytes(BUFFERED_BYTES)).hasSize(BUFFERED_BYTES);
+        }
+    }
+
+    private static long stopMillis(NativeTcpCarrier carrier) {
+        long startNanos = System.nanoTime();
+        carrier.stop();
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    }
+
+    private static void send(Socket peer) {
+        try {
+            peer.getOutputStream().write('x');
+        } catch (IOException _) {
+            // Released: the loop's condition observes it.
+        }
+    }
+
+    private static void pause(long nanos) {
+        long deadline = System.nanoTime() + nanos;
+        while (System.nanoTime() < deadline) {
+            LockSupport.parkNanos(deadline - System.nanoTime());
+        }
+    }
+
+    /** A carrier that answers its one connection with {@code bytes} and leaves the stream open. */
+    private static Served serve(int bytes) throws Exception {
+        int port = freePort();
+        CountDownLatch written = new CountDownLatch(1);
+        NativeTcpCarrier carrier = new NativeTcpCarrier(TransportConfig.serverDefaults(port), ALLOCATOR,
+                null, null, NativeTcpClientTls.none());
+        carrier.setStreamHandler(stream -> {
+            LoanedBuffer buffer = ALLOCATOR.allocateNetwork(bytes);
+            buffer.setSize(bytes);
+            stream.queueWrite(buffer, bytes);
+            written.countDown();
+        });
+        carrier.start();
+        Socket peer = new Socket();
+        peer.setReceiveBufferSize(32 * 1024);
+        peer.connect(new InetSocketAddress("127.0.0.1", port), 5_000);
+        peer.setSoTimeout((int) TimeUnit.SECONDS.toMillis(30L));
+        assertThat(written.await(10L, TimeUnit.SECONDS)).isTrue();
+        return new Served(carrier, peer);
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        }
+    }
+
+    private record Served(NativeTcpCarrier carrier, Socket peer) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            peer.close();
+            carrier.close();
+        }
+    }
+}

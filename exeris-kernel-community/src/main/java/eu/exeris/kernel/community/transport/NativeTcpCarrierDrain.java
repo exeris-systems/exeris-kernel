@@ -8,19 +8,23 @@ import eu.exeris.kernel.core.transport.scheduler.PaqsScheduler;
 
 import java.util.Collection;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.IntSupplier;
 
 /**
  * The drain phase of {@link NativeTcpCarrier#stop()}, and what teardown does with a stream the drain
  * did not finish.
  *
- * <p>The drain is two waits under one deadline counted from its start: {@link PaqsScheduler#close}
- * until no stream is busy, then until no registered stream holds queued writes. The second is needed because a protocol
- * is done with a response once it has queued it, which for a slow reader is well before the socket
- * has taken it. A peer that has gone fails the send, which discards its queue. A peer that stays and
- * does not read holds the stop until the deadline, or until the idle timeout reclaims the connection.
+ * <p>The drain is three waits under one deadline counted from its start: {@link PaqsScheduler#close}
+ * until no stream is busy, then until no registered stream holds queued writes, then until every
+ * stream has released its socket. The second is needed because a protocol is done with a response once
+ * it has queued it, which for a slow reader is well before the socket has taken it. A peer that has
+ * gone fails the send, which discards its queue. A peer that stays and does not read holds the stop
+ * until the deadline, or until the idle timeout reclaims the connection. The third closes each stream
+ * through a linger, because the socket having taken a response does not mean the peer has it; see
+ * {@link NativeTcpStreamLinger}.
  *
- * <p><b>Thread confinement:</b> runs on the stopping thread, while the reactors are still flushing;
- * {@link #closeStream} runs after they have been joined.
+ * <p><b>Thread confinement:</b> runs on the stopping thread, while the reactors are still flushing
+ * and discarding; {@link #closeStream} runs after they have been joined.
  * <p><b>Ownership:</b> owns nothing; the carrier owns the streams it is handed.
  */
 final class NativeTcpCarrierDrain {
@@ -42,8 +46,9 @@ final class NativeTcpCarrierDrain {
      * @param paqs          the scheduler of the accepted streams, or {@code null}
      * @param engineName    the transport engine name, for the drain event
      * @param channels      the carrier's live view of its registered channels
-     * @param timeoutNanos  how long after its start the drain stops waiting for queued writes; the
-     *                      busy wait is bounded by {@link PaqsScheduler#DRAIN_DEADLINE_NANOS}
+     * @param timeoutNanos  how long after its start the drain stops waiting for queued writes and for
+     *                      lingering streams; the busy wait is bounded by
+     *                      {@link PaqsScheduler#DRAIN_DEADLINE_NANOS}
      */
     /* default */ static void await(PaqsScheduler paqs,
                                     String engineName,
@@ -55,12 +60,16 @@ final class NativeTcpCarrierDrain {
         int busyRemaining = 0;
         int queuedRemaining = 0;
         if (paqs != null) {
+            // Before the wait for busy streams, so one that a protocol closes during it lingers too.
+            channels.forEach(runtime -> runtime.stream().linger().enable());
             paqs.close();
             // busyAtSeal(), not busyStreams(): close() always leaves the coordinator sealed, and a
             // sealed count reads as 0 by design. The coordinator records what it discarded at the
             // moment it sealed.
             busyRemaining = paqs.drainCoordinator().busyAtSeal();
-            queuedRemaining = awaitQueuedWrites(channels, startNanos + timeoutNanos);
+            long deadlineNanos = startNanos + timeoutNanos;
+            queuedRemaining = parkUntilNone(() -> streamsWithQueuedWrites(channels), deadlineNanos);
+            parkUntilNone(() -> closeDrained(channels), deadlineNanos);
         }
         CommunityTransportDrainEvent.emit(engineName, busyAtStart, busyRemaining, openAtStart,
                 queuedRemaining, System.nanoTime() - startNanos);
@@ -75,34 +84,54 @@ final class NativeTcpCarrierDrain {
      */
     /* default */ static void closeStream(NativeTcpStream stream) {
         stream.close();
+        stream.linger().end();
         if (stream.hasPendingData()) {
             stream.reset(ABANDONED_RESET_CODE);
         }
     }
 
     /**
-     * Parks until no stream holds queued writes, or until the deadline.
+     * Parks until {@code remaining} reports none, or until the deadline.
      *
-     * @return how many streams still held queued writes when the wait ended
+     * @return what {@code remaining} last reported
      */
-    private static int awaitQueuedWrites(Collection<ChannelRuntimeRegistry.ChannelRuntimeState> channels,
-                                         long deadlineNanos) {
+    private static int parkUntilNone(IntSupplier remaining, long deadlineNanos) {
         long parkNanos = MIN_PARK_NANOS;
         boolean interrupted = false;
-        int queued = streamsWithQueuedWrites(channels);
-        long remaining = deadlineNanos - System.nanoTime();
-        while (queued > 0 && remaining > 0) {
-            LockSupport.parkNanos(Math.min(parkNanos, remaining));
+        int left = remaining.getAsInt();
+        long timeLeft = deadlineNanos - System.nanoTime();
+        while (left > 0 && timeLeft > 0) {
+            LockSupport.parkNanos(Math.min(parkNanos, timeLeft));
             parkNanos = Math.min(parkNanos * 2, MAX_PARK_NANOS);
             // Cleared so the next park blocks; restored once the wait is over.
             interrupted |= Thread.interrupted();
-            queued = streamsWithQueuedWrites(channels);
-            remaining = deadlineNanos - System.nanoTime();
+            left = remaining.getAsInt();
+            timeLeft = deadlineNanos - System.nanoTime();
         }
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-        return queued;
+        return left;
+    }
+
+    /**
+     * Closes, or moves towards release, every registered stream that has sent something and has nothing
+     * queued. A stream that has sent nothing is left to teardown, which runs once no reactor can be in
+     * its handshake.
+     *
+     * @return how many of them are still registered
+     */
+    private static int closeDrained(Collection<ChannelRuntimeRegistry.ChannelRuntimeState> channels) {
+        long nowNanos = System.nanoTime();
+        int held = 0;
+        for (ChannelRuntimeRegistry.ChannelRuntimeState runtime : channels) {
+            if (!runtime.stream().hasPendingData() && runtime.stream().linger().hasSent()) {
+                runtime.stream().close();
+                runtime.stream().linger().endIfDue(nowNanos, runtime.stream().isRemoteClosed());
+                held++;
+            }
+        }
+        return held;
     }
 
     private static int streamsWithQueuedWrites(Collection<ChannelRuntimeRegistry.ChannelRuntimeState> channels) {

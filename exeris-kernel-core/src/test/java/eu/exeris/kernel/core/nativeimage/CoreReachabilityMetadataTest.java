@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -88,6 +89,12 @@ class CoreReachabilityMetadataTest {
                             + "which registers it in its own metadata"),
             allow("eu.exeris.kernel.core.transport.syscall.CoreSyscallLoader", "req", "Linker.downcallHandle",
                     "covered-by-metadata: socket syscall downcalls defined in SyscallDowncall enum"),
+            allow("eu.exeris.kernel.core.transport.syscall.SocketSendQueue", "lambda$resolveIoctl$0",
+                    "Linker.downcallHandle",
+                    "covered-by-metadata: ioctl downcall defined in SyscallDowncall enum"),
+            allow("eu.exeris.kernel.core.transport.syscall.SocketSendQueue", "lambda$resolveIoctl$0",
+                    "Linker$Option.firstVariadicArg",
+                    "covered-by-metadata: the option is registered with the ioctl downcall"),
             allow("eu.exeris.kernel.core.transport.syscall.SyscallErrno", "lambda$resolveErrnoLocation$0",
                     "Linker.downcallHandle",
                     "covered-by-metadata: errno location downcall defined in SyscallDowncall enum"),
@@ -201,6 +208,7 @@ class CoreReachabilityMetadataTest {
                 "eu.exeris.kernel.core.crypto.openssl.CoreOpenSslLoader",
                 "eu.exeris.kernel.core.crypto.openssl.CoreOpenSslRuntime",
                 "eu.exeris.kernel.core.transport.syscall.CoreSyscallLoader",
+                "eu.exeris.kernel.core.transport.syscall.SocketSendQueue",
                 "eu.exeris.kernel.core.transport.syscall.SyscallErrno"
         );
 
@@ -276,7 +284,15 @@ class CoreReachabilityMetadataTest {
 
         Class<?> syscallEnum = resolveClass(SYSCALL_DOWNCALL_ENUM);
         for (Object downcall : syscallEnum.getEnumConstants()) {
-            builder.registerDowncall(readDescriptor(downcall));
+            FunctionDescriptor descriptor = readDescriptor(downcall);
+            int firstVariadicArg = readFirstVariadicArg(downcall);
+            if (firstVariadicArg < 0) {
+                builder.registerDowncall(descriptor);
+            } else {
+                builder.registerDowncall(ReachabilityMetadata.mapReturnLayout(descriptor),
+                        descriptor.argumentLayouts().stream().map(ReachabilityMetadata::mapLayout).toList(),
+                        Map.of("firstVariadicArg", firstVariadicArg));
+            }
         }
 
         // 2. JFR events closure
@@ -418,6 +434,13 @@ class CoreReachabilityMetadataTest {
         Method method = enumConstant.getClass().getDeclaredMethod("descriptor");
         method.setAccessible(true);
         return (FunctionDescriptor) method.invoke(enumConstant);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private static int readFirstVariadicArg(Object enumConstant) throws ReflectiveOperationException {
+        Method method = enumConstant.getClass().getDeclaredMethod("firstVariadicArg");
+        method.setAccessible(true);
+        return (int) method.invoke(enumConstant);
     }
 
     private static Class<?> resolveClass(String binaryName) {

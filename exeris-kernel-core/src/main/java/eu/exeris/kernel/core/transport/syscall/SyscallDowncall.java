@@ -30,6 +30,8 @@ enum SyscallDowncall {
     POSIX_SEND("send", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT), Platform.POSIX, null),
     POSIX_RECV("recv", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT), Platform.POSIX, null),
     POSIX_FCNTL("fcntl", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, JAVA_LONG), Platform.POSIX, null),
+    /** {@code int ioctl(int fd, unsigned long request, ...)}, variadic from its third parameter. */
+    POSIX_IOCTL("ioctl", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG, ADDRESS), Platform.POSIX, 2),
 
     WINDOWS_WSA_STARTUP("WSAStartup", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_LONG), Platform.WINDOWS, null),
     WINDOWS_SOCKET("socket", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT), Platform.WINDOWS, null),
@@ -62,6 +64,7 @@ enum SyscallDowncall {
     private final FunctionDescriptor descriptor;
     private final Platform platform;
     private final String anyOf;
+    private final int firstVariadicArg;
 
     /**
      * Declares one syscall row.
@@ -77,6 +80,15 @@ enum SyscallDowncall {
         this.descriptor = descriptor;
         this.platform = platform;
         this.anyOf = anyOf;
+        this.firstVariadicArg = -1;
+    }
+
+    SyscallDowncall(String symbol, FunctionDescriptor descriptor, Platform platform, int firstVariadicArg) {
+        this.symbol = symbol;
+        this.descriptor = descriptor;
+        this.platform = platform;
+        this.anyOf = null;
+        this.firstVariadicArg = firstVariadicArg;
     }
 
     /* default */ String symbol() {
@@ -89,6 +101,11 @@ enum SyscallDowncall {
 
     /* default */ Platform platform() {
         return platform;
+    }
+
+    /** The index of the first variadic parameter, or {@code -1} when the function is not variadic. */
+    /* default */ int firstVariadicArg() {
+        return firstVariadicArg;
     }
 
     /* default */ String anyOf() {

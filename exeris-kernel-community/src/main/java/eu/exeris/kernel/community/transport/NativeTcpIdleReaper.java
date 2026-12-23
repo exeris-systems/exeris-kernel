@@ -155,7 +155,9 @@ final class NativeTcpIdleReaper {
     @SuppressWarnings("PMD.CloseResource") // See sweep: the reaper observes streams, it never owns them.
     private boolean isExpired(SelectionKey key, long nowNanos) {
         // The server socket's own key carries no stream attachment and must never be swept.
+        // A lingering stream is bounded by the stop that left it open; reclaiming it would reset it.
         return key.attachment() instanceof NativeTcpStream stream
+                && !stream.linger().isLingering()
                 && nowNanos - stream.lastActivityNanos() >= idleTimeoutNanos;
     }
 }

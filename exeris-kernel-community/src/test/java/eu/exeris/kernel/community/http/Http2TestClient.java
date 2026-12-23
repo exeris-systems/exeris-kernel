@@ -95,6 +95,7 @@ final class Http2TestClient implements AutoCloseable {
     private final List<StreamEvent> events = new ArrayList<>();
     private final AtomicBoolean stalled = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
+    private final AtomicBoolean closeOnEnd = new AtomicBoolean();
     private final HpackDecoder decoder = new HpackDecoder(new HpackDynamicTable(4096), ALLOCATOR, 65_536, 65_536);
     private final StringBuilder pending = new StringBuilder();
     private volatile boolean endOfStream;
@@ -149,21 +150,60 @@ final class Http2TestClient implements AutoCloseable {
             Socket socket = new Socket();
             socket.setReceiveBufferSize(SLOW_RECEIVE_BUFFER_BYTES);
             socket.connect(new InetSocketAddress("127.0.0.1", port), (int) CONNECT_TIMEOUT_MILLIS);
-            Http2TestClient client = new Http2TestClient(socket, 1);
-            client.stalled.set(true);
-            OutputStream out = socket.getOutputStream();
-            synchronized (client.writeLock) {
-                out.write(PREFACE);
-                writeFrame(out, TYPE_SETTINGS, 0, 0, settingsPayload(Integer.MAX_VALUE));
-                writeFrame(out, TYPE_WINDOW_UPDATE, 0, 0,
-                        int32(Integer.MAX_VALUE - Http2FlowController.DEFAULT_WINDOW_SIZE));
-                writeFrame(out, TYPE_HEADERS, FLAG_END_STREAM | FLAG_END_HEADERS, 1, requestBlock("http", path));
-                out.flush();
-            }
-            return client;
+            return beginSlow(socket, path, "http");
         } catch (IOException ex) {
             throw new IllegalStateException("Unable to connect the slow HTTP/2 test client", ex);
         }
+    }
+
+    /**
+     * The TLS form of {@link #connectSlowReader(int, String)}.
+     *
+     * @param port  the server's port on the loopback
+     * @param trust the context that trusts the server's certificate
+     * @param path  the request path
+     * @return a client that is not yet reading
+     */
+    static Http2TestClient connectSlowReaderTls(int port, SSLContext trust, String path) {
+        try {
+            SSLSocket socket = (SSLSocket) trust.getSocketFactory().createSocket();
+            socket.setReceiveBufferSize(SLOW_RECEIVE_BUFFER_BYTES);
+            socket.connect(new InetSocketAddress("127.0.0.1", port), (int) CONNECT_TIMEOUT_MILLIS);
+            SSLParameters parameters = socket.getSSLParameters();
+            parameters.setApplicationProtocols(new String[] {"h2"});
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            socket.setSSLParameters(parameters);
+            socket.startHandshake();
+            return beginSlow(socket, path, "https");
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to connect the slow HTTP/2 TLS test client", ex);
+        }
+    }
+
+    private static Http2TestClient beginSlow(Socket socket, String path, String scheme) throws IOException {
+        Http2TestClient client = new Http2TestClient(socket, 1);
+        client.stalled.set(true);
+        OutputStream out = socket.getOutputStream();
+        synchronized (client.writeLock) {
+            out.write(PREFACE);
+            writeFrame(out, TYPE_SETTINGS, 0, 0, settingsPayload(Integer.MAX_VALUE));
+            writeFrame(out, TYPE_WINDOW_UPDATE, 0, 0,
+                    int32(Integer.MAX_VALUE - Http2FlowController.DEFAULT_WINDOW_SIZE));
+            writeFrame(out, TYPE_HEADERS, FLAG_END_STREAM | FLAG_END_HEADERS, 1, requestBlock(scheme, path));
+            out.flush();
+        }
+        return client;
+    }
+
+    /** Starts the reader of a slow client, which from here on returns credit for what it reads. */
+    void startReadingAndReturningCredit() {
+        stalled.set(false);
+        startReading();
+    }
+
+    /** Makes the client close its socket once it has seen the server end the connection, as a pool does. */
+    void closeWhenConnectionEnds() {
+        closeOnEnd.set(true);
     }
 
     /**
@@ -334,6 +374,17 @@ final class Http2TestClient implements AutoCloseable {
             // Disconnect or read interrupted: end of stream is only set by a clean END_STREAM.
         } finally {
             connectionEnded = true;
+            if (closeOnEnd.get()) {
+                closeQuietly();
+            }
+        }
+    }
+
+    private void closeQuietly() {
+        try {
+            socket.close();
+        } catch (IOException _) {
+            // Already gone.
         }
     }
 

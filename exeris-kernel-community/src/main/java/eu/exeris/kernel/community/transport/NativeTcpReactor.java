@@ -184,6 +184,11 @@ final class NativeTcpReactor {
                         // teardown. A recurring fault here is the signature of a reactor spin that
                         // a zero-alloc, stack-trace-less sentinel cause hides from exception sampling.
                         NativeTcpStream faulted = (NativeTcpStream) key.attachment();
+                        if (faulted != null && faulted.isClosed() && !faulted.hasPendingData()) {
+                            // A close on another thread released the TLS engine under this read, and
+                            // already owns the socket; resetting it would cut off what it lingers for.
+                            continue;
+                        }
                         CommunityReactorDispatchFaultEvent.emit(
                                 faulted != null ? faulted.streamId() : -1L, index, ex.getClass().getName());
                         host.closeKeyStream(key);
@@ -215,6 +220,14 @@ final class NativeTcpReactor {
             // Degenerate (stream null at register): clear write interest so the key does not
             // re-fire writable every select cycle (matches the pre-attachment flushStream path).
             if (key.isWritable()) {
+                key.interestOps(SelectionKey.OP_READ);
+            }
+            return;
+        }
+        if (attached.linger().isLingering()) {
+            // Nothing is left to flush; input is discarded, never handed to the stream.
+            attached.linger().discardInput();
+            if (key.isValid()) {
                 key.interestOps(SelectionKey.OP_READ);
             }
             return;

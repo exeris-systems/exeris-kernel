@@ -335,8 +335,9 @@ public final class NativeTcpCarrier implements TransportEngine {
      * streams for a bounded period, then force-close whatever is left.
      *
      * <p>The drain is {@link NativeTcpCarrierDrain#await}: no stream busy, then no stream holding
-     * queued writes, under one 60-second hard deadline. The three phases below run in a load-bearing
-     * order: draining must happen while the reactors are still serving, not after teardown — a
+     * queued writes, then every socket released by its lingering close, under one 60-second hard
+     * deadline. The three phases below run in a load-bearing order: draining must happen while the
+     * reactors are still serving, not after teardown — a
      * response flushed once the sockets are already closed reaches no peer, so the client sees the
      * connection close with no reply and, if idempotent, retries into a listener that is already
      * gone.
