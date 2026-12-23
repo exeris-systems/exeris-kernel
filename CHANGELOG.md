@@ -20,6 +20,10 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 - **A client engine states its outbound TLS requirement through the SPI (SPI, Community HTTP).** `HttpProvider.createClientEngine(HttpConfig, HttpClientTls)` takes `UNSTATED`, `PLAINTEXT` or `VERIFIED`. `VERIFIED` never falls back to plaintext and, where it cannot be met, creates no engine (`EX-HTTP-4007`). The method is a default that refuses a stated value, so an existing `HttpProvider` compiles unchanged; `createClientEngine(HttpConfig)` behaves as before.
 
+### Fixed
+
+- **A boot with flow persistence and no `exeris_saga_state` table fails (behaviour, Community flow).** With `flow.persistenceEnabled=true` and a persistence engine, the `flow` subsystem's `initialize()` now queries the table and fails, naming it and `persistence.runMigrations`; before, the kernel booted and every `schedule` failed. The boot also fails when the query cannot run for another reason, such as a role without `SELECT` on the table, and says the table could not be verified. No DDL right is needed. See `docs/subsystems/flow.md`.
+
 ## [0.13.2] — 2026-11-18
 
 ### Breaking
