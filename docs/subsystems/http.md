@@ -119,7 +119,7 @@ HTTP abstract TCK suites present:
 - `AbstractHttpClientEngineTck`
 - `AbstractHttpHandlerTck`
 - `AbstractHttpExchangeTck`
-- `AbstractHttpProviderLoopbackTck` — verifies real transport round-trip; bound at Community tier (`CommunityHttpProviderLoopbackTckTest`)
+- `AbstractHttpProviderLoopbackTck` — verifies real transport round-trip and that the server closes a connection it answered with `Connection: close`; bound at Community tier (`CommunityHttpProviderLoopbackTckTest`)
 - `AbstractHttp2HeaderLimitTck` (since 0.13.0, [ADR-071](../adr/ADR-071-operational-limit-configuration-path.md)) — the three HTTP/2 header keys of `HttpConfig`, judged on the wire over cleartext HTTP/2 with prior knowledge: a header block (`maxHeaderBlockSize`, compressed, HEADERS plus CONTINUATION), a decoded field section (`maxHeaderListSize`, sized per RFC 9113 §6.5.2) and a single decoded name or value (`maxStringLiteralSize`) equal to its limit is served, and one octet over is refused without reaching the handler — by `431` on the stream, `RST_STREAM`, or `GOAWAY` naming the stream unprocessed (`400` is not a refusal of a field section that is too large); `maxHeaderListSize` is the value advertised as `SETTINGS_MAX_HEADER_LIST_SIZE`. A refusal that keeps the connection open must also keep the HPACK dynamic table in step with the client (RFC 9113 §4.3): the suite sends an over-limit block whose later fields use literal-with-incremental-indexing, then a request that references those entries by dynamic index, and requires it to be served with exactly the fields the client sent. Bound at Community tier (`CommunityHttp2HeaderLimitTckTest`), where an oversized header block draws `GOAWAY(PROTOCOL_ERROR)`, an oversized field section or literal a `431` on the stream after the block has been read to its end (every insertion and table-size update applied, the fields discarded), and a block that fails to decode any other way `GOAWAY(COMPRESSION_ERROR)`. Obs-text octets in a value count one each, both against `maxHeaderListSize` and in the dynamic table, where a request referencing an entry older than an obs-text insertion must be served.
 - `AbstractHealthEndpointTck` (since 0.7.0) — pins the readiness/liveness endpoint contract for any `HttpHandler` binding that surfaces a `HealthProbe`. Bound at Community tier (`CommunityHealthEndpointTckTest`).
 - `AbstractHttpClientTlsPeerVerificationTck` (since 0.12.0, [ADR-074](../adr/ADR-074-http-client-peer-addressing.md) Amendment A1) — the TLS clause of `HttpClientEngine#send`, a suite apart from `AbstractHttpClientEngineTck`; bound at Community tier (`CommunityHttpClientTlsPeerVerificationTckTest`), not by the Core fixture client, which speaks no TLS, nor by Enterprise. See *Client TLS* below.
@@ -234,6 +234,29 @@ and `http.port` are the server's listen address and play no part in choosing the
 `CLIENT` or `DUAL` kernel with no default authority boots cleanly and refuses its first unaddressed
 send. Unless the request carries its own `Host` header, the one the client writes is the effective
 authority, not the connection's remote address.
+
+### Server connection lifetime (HTTP/1.1)
+
+The Community server closes a connection after the response is written when the request does not ask
+for keep-alive, when a graceful drain has started, or when the response's `Connection` header lists
+`close` (comma-separated, any letter case; RFC 9112 §9.6). No further request is read or dispatched
+from a closing connection, a pipelined one already buffered included. A streaming response is
+close-delimited, so its connection ends with the stream.
+
+### Handler failures
+
+A `RuntimeException` that leaves an `HttpHandler` is answered with a `500` with no body, unless the
+handler had already responded. One that leaves an `HttpStreamHandler` comes after the response head,
+so no status follows it: the HTTP/1.1 connection is closed, and the HTTP/2 stream is reset with
+`INTERNAL_ERROR`. In every case the Community server logs it at `WARNING` with its stack trace and
+the route (method and path, without the query string, control characters replaced by `?`) and commits
+`eu.exeris.kernel.http.HandlerFailure`. No request header value is recorded.
+
+A client disconnect is not a handler failure. From a request handler, a closed-stream signal raised
+after the response was given is recorded as the event and not logged. From a stream handler, a
+closed-stream signal raised once the stream has ended, thrown as it is or as the cause of the
+handler's own exception, is neither logged nor recorded. The stream learns of a disconnect from an
+`emit`, so an exception thrown before that is reported as a failure.
 
 ### Client connection pooling and keep-alive (since v0.12.0)
 

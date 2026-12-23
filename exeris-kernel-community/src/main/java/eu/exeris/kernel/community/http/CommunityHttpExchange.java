@@ -34,6 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * claim that {@link #isResponded()} exposes; a second call throws {@link IllegalStateException}
  * rather than writing a second time to a socket already told its response.
  *
+ * <p>A response whose {@code Connection} header lists {@code close} ends the connection: the stream is
+ * closed once the response is written, and {@link #endsConnection()} tells the request loop to read no
+ * further request from it (RFC 9112 §9.6).
+ *
  * <p>Keep-alive is resolved when the response is written, not when the request was parsed: a
  * connection with a graceful drain bound sees {@link #resolveKeepAlive()} answer {@code false} once
  * the drain starts, so the in-flight response — even one that arrived requesting keep-alive — tells
@@ -51,6 +55,7 @@ final class CommunityHttpExchange implements HttpExchange {
     private final HttpResponseBodyEncoderRegistry encoderRegistry;
     private final boolean licenceMarker;
     private final AtomicBoolean responded = new AtomicBoolean(false);
+    private volatile boolean connectionEnding;
 
     /* default */ CommunityHttpExchange(HttpRequest request,
                           TransportStream stream,
@@ -132,6 +137,16 @@ final class CommunityHttpExchange implements HttpExchange {
         return responded.get();
     }
 
+    /**
+     * Whether the response given to this exchange is the last one on its connection.
+     *
+     * @return {@code true} once a response that closes the connection has been given; {@code false}
+     *         before any response and after one that keeps it open
+     */
+    /* default */ boolean endsConnection() {
+        return connectionEnding;
+    }
+
     private void claimResponse() {
         if (!responded.compareAndSet(false, true)) {
             throw new IllegalStateException("respond() already called for this exchange");
@@ -144,7 +159,9 @@ final class CommunityHttpExchange implements HttpExchange {
         int bufferSize = RESPONSE_HEADROOM_BYTES + bodyBytes;
         // Resolved once, here: the header written below and the socket teardown after it must agree,
         // and the drain flag can flip between them.
-        boolean keepAlive = resolveKeepAlive();
+        boolean keepAlive = resolveKeepAlive()
+                && !CommunityHttpResponseHeaders.asksToClose(response.headers());
+        connectionEnding = !keepAlive;
 
         try (LoanedBuffer bodyOwned = responseBody;
              LoanedBuffer outbound = allocator.allocateNetwork(bufferSize)) {

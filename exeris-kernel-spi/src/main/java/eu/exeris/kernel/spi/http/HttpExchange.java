@@ -123,7 +123,9 @@ public interface HttpExchange {
      *           releases that {@link eu.exeris.kernel.spi.memory.LoanedBuffer} exactly once, after
      *           the write completes — on the failure path as well, or the segment never returns to
      *           the pool. The respond-once invariant is unconditional: a second call throws rather
-     *           than writing a second response.
+     *           than writing a second response. On an HTTP/1.1 connection, a response whose
+     *           {@code Connection} header lists {@code close} is the last one on that connection: the
+     *           implementation closes it after the write and serves no further request from it.
      * @apiNote Call this exactly once per exchange, and do not close or retain the body buffer
      *          afterwards — it is the engine's from here on.
      */
