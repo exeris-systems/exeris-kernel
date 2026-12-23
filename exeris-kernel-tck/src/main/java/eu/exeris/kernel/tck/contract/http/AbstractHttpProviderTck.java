@@ -297,20 +297,22 @@ public abstract class AbstractHttpProviderTck {
         @Test
         @DisplayName("a null configuration or requirement is refused with NullPointerException")
         void nullArgumentsAreRefused() {
+            HttpConfig config = HttpConfig.defaultClient();
             assertThatThrownBy(() -> provider.createClientEngine(null, HttpClientTls.UNSTATED))
                     .isInstanceOf(NullPointerException.class);
-            assertThatThrownBy(() -> provider.createClientEngine(HttpConfig.defaultClient(), null))
+            assertThatThrownBy(() -> provider.createClientEngine(config, null))
                     .isInstanceOf(NullPointerException.class);
         }
 
         @Test
         @DisplayName("the SPI default refuses a stated requirement and creates no engine")
         void defaultRefusesAStatedRequirement() {
+            HttpConfig config = HttpConfig.defaultClient();
             AtomicInteger created = new AtomicInteger();
             HttpProvider unaware = withoutClientTlsSupport(provider, created);
 
             for (HttpClientTls stated : List.of(HttpClientTls.PLAINTEXT, HttpClientTls.VERIFIED)) {
-                assertThatThrownBy(() -> unaware.createClientEngine(HttpConfig.defaultClient(), stated))
+                assertThatThrownBy(() -> unaware.createClientEngine(config, stated))
                         .as("requirement %s on a provider that cannot honour it", stated)
                         .isInstanceOfSatisfying(HttpException.class,
                                 refusal -> assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_HTTP_4007));

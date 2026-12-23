@@ -42,6 +42,8 @@ public final class CommunityHttpProvider implements HttpProvider {
     private static final String PROVIDER_ID = "community-http";
     private static final String PROVIDER_NAME = "ExerisCommunity/NativeTcpHttp";
 
+    private static final String CONFIG_NOT_NULL = "config must not be null";
+
     // Each JSON codec sources its Jackson mapper per-scope through the ADR-052 customization seam.
     // With no JsonMapperCustomizer registered, every scope yields a bare default mapper (unchanged).
     private static final HttpResponseBodyEncoderRegistry ENCODER_REGISTRY = buildDefaultRegistry();
@@ -94,7 +96,7 @@ public final class CommunityHttpProvider implements HttpProvider {
     @Override
     public HttpServerEngine createServerEngine(HttpConfig config) {
         return new CommunityHttpServerEngine(
-                Objects.requireNonNull(config, "config must not be null"), ENCODER_REGISTRY);
+                Objects.requireNonNull(config, CONFIG_NOT_NULL), ENCODER_REGISTRY);
     }
 
     /**
@@ -118,7 +120,7 @@ public final class CommunityHttpProvider implements HttpProvider {
      */
     @Override
     public HttpClientEngine createClientEngine(HttpConfig config, HttpClientTls tls) {
-        Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(config, CONFIG_NOT_NULL);
         Objects.requireNonNull(tls, "tls must not be null");
         return switch (tls) {
             case UNSTATED -> createClientEngine(config);
@@ -154,7 +156,7 @@ public final class CommunityHttpProvider implements HttpProvider {
      * @since 0.12
      */
     public HttpClientEngine createClientEngine(HttpConfig config, CommunityOutboundTls outboundTls) {
-        return new CommunityHttpClientEngine(Objects.requireNonNull(config, "config must not be null"),
+        return new CommunityHttpClientEngine(Objects.requireNonNull(config, CONFIG_NOT_NULL),
                 Objects.requireNonNull(outboundTls, "outboundTls must not be null"));
     }
 
