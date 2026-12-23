@@ -15,6 +15,7 @@ import eu.exeris.kernel.spi.security.StorageContext;
 
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Core: Virtual-Thread-native transaction lifecycle manager.
@@ -50,6 +51,11 @@ import java.util.function.Function;
  * {@link #execute}, both {@link #executeManaged} overloads, and both {@link #inReadSession}
  * overloads; {@link #query} makes exactly one attempt and propagates a failure directly.
  *
+ * <h2>Nested calls</h2>
+ * <p>The rule is stated on {@link TransactionalExecutor}. It is enforced here through
+ * {@code TransactionScope}, which is keyed by engine, so two instances over one engine join each
+ * other's transactions.
+ *
  * <h2>ScopedValue Flow</h2>
  * <p>The {@link StorageContext} is read from {@link KernelProviders#STORAGE_CONTEXT}.
  * No {@code ThreadLocal} — compliant with JEP 506.
@@ -60,7 +66,10 @@ import java.util.function.Function;
  *
  * @since 0.5
  */
+// Coupling: the orchestrator is where the SPI persistence types, the lifecycle events and the
+// transaction scope meet; splitting the executor's entry points would only move the same types.
 @SuppressWarnings({
+        "PMD.CouplingBetweenObjects",
         "PMD.CyclomaticComplexity",
         "PMD.AvoidCatchingGenericException",
         "PMD.TooManyMethods"
@@ -142,6 +151,11 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
     public void execute(TransactionalWork work) {
         Objects.requireNonNull(work, WORK_NOT_NULL);
         StorageContext ctx = resolveStorageContext();
+        if (TransactionScope.enclosing(engine) != null) {
+            // execute() hands its work the boundary, which an enclosing transaction already owns.
+            throw PersistenceProviderException.queryFailed(
+                    "25001", "execute() cannot be called inside a transaction on the same engine", null);
+        }
         int attemptIndex = 0;
         PersistenceProviderException lastError = null;
 
@@ -153,7 +167,8 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
             attemptIndex++;
 
             try (PersistenceConnection conn = engine.openConnection(ctx)) {
-                lastError = attemptWork(conn, work, attemptNumber);
+                TransactionScope.requireNoForeignTransaction(conn);
+                lastError = attemptWork(conn, ctx, work, attemptNumber);
                 if (lastError == null) {
                     return;
                 }
@@ -190,6 +205,12 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         Objects.requireNonNull(work,      WORK_NOT_NULL);
 
         StorageContext ctx = resolveStorageContext();
+        TransactionScope outer = TransactionScope.enclosing(engine);
+        if (outer != null) {
+            outer.requireJoinableWrite(ctx, isolation, readOnly);
+            joinedRun(outer, work);
+            return;
+        }
         int attemptIndex = 0;
         PersistenceProviderException lastError = null;
 
@@ -201,25 +222,10 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
             attemptIndex++;
 
             try (PersistenceConnection conn = engine.openConnection(ctx)) {
-                try {
-                    conn.beginTransaction(isolation, readOnly);
-                    TransactionLifecycleEvent.recordBegin(attemptNumber);
-                    long startNs = System.nanoTime();
-                    work.run(conn);
-                    long durationNs = System.nanoTime() - startNs;
-                    conn.commit();
-                    TransactionLifecycleEvent.recordCommit(attemptNumber, durationNs);
+                TransactionScope.requireNoForeignTransaction(conn);
+                lastError = attemptManaged(conn, ctx, isolation, readOnly, work, attemptNumber);
+                if (lastError == null) {
                     return;
-                } catch (PersistenceProviderException ppe) {
-                    safeRollback(conn, attemptNumber);
-                    if (isRetryable(ppe)) {
-                        lastError = ppe;
-                    } else {
-                        throw ppe;
-                    }
-                } catch (RuntimeException rte) {
-                    safeRollback(conn, attemptNumber);
-                    throw rte;
                 }
             }
         }
@@ -235,15 +241,20 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
     /**
      * {@inheritDoc}
      *
-     * @implNote When called while a read session started by this same instance is active on the
-     *           current thread (or one of its structured descendants), {@code query} reuses that
-     *           session's connection instead of opening one of its own — the same sharing
+     * @implNote Inside a transaction on the same engine, {@code query} runs on its connection.
+     *           Otherwise, while a read session started by this same instance is active on the
+     *           current thread, it reuses that session's connection — the same sharing
      *           {@link ReadSession#query(Function)} provides, reachable here without a
      *           {@link ReadSession} reference in hand.
      */
     @Override
     public <T> T query(Function<PersistenceConnection, T> query) {
         Objects.requireNonNull(query, "query must not be null");
+        TransactionScope outer = TransactionScope.enclosing(engine);
+        if (outer != null) {
+            outer.requireReachable(resolveStorageContext());
+            return joinedCall(outer, () -> query.apply(outer.connection()));
+        }
         if (activeReadSessionConnection.isBound()) {
             return query.apply(activeReadSessionConnection.get());
         }
@@ -275,6 +286,11 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         Objects.requireNonNull(work, WORK_NOT_NULL);
 
         StorageContext ctx = resolveStorageContext();
+        TransactionScope outer = TransactionScope.enclosing(engine);
+        if (outer != null) {
+            outer.requireJoinableRead(ctx, isolation);
+            return joinedCall(outer, () -> work.apply(readSession(outer.connection())));
+        }
         int attemptIndex = 0;
         PersistenceProviderException lastError = null;
 
@@ -290,12 +306,12 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
                     long startNs = System.nanoTime();
                     T result = isolation == TransactionIsolation.READ_COMMITTED
                             ? runReadSessionReadCommitted(conn, work, attemptNumber)
-                            : runReadSessionIsolated(conn, isolation, work, attemptNumber);
+                            : runReadSessionIsolated(conn, ctx, isolation, work, attemptNumber);
                     long durationNs = System.nanoTime() - startNs;
                     TransactionLifecycleEvent.recordWorkComplete(attemptNumber, durationNs);
                     return result;
                 } catch (PersistenceProviderException ppe) {
-                    if (isRetryable(ppe)) {
+                    if (TransactionScope.isRetryable(ppe)) {
                         lastError = ppe;
                     } else {
                         throw ppe;
@@ -317,22 +333,58 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
     // =========================================================================
 
     /**
+     * One attempt at a managed transaction on a connection that has none. Returns {@code null} on
+     * commit, or the failure to retry on; rethrows otherwise.
+     */
+    private PersistenceProviderException attemptManaged(PersistenceConnection conn,
+                                                        StorageContext ctx,
+                                                        TransactionIsolation isolation,
+                                                        boolean readOnly,
+                                                        TransactionalWork work,
+                                                        int attempt) {
+        TransactionScope scope = null;
+        try {
+            conn.beginTransaction(isolation, readOnly);
+            TransactionLifecycleEvent.recordBegin(attempt);
+            long startNs = System.nanoTime();
+            scope = TransactionScope.managed(engine, conn, ctx, isolation, readOnly, work);
+            scope.runBound();
+            long durationNs = System.nanoTime() - startNs;
+            scope.requireCommittable();
+            conn.commit();
+            TransactionLifecycleEvent.recordCommit(attempt, durationNs);
+            return null;
+        } catch (RuntimeException failure) {
+            safeRollback(conn, attempt);
+            RuntimeException prevailing = scope == null ? failure : scope.prevailing(failure);
+            if (TransactionScope.isRetryable(prevailing)) {
+                return (PersistenceProviderException) prevailing;
+            }
+            throw prevailing;
+        } catch (Error error) {
+            safeRollback(conn, attempt);
+            throw error;
+        }
+    }
+
+    /**
      * Attempts one execution of {@code work}. Returns {@code null} on success,
      * or the {@link PersistenceProviderException} if retryable — rethrows if not.
      */
     private PersistenceProviderException attemptWork(PersistenceConnection conn,
+                                                      StorageContext ctx,
                                                       TransactionalWork work,
                                                       int attempt) {
         long startNs = System.nanoTime();
         try {
-            work.run(conn);
+            TransactionScope.callerManaged(engine, conn, ctx, work).runBound();
         } catch (PersistenceProviderException ppe) {
             safeRollback(conn, attempt);
-            if (isRetryable(ppe)) {
+            if (TransactionScope.isRetryable(ppe)) {
                 return ppe;
             }
             throw ppe;
-        } catch (RuntimeException unexpected) {
+        } catch (RuntimeException | Error unexpected) {
             safeRollback(conn, attempt);
             throw unexpected;
         }
@@ -350,13 +402,33 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         return null;
     }
 
+    private static void joinedRun(TransactionScope outer, TransactionalWork work) {
+        try {
+            work.run(outer.connection());
+        } catch (RuntimeException | Error failure) {
+            outer.markRollbackOnly(failure);
+            throw failure;
+        }
+    }
+
+    private static <T> T joinedCall(TransactionScope outer, Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (RuntimeException | Error failure) {
+            outer.markRollbackOnly(failure);
+            throw failure;
+        }
+    }
+
     private <T> T runReadSessionReadCommitted(PersistenceConnection conn,
                                                Function<ReadSession, T> work,
                                                int attempt) {
+        // A transaction already open on the connection is somebody else's: read in it, leave it.
+        boolean foreignTransaction = conn.inTransaction();
         T result = ScopedValue.where(activeReadSessionConnection, conn)
                 .call(() -> work.apply(readSession(conn)));
 
-        if (conn.inTransaction()) {
+        if (!foreignTransaction && conn.inTransaction()) {
             safeRollback(conn, attempt);
             throw PersistenceProviderException.queryFailed(
                     "2D000",
@@ -367,24 +439,32 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
     }
 
     private <T> T runReadSessionIsolated(PersistenceConnection conn,
+                                          StorageContext ctx,
                                           TransactionIsolation isolation,
                                           Function<ReadSession, T> work,
                                           int attempt) {
+        TransactionScope.requireNoForeignTransaction(conn);
+        TransactionScope scope = null;
         try {
             conn.beginTransaction(isolation, true);
             TransactionLifecycleEvent.recordBegin(attempt);
             long startNs = System.nanoTime();
-            T result = ScopedValue.where(activeReadSessionConnection, conn)
-                    .call(() -> work.apply(readSession(conn)));
+            scope = TransactionScope.managed(engine, conn, ctx, isolation, true, null);
+            T result = scope.callBound(() -> ScopedValue.where(activeReadSessionConnection, conn)
+                    .call(() -> work.apply(readSession(conn))));
             long durationNs = System.nanoTime() - startNs;
+            scope.requireCommittable();
             if (conn.inTransaction()) {
                 conn.commit();
                 TransactionLifecycleEvent.recordCommit(attempt, durationNs);
             }
             return result;
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException failure) {
             safeRollback(conn, attempt);
-            throw ex;
+            throw scope == null ? failure : scope.prevailing(failure);
+        } catch (Error error) {
+            safeRollback(conn, attempt);
+            throw error;
         }
     }
 
@@ -412,24 +492,6 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         } catch (RuntimeException _) {
             // Ignored
         }
-    }
-
-    /**
-     * SPI-contract predicate: only {@code 40001} (serialization failure) and
-     * {@code 40P01} (deadlock detected) are retried by this orchestrator.
-     *
-     * <p>Note: {@link PersistenceErrorTranslator#isRetryable(String)} is intentionally
-     * broader (covers the entire class {@code 40}) for the purpose of adding
-     * {@code [RETRYABLE]} hints to translated exception messages. This method is
-     * the authoritative gate for the retry loop and must not be widened beyond
-     * the two codes specified in the {@link TransactionalExecutor} SPI contract.
-     */
-    private static boolean isRetryable(PersistenceProviderException ppe) {
-        Object[] args = ppe.rawArgs();
-        if (args != null && args.length > 0 && args[0] instanceof String sqlState) {
-            return "40001".equals(sqlState) || "40P01".equals(sqlState);
-        }
-        return false;
     }
 
     private static void sleepBackoff(long delayMs) {

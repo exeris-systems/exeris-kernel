@@ -327,6 +327,21 @@ binds a `PersistenceSessionBox` for the request; the first persistence call acqu
 connection, every later call reuses it, and `box.release()` in the handler's
 `finally` returns it to the pool.
 
+### Asking whether a connection is pinned (since 1.0)
+
+`PersistenceEngine.connectionAffinity(storageContext)` answers, without opening anything, whether
+`openConnection(storageContext)` on this thread would return the connection pinned to the current
+scope. A host that must suspend a transaction uses it to refuse before any inner work runs.
+
+| Answer | Community engine |
+|:--|:--|
+| `PINNED` | A request session of this engine is bound, and holds no connection yet or holds one under the context's scope key. |
+| `INDEPENDENT` | No request session (no request, or a `LONG_RUNNING` route), another engine's session, or another scope key. |
+| `UNKNOWN` | The open would fail: closed engine, released request session, or a `DEDICATED` key with no datasource. |
+
+`UNKNOWN` is also the SPI default, so a driver or decorator that does not implement the question is
+never read as `INDEPENDENT`. The answer reports pinning, not whether a transaction is open.
+
 ### The promise is scoped to `PROMPT` routes (ADR-077, since 0.12)
 
 `PROMPT` is what every `RouteRequirement` factory returns, so a route that declares nothing
@@ -615,6 +630,44 @@ The executor retries PostgreSQL `40001` and `40P01` according to
 `persistence.transaction.retry.maxAttempts` (default `1`, a single attempt) and
 `persistence.transaction.retry.baseDelayMs` (default `50`, doubling per retry). A retry runs the
 whole callback again, so enable it only for work whose side effects stay inside the transaction.
+
+### 6. Nested Executor Calls (since 1.0)
+
+An executor call made from inside a managed transaction, on the thread running it and over the same
+engine instance, **joins** that transaction. The outcome is the same on a request route, where the
+engine pins one connection, and outside one. A managed transaction is `executeManaged`, or
+`inReadSession` above `READ_COMMITTED`.
+
+| Nested call | Outcome |
+|:--|:--|
+| `executeManaged`, `query`, `inReadSession` | Runs on the enclosing connection: no `BEGIN`, no `COMMIT`, no second pool slot, one attempt. |
+| An exception leaves a joined call | The transaction is rollback-only. The outermost call rolls back and throws (`25P02`, cause attached), even if the exception was caught. No savepoints. |
+| A `40001` or `40P01` leaves a joined call | The outermost call retries under its own policy, whether the callback then returns or throws any `RuntimeException`, a wrapper of the failure included. Exhausted, it throws that failure with the callback's exception suppressed. An `Error` propagates as it is, without a retry. |
+| Weaker or equal isolation | Joins. |
+| Stronger isolation | Refused, `25001`. |
+| Read-write `executeManaged` in a read-only transaction | Refused, `25006`. |
+| Different `StorageContext` | Refused, `25001`. |
+| `execute()` | Refused, `25001`. |
+
+A refusal happens before the nested callback runs and leaves the transaction as it was.
+
+- **`execute()` cannot be joined.** Its work owns `BEGIN` and `COMMIT`, so while that transaction is
+  open a nested `executeManaged`, `execute` or isolated read session is refused.
+- **A transaction the executor did not begin is left alone.** `execute`, `executeManaged` and an
+  isolated read session are refused (`25001`) on a connection that already has one — on a request
+  route, the transaction a host or a caller opened on the request's connection.
+- **Threads.** A thread started with `Thread.ofVirtual()` or `StructuredScope` does not inherit the
+  binding that marks the transaction, so its executor call is independent. A thread that does see the
+  binding is refused. A thread that does not, but is handed the owner's pinned connection, is
+  refused only for a call that would open a transaction on it (`execute`, `executeManaged`, isolated
+  `inReadSession`); `query()` and a `READ_COMMITTED` read session there are unsupported and not
+  detected.
+- **`openConnection()` is not an executor call.** It returns what the engine returns for the scope,
+  joined to nothing. Stores that manage their own connection (flow snapshots, outbox, event log) are
+  unaffected by these rules.
+
+Cost on a call that is not nested: one `ScopedValue` lookup, one scope object and one scope binding
+per attempt.
 
 ---
 

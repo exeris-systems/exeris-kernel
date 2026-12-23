@@ -24,6 +24,32 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
+
+This is the step for an application that calls an executor, directly or through repositories, from
+inside `executeManaged`, `execute` or an isolated `inReadSession`.
+
+1. **A nested call no longer commits on its own.** Outside a request, a nested `executeManaged` used
+   to commit on a second connection even when the outer call failed afterwards. Audit or failure
+   records that must survive the outer rollback move out of the callback: write them after the outer
+   call has thrown, or use a connection of your own from `PersistenceEngine.openConnection()` outside
+   a request scope. Inside a request, `openConnection()` returns the request's connection, which is
+   already in the transaction.
+2. **Catching a failure from a nested call no longer saves the outer transaction.** The outermost call
+   throws `PersistenceProviderException` (SQLSTATE `25P02`). Where a failure is expected, test for
+   the condition in SQL (`ON CONFLICT`, `EXISTS`) instead of catching it, or move the call outside
+   the transaction. A `40001` or `40P01` is different: the outermost call retries it, also when your
+   callback wraps it in a `RuntimeException` of its own, and after the last attempt it throws the
+   `PersistenceProviderException` with your exception suppressed, not your exception.
+3. **Remove nested calls the transaction cannot honour.** A stronger isolation level, `execute()`, a
+   different `StorageContext` (`25001`) and a read-write `executeManaged` in a read-only transaction
+   (`25006`) are refused. This includes a `query()` under another `StorageContext`, and any
+   `executeManaged` inside an `execute()` callback that has begun its transaction.
+4. **Do not call an executor write on a connection that already has a transaction** you, or a host
+   framework, began. It is refused (`25001`) and the transaction is left open for its owner.
+
+---
+
 ## 0.13.1 → 0.13.2 — Kafka engine: `close()` is terminal and `stop()` waits for the consumer loop
 
 This is the step for an application that uses `exeris-kernel-community-kafka` and stops or closes the
