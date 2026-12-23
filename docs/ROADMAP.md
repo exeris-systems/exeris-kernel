@@ -1161,15 +1161,17 @@ which emits engine start/stop only.
 
 ### Telemetry: OTLP Metrics Export and Distributed Tracing
 
-**Gap:** The Prometheus metrics path was delivered in v0.7 Sprint 7d. The comprehensive technical document additionally targets two TRL-5 OTLP capabilities that v0.7 explicitly deferred: (a) `PrometheusOtlpTelemetrySink` — emitting `exeris_kernel_*` metrics in OTLP wire format with zero allocation on the emission path; (b) distributed tracing — propagating `traceId` carried in JFR `rawArgs[]` into OTLP spans so a kernel request can be correlated with upstream/downstream services in a tracing backend (Jaeger / Tempo / equivalent).
+**Gap:** The Prometheus metrics path was delivered in v0.7 Sprint 7d. The comprehensive technical document additionally targets two TRL-5 OTLP capabilities that v0.7 explicitly deferred: (a) `PrometheusOtlpTelemetrySink` — emitting `exeris_kernel_*` metrics in OTLP wire format with zero allocation on the emission path; (b) distributed tracing — propagating a W3C trace context through the kernel and into OTLP spans so a kernel request can be correlated with upstream/downstream services in a tracing backend (Jaeger / Tempo / equivalent).
 
 **Owner:** Telemetry subsystem.
 
-**Resolution:** Implement an OTLP sink targeting the OpenTelemetry Protocol HTTP/protobuf endpoint; reuse the async dispatcher delivered in v0.7 Sprint 7c so emission stays off the caller's critical path; build protobuf frames from `LoanedBuffer` slices to maintain the zero-allocation invariant on emission. For tracing: define a `TraceContext` carrier inside the JFR `rawArgs[]` layout, propagate it through `ScopedValue`, and emit a `TraceSpanEvent` JFR record per kernel-bounded span that the OTLP sink translates into an OTLP span proto.
+**Resolution:** [RFC-2026-12-23](rfc/RFC-2026-12-23-telemetry-contract-and-tracing.md). A W3C `TraceContext` is bound for every request and carried across the scheduler, flow, event dispatch, the outbox, Kafka and outbound HTTP. OTLP ships as an optional open-core module above Core that reads spans and events from JFR and metrics from the instrument registry.
 
-**Merge Gate:** OTLP metrics integration test against an OpenTelemetry Collector container shows metrics arriving with correct labels; tracing integration test produces a parent-child span across kernel + downstream HTTP client; both paths verified zero-allocation on emission via TCK budget assertions.
+**Merge Gate:** OTLP metrics integration test against an OpenTelemetry Collector container shows metrics arriving with correct labels; tracing integration test produces a parent-child span across kernel + downstream HTTP client; kernel emission on both paths is verified zero-allocation via TCK budget assertions; the exporter allocates on its own thread.
 
-**Sequencing (noted 2026-09-17):** "metrics arriving with correct labels" is not reachable from today's SPI — `TelemetrySink.increment/gauge/latency` take a name and a number with no dimension set, and a sink cannot be added to the active set by anything but the winning `TelemetryProvider`. Both are the subject of *Telemetry: a contract for events the kernel did not define* under v0.13, which this entry now waits on rather than duplicates.
+**Status (v1.0): DECIDED — not implemented.** The SPI shape (trace context, `spi.metrics`, exporter contract) lands before the 1.0.0-RC1 freeze; the OTLP module follows in RC2 or 1.0.0. The contract half is *Telemetry: a contract for events the kernel did not define*. Issue #828 asks for the event half.
+
+**1.0 disposition:** **1.0-blocking**
 
 ---
 
@@ -3560,6 +3562,10 @@ the two paths visible as a contract question rather than an implementation detai
 
 **Status (v0.13): NOT STARTED — deferred.** `docs/rfc/` still carries no telemetry-contract document, and
 `TelemetrySink` is unchanged, so the RFC and everything it gates move past 0.13.
+
+**Status (v1.0): DECIDED — not implemented.** [RFC-2026-12-23](rfc/RFC-2026-12-23-telemetry-contract-and-tracing.md) chose option (C): JFR stays the event path, dimensioned metrics get a separate preview SPI, and every discovered exporter is started. The SPI shape lands before the 1.0.0-RC1 freeze.
+
+**1.0 disposition:** **1.0-blocking**
 
 ---
 
