@@ -14,6 +14,12 @@ This file is intentionally terse: it lists what landed, with a pointer to the re
 
 Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project versions follow [SemVer](https://semver.org/spec/v2.0.0.html), with the pre-1.0 caveat that minor versions may carry observable contract additions while remaining backwards-compatible at the SPI level. Which SPI surfaces are `stable` / `preview` / `experimental`, and what each label commits to for semver, is declared in [`docs/stability-matrix.md`](docs/stability-matrix.md) — the authoritative source for the semver policy.
 
+## [Unreleased]
+
+### Fixed
+
+- **A response carrying `Connection: close` ends the connection (Community HTTP/1.1).** The header was written on the wire while the connection stayed open and served the next request with `Connection: keep-alive`. The connection is now closed after the write, and a pipelined request behind it is not dispatched. `AbstractHttpProviderLoopbackTck` gains the case, so an out-of-repo binding of it runs one more test.
+
 ## [0.13.2] — 2026-11-18
 
 ### Breaking
