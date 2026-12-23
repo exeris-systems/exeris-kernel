@@ -176,6 +176,43 @@ class PaqsSchedulerTest {
     }
 
     // =========================================================================
+    // Drain wait
+    // =========================================================================
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    @DisplayName("close() parks while a stream is busy, and keeps the caller's interrupt status")
+    void drainWaitParks() throws InterruptedException {
+        AtomicBoolean release = new AtomicBoolean();
+        PaqsScheduler scheduler = schedulerAtLevel(WatermarkLevel.NORMAL, stream -> {
+            while (!release.get()) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+            }
+        });
+        scheduler.schedule(stubStream(7L, new AtomicBoolean()));
+        AtomicBoolean interruptKept = new AtomicBoolean();
+        Thread closer = Thread.ofPlatform().start(() -> {
+            Thread.currentThread().interrupt();
+            scheduler.close();
+            interruptKept.set(Thread.currentThread().isInterrupted());
+        });
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (closer.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+            }
+            assertThat(closer.getState())
+                    .as("a drain that has to wait must block, not spin or yield")
+                    .isEqualTo(Thread.State.TIMED_WAITING);
+        } finally {
+            release.set(true);
+            closer.join(TimeUnit.SECONDS.toMillis(10));
+        }
+        assertThat(closer.isAlive()).isFalse();
+        assertThat(interruptKept).isTrue();
+    }
+
+    // =========================================================================
     // Construction guards
     // =========================================================================
 

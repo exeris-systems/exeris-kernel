@@ -47,6 +47,9 @@ final class Http2Connection implements AutoCloseable {
         this.handler = handler;
         this.session = session;
         this.writer = writer;
+        if (TransportScopes.STREAM_WORK.isBound()) {
+            writer.attachDrain(TransportScopes.STREAM_WORK.get());
+        }
     }
 
     /* default */ TransportStream transport() {

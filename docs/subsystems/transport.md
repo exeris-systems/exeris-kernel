@@ -829,6 +829,9 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 2. **Drain** — `PaqsScheduler.close()` marks the engine draining and waits for the count of **busy**
    streams to reach zero, under its 60-second hard deadline. The reactors are deliberately still
    looping here, so a handler that completes during the drain can still have its response flushed.
+   The waiting thread spins briefly and then parks for doubling intervals of up to 10 ms, so a long
+   wait costs next to no CPU. An interrupt does not shorten the drain; the interrupt status is
+   restored when `close()` returns.
 3. **Teardown** — reactors are woken and joined, then the selector and all remaining channels close.
    The carrier's channel registry is sealed in the same step that takes the set of channels to
    close, so an outbound `connect` still in flight is either in that set or is refused its
@@ -879,7 +882,21 @@ A stream is **busy from the moment it starts** and stays busy unless its protoco
 obvious one: counting only work a protocol explicitly declares means a protocol that declares nothing
 looks finished, so teardown severs a handler still writing its response — the very regression the
 phase order above exists to prevent. A raw `StreamHandler` therefore keeps the full drain; only a
-codec that knows it is parked between requests — the HTTP/1.1 keep-alive loop — reports idle.
+codec that knows it is between units of work reports idle:
+
+- **HTTP/1.1** — the keep-alive loop, while it waits for a further request on a connection that has
+  had one. How long the earlier requests took to arrive or be served makes no difference. A
+  connection that has sent nothing, or only part of its first request, stays busy.
+- **HTTP/2** — the connection, while its frame loop waits with no frame or request part-way in and no
+  response stream still held. A request being served, a body still arriving, and a stream route or
+  flow-controlled response that has not finished each keep it busy.
+
+An HTTP/2 connection that is idle when the drain begins, or becomes idle during it, is sent
+`GOAWAY(NO_ERROR)` naming the last processed stream before it is reported idle. A protocol whose
+thread is parked on the peer learns of the drain through `StreamWork.onDrain(Runnable)`, which
+`markDraining()` runs on the stopping thread; the hook must not wait on the peer. A stream opened
+after that `GOAWAY` is not served: the connection ends and the peer may retry it. A connection that
+always has a stream open gets no `GOAWAY` and holds the drain to its deadline.
 
 **The 60-second deadline is longer than the platform's, on purpose.** A container runtime's default
 grace period is shorter — thirty seconds on Kubernetes — so a drain that ran to this deadline would be

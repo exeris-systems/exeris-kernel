@@ -25,6 +25,66 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DrainCoordinatorTest {
 
     @Nested
+    @DisplayName("Drain hooks")
+    class DrainHooks {
+
+        @Test
+        @DisplayName("a hook runs once when the drain begins")
+        void runsOnceAtDrainStart() {
+            DrainCoordinator coordinator = new DrainCoordinator();
+            List<String> ran = new ArrayList<>();
+            coordinator.registerStream().onDrain(() -> ran.add("hook"));
+
+            assertThat(ran).isEmpty();
+            coordinator.markDraining();
+            coordinator.markDraining();
+
+            assertThat(ran).containsExactly("hook");
+        }
+
+        @Test
+        @DisplayName("a hook registered after the drain began runs at once")
+        void lateRegistrationRunsAtOnce() {
+            DrainCoordinator coordinator = new DrainCoordinator();
+            coordinator.markDraining();
+            List<String> ran = new ArrayList<>();
+
+            coordinator.registerStream().onDrain(() -> ran.add("hook"));
+
+            assertThat(ran).containsExactly("hook");
+        }
+
+        @Test
+        @DisplayName("a closed stream's hook does not run")
+        void closedStreamIsForgotten() {
+            DrainCoordinator coordinator = new DrainCoordinator();
+            List<String> ran = new ArrayList<>();
+            DrainCoordinator.StreamWork work = coordinator.registerStream();
+            work.onDrain(() -> ran.add("hook"));
+
+            work.close();
+            coordinator.markDraining();
+
+            assertThat(ran).isEmpty();
+        }
+
+        @Test
+        @DisplayName("a failing hook does not keep the others from running")
+        void failureIsContained() {
+            DrainCoordinator coordinator = new DrainCoordinator();
+            List<String> ran = new ArrayList<>();
+            coordinator.registerStream().onDrain(() -> {
+                throw new IllegalStateException("hook failure");
+            });
+            coordinator.registerStream().onDrain(() -> ran.add("hook"));
+
+            coordinator.markDraining();
+
+            assertThat(ran).containsExactly("hook");
+        }
+    }
+
+    @Nested
     @DisplayName("Busy accounting")
     class BusyAccounting {
 

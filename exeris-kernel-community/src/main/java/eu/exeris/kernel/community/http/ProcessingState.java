@@ -30,7 +30,8 @@ import java.lang.foreign.MemorySegment;
  * {@link #forceReleaseAggregate}, {@link #releaseAggregateIfIdle} or {@link #close()} releases it; a
  * caller must not close the buffer returned by {@link #aggregate()} directly.
  */
-@SuppressWarnings("PMD.TooManyMethods")
+// CyclomaticComplexity: a class total over one-branch accessors and lifecycle steps.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.CyclomaticComplexity"})
 /* default */ final class ProcessingState implements AutoCloseable {
     private LoanedBuffer aggregate;
     private boolean aggregateActive;
@@ -38,6 +39,7 @@ import java.lang.foreign.MemorySegment;
     private long aggregateAllocationTimeNs;
     private long pipelinedRequestCount;
     private long totalRequestCount;
+    private boolean servedRequest;
 
     /* default */ LoanedBuffer aggregate() {
         return aggregateActive ? aggregate : null;
@@ -110,7 +112,17 @@ import java.lang.foreign.MemorySegment;
         aggregateAllocationTimeNs = System.nanoTime();
     }
 
+    /**
+     * Whether this connection has had a request to serve. Unlike {@link #totalRequestCount()}, which
+     * restarts with each aggregate buffer as part of the pipelining statistic, it never goes back to
+     * {@code false}.
+     */
+    /* default */ boolean hasServedRequest() {
+        return servedRequest;
+    }
+
     /* default */ void recordRequest() {
+        servedRequest = true;
         totalRequestCount++;
         if (bufferedBytes > 0 && totalRequestCount > 1) {
             pipelinedRequestCount++;

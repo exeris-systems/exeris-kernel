@@ -13,6 +13,7 @@ import eu.exeris.kernel.core.http.http2.Http2FrameParser;
 import eu.exeris.kernel.core.http.http2.Http2FrameType;
 import eu.exeris.kernel.core.http.jfr.StreamBackpressureParkEvent;
 import eu.exeris.kernel.core.http.sse.SseEventEncoder;
+import eu.exeris.kernel.core.transport.scheduler.DrainCoordinator;
 import eu.exeris.kernel.spi.contract.WorkloadAdmission;
 import eu.exeris.kernel.spi.http.HttpHeader;
 import eu.exeris.kernel.spi.http.HttpResponse;
@@ -71,6 +72,10 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li><b>A transport per-stream cap bounds queued bytes beyond the window.</b> A stream whose
  *       bytes handed to the transport and not yet released reach the cap does not admit another
  *       event, because a peer can grant a very large window and never read.</li>
+ *   <li><b>The connection is idle for a graceful drain only when both sides are.</b> The frame loop
+ *       waits with no request part-way in and no response stream holds a slot. Both facts are read and
+ *       the connection reported idle under the lock, whichever changes last. Once the drain has begun,
+ *       a GOAWAY naming the last processed stream is queued before the report.</li>
  * </ul>
  *
  * <p><b>Allocation:</b> the window and reset methods ({@link #applyConnectionWindowUpdate},
@@ -144,6 +149,11 @@ final class Http2ConnectionWriter {
     private volatile int openStreamCount;
     private int peerInitialWindowSize = Http2FlowController.DEFAULT_WINDOW_SIZE;
     private boolean connectionClosed;
+    private DrainCoordinator.StreamWork drainWork;
+    private boolean readerQuiet;
+    private int lastProcessedStreamId;
+    private boolean drainBegun;
+    private volatile boolean drainGoAwaySent;
     private final AtomicReference<Runnable> beforeParkHook = new AtomicReference<>();
     private final AtomicReference<Runnable> afterHeadEncodedHook = new AtomicReference<>();
 
@@ -205,6 +215,100 @@ final class Http2ConnectionWriter {
                                         int outstandingCapBytes,
                                         boolean licenceMarker) {
         return new Http2ConnectionWriter(transport, allocator, maxStreams, outstandingCapBytes, licenceMarker);
+    }
+
+    // ------------------------------------------------------------------ graceful drain
+
+    /**
+     * Lets this connection tell a graceful drain when it is idle. Called once, by the frame loop's
+     * thread, before the loop starts.
+     *
+     * @param work the connection's handle on the drain's busy count
+     */
+    /* default */ void attachDrain(DrainCoordinator.StreamWork work) {
+        lock.lock();
+        try {
+            drainWork = work;
+        } finally {
+            lock.unlock();
+        }
+        work.onDrain(this::beginDrain);
+    }
+
+    /**
+     * Records that the frame loop is about to wait for the peer.
+     *
+     * @param quiet         whether nothing of a frame or a request is part-way in
+     * @param lastProcessed the last stream id the frame loop has processed
+     */
+    /* default */ void readerWaits(boolean quiet, int lastProcessed) {
+        lock.lock();
+        try {
+            readerQuiet = quiet;
+            lastProcessedStreamId = lastProcessed;
+            reportIdleLocked();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Records that the frame loop has something to act on, and takes the connection's busy count back.
+     *
+     * @return {@code false} when the drain has committed to teardown, in which case the connection is
+     *         no longer waited for and the loop must end
+     */
+    /* default */ boolean readerResumed() {
+        lock.lock();
+        try {
+            readerQuiet = false;
+            return drainWork == null || drainWork.markBusy();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Returns whether a drain GOAWAY has been queued, after which no new stream may be served.
+     *
+     * @return {@code true} once the GOAWAY is queued
+     */
+    /* default */ boolean drainGoAwaySent() {
+        return drainGoAwaySent;
+    }
+
+    private void beginDrain() {
+        lock.lock();
+        try {
+            drainBegun = true;
+            reportIdleLocked();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void reportIdleLocked() {
+        if (drainWork == null || !readerQuiet || streamCount != 0 || connectionClosed) {
+            return;
+        }
+        if (drainBegun && !drainGoAwaySent) {
+            writeGoAwayLocked(lastProcessedStreamId);
+            drainGoAwaySent = true;
+        }
+        drainWork.markIdle();
+    }
+
+    /** Writes GOAWAY(NO_ERROR); a transport failure ends the connection and is not rethrown. */
+    private void writeGoAwayLocked(int lastStreamId) {
+        try (LoanedBuffer goAway = allocator.allocateNetwork(CONTROL_FRAME_BYTES)) {
+            long written = Http2FrameEncoder.writeGoAway(
+                    goAway.segment(), 0, lastStreamId, Http2ErrorCode.NO_ERROR.code());
+            goAway.setSize(written);
+            goAway.retain();
+            queueWriteOwned(goAway, (int) written);
+        } catch (RuntimeException _) {
+            failTransportLocked();
+        }
     }
 
     // ------------------------------------------------------------------ any thread
@@ -821,6 +925,7 @@ final class Http2ConnectionWriter {
             streams[streamCount] = null;
             stream.slot = -1;
             openStreamCount = streamCount;
+            reportIdleLocked();
         } finally {
             lock.unlock();
         }

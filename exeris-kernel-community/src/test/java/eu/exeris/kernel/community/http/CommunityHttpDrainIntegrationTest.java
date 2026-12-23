@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -153,6 +154,93 @@ class CommunityHttpDrainIntegrationTest {
                 server.close();
             }
         });
+    }
+
+    @Test
+    @DisplayName("a connection that paused before its last request is still idle once it is answered")
+    void idleAfterASlowRequestDoesNotHoldShutdown() {
+        int port = nextFreePort();
+
+        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR).run(() -> {
+            HttpServerEngine server = new CommunityHttpProvider().createServerEngine(serverConfig(port));
+            server.setHandler(exchange ->
+                    exchange.respond(HttpResponse.noBody(HttpStatus.OK, exchange.request().version())));
+            server.start();
+
+            try (Socket client = new Socket("127.0.0.1", port)) {
+                client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(10L));
+                // Past the age at which the aggregate buffer is released and its statistics restart,
+                // which counts from before the request arrives.
+                pauseMillis(250L);
+                exchangeOneKeepAliveRequest(client);
+
+                long startNanos = System.nanoTime();
+                server.close();
+
+                assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos))
+                        .isLessThan(ACCEPTABLE_SHUTDOWN_SECONDS);
+            } catch (IOException e) {
+                throw new IllegalStateException("keep-alive exchange failed", e);
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("a request in flight after a slow one still holds the drain")
+    void inFlightRequestHoldsShutdown() {
+        int port = nextFreePort();
+
+        ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, ALLOCATOR).run(() -> {
+            CountDownLatch handlerEntered = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicBoolean hold = new AtomicBoolean();
+            HttpServerEngine server = new CommunityHttpProvider().createServerEngine(serverConfig(port));
+            server.setHandler(exchange -> {
+                if (hold.get()) {
+                    handlerEntered.countDown();
+                    awaitQuietly(release);
+                }
+                exchange.respond(HttpResponse.noBody(HttpStatus.OK, exchange.request().version()));
+            });
+            server.start();
+
+            Thread stopper = null;
+            try (Socket client = new Socket("127.0.0.1", port)) {
+                client.setSoTimeout((int) TimeUnit.SECONDS.toMillis(30L));
+                pauseMillis(250L);
+                exchangeOneKeepAliveRequest(client);
+                hold.set(true);
+                sendKeepAliveRequest(client);
+                assertThat(awaitQuietly(handlerEntered)).isTrue();
+
+                stopper = Thread.ofPlatform().start(server::close);
+                stopper.join(500L);
+                assertThat(stopper.isAlive()).as("the drain waits for the request").isTrue();
+
+                release.countDown();
+                assertThat(readResponseHead(client)).startsWith("HTTP/1.1 200");
+                stopper.join(TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+                assertThat(stopper.isAlive()).isFalse();
+            } catch (IOException e) {
+                throw new IllegalStateException("keep-alive exchange failed", e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", e);
+            } finally {
+                release.countDown();
+                if (stopper != null) {
+                    joinQuietly(stopper);
+                }
+                server.close();
+            }
+        });
+    }
+
+    private static void pauseMillis(long millis) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        while (System.nanoTime() < deadline) {
+            LockSupport.parkNanos(deadline - System.nanoTime());
+        }
     }
 
     /** Spins on the stream's own scope until the drain is marked. Runs on the handler thread. */

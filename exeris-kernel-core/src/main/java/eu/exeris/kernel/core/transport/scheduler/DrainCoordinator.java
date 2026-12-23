@@ -6,6 +6,10 @@ package eu.exeris.kernel.core.transport.scheduler;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Core: counts the streams a graceful shutdown must actually wait for, and tells protocol layers when
@@ -54,6 +58,8 @@ import java.lang.invoke.VarHandle;
  */
 public final class DrainCoordinator {
 
+    private static final System.Logger LOG = System.getLogger(DrainCoordinator.class.getName());
+
     /**
      * Seal marker: <b>any negative count means sealed</b>, and this is the value the seal writes.
      *
@@ -98,6 +104,9 @@ public final class DrainCoordinator {
 
     @SuppressWarnings("unused") // VarHandle-accessed
     private volatile int busyAtSeal;
+
+    /** Streams that asked to be told when the drain begins. */
+    private final Set<StreamWork> drainSubscribers = ConcurrentHashMap.newKeySet();
 
     /**
      * Creates a coordinator with no busy streams and draining not begun.
@@ -224,14 +233,22 @@ public final class DrainCoordinator {
     }
 
     /**
-     * Signals that graceful shutdown has begun.
+     * Signals that graceful shutdown has begun, and runs the hooks registered with
+     * {@link StreamWork#onDrain(Runnable)} on the calling thread.
      *
      * <p>Protocol layers read this to stop extending connections they would otherwise keep alive, and
      * to tell the peer so — an HTTP/1.1 codec responds {@code Connection: close}. Without that, a
      * well-behaved client has no way to know it should release the connection.
      */
+    // CloseResource: a subscriber is owned and closed by the task that runs its stream.
+    @SuppressWarnings("PMD.CloseResource")
     public void markDraining() {
-        DRAINING.setRelease(this, true);
+        // Volatile, pairing with StreamWork#onDrain: either that call sees the flag or this loop sees
+        // the subscription.
+        DRAINING.setVolatile(this, true);
+        for (StreamWork subscriber : drainSubscribers) {
+            subscriber.runDrainHook();
+        }
     }
 
     /**
@@ -241,6 +258,14 @@ public final class DrainCoordinator {
      */
     public boolean isDraining() {
         return (boolean) DRAINING.getAcquire(this);
+    }
+
+    private void subscribe(StreamWork work) {
+        drainSubscribers.add(work);
+    }
+
+    private void unsubscribe(StreamWork work) {
+        drainSubscribers.remove(work);
     }
 
     /**
@@ -318,6 +343,8 @@ public final class DrainCoordinator {
         /** Written only through {@link #BUSY}; the plain reads below are the fast paths. */
         private volatile boolean busy;
 
+        private final AtomicReference<Runnable> drainHook = new AtomicReference<>();
+
         private StreamWork(DrainCoordinator owner, boolean busy) {
             this.owner = owner;
             this.busy = busy;
@@ -354,9 +381,41 @@ public final class DrainCoordinator {
             return true;
         }
 
+        /**
+         * Registers a hook to run once when the drain begins, so that a protocol whose thread is
+         * parked on the peer can say goodbye and report itself idle. It runs on the thread that begins
+         * the drain, or on the caller's when the drain has already begun; it must not wait on the peer.
+         * A second registration replaces a hook that has not run. {@link #close()} discards it.
+         *
+         * @param hook the action to run; never {@code null}
+         */
+        public void onDrain(Runnable hook) {
+            drainHook.set(Objects.requireNonNull(hook, "hook must not be null"));
+            owner.subscribe(this);
+            if ((boolean) DRAINING.getVolatile(owner)) {
+                runDrainHook();
+            }
+        }
+
+        @SuppressWarnings("PMD.AvoidCatchingGenericException")
+        private void runDrainHook() {
+            Runnable hook = drainHook.getAndSet(null);
+            if (hook == null) {
+                return;
+            }
+            try {
+                hook.run();
+            } catch (RuntimeException failure) {
+                // One stream's hook must not keep the others from hearing of the drain.
+                LOG.log(System.Logger.Level.WARNING, "Drain hook failed", failure);
+            }
+        }
+
         /** Releases this stream's contribution; idempotent with {@link #markIdle()}. */
         @Override
         public void close() {
+            drainHook.set(null);
+            owner.unsubscribe(this);
             markIdle();
         }
     }

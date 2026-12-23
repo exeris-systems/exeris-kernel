@@ -144,6 +144,10 @@ final class CommunityHttp2SessionProcessor {
         }
         try (Http2SessionContext session = Http2SessionContext.create(allocator, config);
              Http2Connection connection = openConnection(stream, handler, session)) {
+            // The preface can follow HTTP/1.1 requests, while the connection is reported idle.
+            if (!connection.writer().readerResumed()) {
+                return;
+            }
             CommunityHttp2ControlFrames.sendServerSettings(
                     allocator, connection.writer(), config.maxHeaderListSize());
             processBufferedHttp2Frames(connection, state, totalBytes, initialFrameOffset);
@@ -283,9 +287,8 @@ final class CommunityHttp2SessionProcessor {
                 return;
             }
 
-            int read = readHttp2Bytes(connection.transport(), state, bufferedBytes);
+            int read = awaitPeer(connection, state, bufferedBytes);
             if (read < 0) {
-                CommunityHttp2ControlFrames.sendGoAwayNoError(allocator, writer);
                 return;
             }
             if (read > 0) {
@@ -293,6 +296,27 @@ final class CommunityHttp2SessionProcessor {
                 state.aggregate().setSize(bufferedBytes);
             }
         }
+    }
+
+    /**
+     * Waits for more bytes from the peer, reporting to a graceful drain whether the connection is idle
+     * while it does.
+     *
+     * @return how many bytes arrived, or {@code -1} when the loop must end
+     */
+    private int awaitPeer(Http2Connection connection, ProcessingState state, long bufferedBytes) {
+        Http2SessionContext session = connection.session();
+        Http2ConnectionWriter writer = connection.writer();
+        writer.readerWaits(bufferedBytes == 0 && session.holdsNoRequest(), session.lastProcessedStreamId());
+        int read = readHttp2Bytes(connection.transport(), state, bufferedBytes);
+        if (read < 0) {
+            // After a drain GOAWAY a second one naming no stream would disown the processed ones.
+            if (!writer.drainGoAwaySent()) {
+                CommunityHttp2ControlFrames.sendGoAwayNoError(allocator, writer);
+            }
+            return -1;
+        }
+        return writer.readerResumed() ? read : -1;
     }
 
     private static Http2ErrorCode frameLoopFailure(long frameLoopResult) {
@@ -509,6 +533,12 @@ final class CommunityHttp2SessionProcessor {
         if (session.isAwaitingContinuation()) {
             CommunityHttp2ControlFrames.sendGoAway(
                     allocator, writer, session.lastProcessedStreamId(), Http2ErrorCode.PROTOCOL_ERROR);
+            return false;
+        }
+        // A stream opened after the drain GOAWAY is above its last stream id, so the peer may retry it
+        // elsewhere. The connection ends rather than skipping a header block, which would leave the
+        // HPACK table out of step.
+        if (writer.drainGoAwaySent()) {
             return false;
         }
         // HTTP-112: RFC 7540 §5.1.1 stream-id monotonicity + §5.1.2

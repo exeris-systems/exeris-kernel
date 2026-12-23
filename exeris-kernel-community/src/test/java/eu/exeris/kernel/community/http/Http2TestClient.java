@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.lang.foreign.MemorySegment;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -96,6 +97,7 @@ final class Http2TestClient implements AutoCloseable {
     private volatile boolean endOfStream;
     private volatile int resetCode = -1;
     private volatile boolean goAway;
+    private volatile int goAwayLastStreamId = -1;
     private volatile List<Map.Entry<String, String>> head;
     private String upgradeHead;
     private final AtomicLong ungranted = new AtomicLong();
@@ -245,15 +247,19 @@ final class Http2TestClient implements AutoCloseable {
         } else if (type == TYPE_PING && (flags & FLAG_ACK) == 0) {
             write(out, TYPE_PING, FLAG_ACK, 0, payload);
         } else if (type == TYPE_GOAWAY) {
+            goAwayLastStreamId = ByteBuffer.wrap(payload).getInt() & 0x7FFF_FFFF;
             goAway = true;
         } else if (type == TYPE_RST_STREAM && streamId == requestStreamId) {
             resetCode = ((payload[0] & 0xFF) << 24) | ((payload[1] & 0xFF) << 16)
                     | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF);
-        } else if (type == TYPE_HEADERS && streamId == requestStreamId) {
+        } else if (type == TYPE_HEADERS) {
+            // Every block goes through the decoder: the dynamic table is the connection's, not the stream's.
             List<Map.Entry<String, String>> fields = new ArrayList<>();
             decoder.decode(MemorySegment.ofArray(payload), 0, payload.length,
                     (name, value, sensitive) -> fields.add(Map.entry(name, value)));
-            head = List.copyOf(fields);
+            if (streamId == requestStreamId) {
+                head = List.copyOf(fields);
+            }
         } else if (type == TYPE_DATA && streamId == requestStreamId) {
             onData(out, flags, payload);
         }
@@ -412,6 +418,19 @@ final class Http2TestClient implements AutoCloseable {
      */
     boolean goAwayReceived() {
         return goAway;
+    }
+
+    /**
+     * Waits for a GOAWAY.
+     *
+     * @return the last stream id it named, or {@code -1} when none arrived in time
+     */
+    int awaitGoAway() {
+        long deadline = System.currentTimeMillis() + OBSERVE_TIMEOUT_MILLIS;
+        while (!goAway && System.currentTimeMillis() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(PARK_SLICE_MILLIS));
+        }
+        return goAwayLastStreamId;
     }
 
     /** Withholds flow-control credit while continuing to read. */
