@@ -1,0 +1,41 @@
+[ {
+  "class" : "org.h2.table.DualTable",
+  "kind" : "other",
+  "category" : "third_party",
+  "count" : 30,
+  "events" : 30,
+  "samples" : 15,
+  "sample_weight_bytes" : 3923488,
+  "tlab_refills" : 15,
+  "tlab_bytes" : 3932160,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 30
+  }
+}, {
+  "class" : "java.util.HashSet",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 30,
+  "events" : 30,
+  "samples" : 15,
+  "sample_weight_bytes" : 3923520,
+  "tlab_refills" : 15,
+  "tlab_bytes" : 3932160,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 30,
+    "other" : 0
+  }
+} ]
