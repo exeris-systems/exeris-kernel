@@ -25,6 +25,7 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 - **`PersistenceEngine.connectionAffinity(StorageContext)` and `ConnectionAffinity` (stable `spi.persistence`, additive).** Says whether an open on the calling thread would return the connection pinned to the current scope (`PINNED`), a connection of the caller's own (`INDEPENDENT`), or cannot be told (`UNKNOWN`, the default), without opening one. Community implements it; a released request session answers `UNKNOWN`.
 - **A client engine states its outbound TLS requirement through the SPI (SPI, Community HTTP).** `HttpProvider.createClientEngine(HttpConfig, HttpClientTls)` takes `UNSTATED`, `PLAINTEXT` or `VERIFIED`. `VERIFIED` never falls back to plaintext and, where it cannot be met, creates no engine (`EX-HTTP-4007`). The method is a default that refuses a stated value, so an existing `HttpProvider` compiles unchanged; `createClientEngine(HttpConfig)` behaves as before.
+- **A W3C trace context carrier and its Core wire format (SPI, Core; ADR-117).** `spi.telemetry.TraceContext` holds a trace id, span id, flags, `tracestate` and causation id; `KernelProviders.TRACE_CONTEXT` is its slot; `EventPayload.traceContext()` is a default that answers empty, and the payload wrappers of the in-memory bus and the Community event loop forward it, so a custom wrapper of a payload has to as well. Core gains `TraceContextParser`, `TraceContextFormatter`, `TraceIds` and `TraceSampler`. Nothing binds the slot, reads or writes a trace header, or commits a span yet.
 
 ### Fixed
 

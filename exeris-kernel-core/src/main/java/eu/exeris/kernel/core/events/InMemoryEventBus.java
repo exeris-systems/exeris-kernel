@@ -14,6 +14,7 @@ import eu.exeris.kernel.spi.events.EventRegistry;
 import eu.exeris.kernel.spi.events.IsolationKeyRegistry;
 import eu.exeris.kernel.spi.events.SubscriptionToken;
 import eu.exeris.kernel.spi.exceptions.events.EventBusException;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
 import jdk.jfr.FlightRecorder;
 
 import java.util.ArrayList;
@@ -536,6 +537,11 @@ public final class InMemoryEventBus implements EventBus {
         @Override
         public boolean isAlive() {
             return !closed.get() && delegate.isAlive();
+        }
+
+        @Override
+        public Optional<TraceContext> traceContext() {
+            return delegate.traceContext();
         }
     }
 }

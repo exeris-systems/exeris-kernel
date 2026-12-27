@@ -23,6 +23,8 @@
  *       {@code INFO}, {@code WARN}, {@code ERROR}, {@code FATAL}</li>
  *   <li>{@link eu.exeris.kernel.spi.telemetry.TelemetryConfig} — immutable configuration record
  *       controlling which sinks are active and their resource budgets</li>
+ *   <li>{@link eu.exeris.kernel.spi.telemetry.TraceContext} — immutable W3C trace identity and
+ *       causation id that a unit of work runs under</li>
  * </ul>
  *
  * <h2>The Wall (SPI Compliance)</h2>
