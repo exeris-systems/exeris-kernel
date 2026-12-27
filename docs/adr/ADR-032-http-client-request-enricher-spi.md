@@ -83,10 +83,12 @@ CommunityWebClient client = new CommunityWebClient(
 
 This preserves ADR-026's "no implicit behaviour" surface and avoids magic-by-default headers in test fixtures and on call paths that intentionally cross tenant boundaries (bootstrap, admin tooling, cross-tenant migration jobs).
 
+*(2026-12-23: `traceparent` and `tracestate` are the exception. `KernelWebClient` injects them by default, outside the enricher, with a per-client switch. See `## Amendments`.)*
+
 ### What the default enricher cannot do today
 
 - **Bearer token forwarding.** The kernel does not hold the raw `Authorization: Bearer <token>` string — `PrincipalContext` is the *parsed* identity (UUIDv7, roles, scopes) consumed by the JWT validator at the HTTP edge. Applications that need outbound Bearer propagation must hold the token outside kernel SPI (in application memory or via a custom `ScopedValue` of their own) and ship a custom enricher that reads from it.
-- **W3C `traceparent` / `tracestate`.** No `TraceContext` `ScopedValue` slot exists in 0.8.0. The consolidated 1.0 GA roadmap (Sprint 0.12, B2 P1-9) places the slot — until then, the default enricher emits no correlation header. After the slot lands, `CommunityKernelContextEnricher` will gain a third header (`traceparent`) read from the new slot. *(2026-10-08: the roadmap cited here is not a published document, and no release placed the slot. The slot belongs to the [ROADMAP entry *Telemetry: OTLP Metrics Export and Distributed Tracing*](../ROADMAP.md#telemetry-otlp-metrics-export-and-distributed-tracing); until it exists the default enricher emits no correlation header.)*
+- **W3C `traceparent` / `tracestate`.** No `TraceContext` `ScopedValue` slot exists in 0.8.0. The consolidated 1.0 GA roadmap (Sprint 0.12, B2 P1-9) places the slot — until then, the default enricher emits no correlation header. After the slot lands, `CommunityKernelContextEnricher` will gain a third header (`traceparent`) read from the new slot. *(2026-10-08: the roadmap cited here is not a published document, and no release placed the slot. The slot belongs to the [ROADMAP entry *Telemetry: OTLP Metrics Export and Distributed Tracing*](../ROADMAP.md#telemetry-otlp-metrics-export-and-distributed-tracing); until it exists the default enricher emits no correlation header.)* *(2026-12-23: superseded. The slot is `KernelProviders.TRACE_CONTEXT` (ADR-117), and `KernelWebClient`, not an enricher, adds the trace headers. See `## Amendments`.)*
 
 These are documented limitations, not bugs.
 
@@ -211,3 +213,13 @@ No `KernelClientGenerator` change is required in `exeris-tooling` for this enric
   *Telemetry: OTLP Metrics Export and Distributed Tracing*, and both places now point there.
   **Nothing about the decision changes**: the default enricher emits no correlation header until the
   slot exists. Both are marked in place, not rewritten (`adr-conventions.md` rule 7).
+- **2026-12-23 — `traceparent` and `tracestate` are injected by default, with a per-client switch.**
+  Decided with [ADR-117](ADR-117-w3c-trace-context.md). When `KernelProviders.TRACE_CONTEXT` is bound, `KernelWebClient` adds `traceparent`, and
+  `tracestate` when non-empty, to each attempt after the enricher has run, with a new span id per
+  attempt. A request that already carries `traceparent` is left alone, so an enricher or a caller
+  takes precedence. `withTracePropagation(false)` returns a client that adds neither, for calls to
+  third parties. The *Opt-in by default* rule is amended **for these two headers only**: identity
+  headers and every custom header still require an enricher, and the `HttpClientRequestEnricher`
+  contract is unchanged. `CommunityKernelContextEnricher`, which this ADR names, does not ship: the
+  kernel has no enricher implementation beyond `noop()` and `chain()`, and none is to carry a
+  `traceparent` header. A caller that uses `HttpClientEngine` directly adds the headers itself.

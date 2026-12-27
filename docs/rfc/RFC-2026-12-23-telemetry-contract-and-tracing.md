@@ -228,7 +228,7 @@ RFC adds one component to it, `Optional<TraceContext> traceContext`, which holds
 trace id (both halves), span id, trace flags, `tracestate`, causation id (both halves). The JDBC store
 persists it as `trace_parent`, `trace_state` and `causation_id` on `exeris_saga_state`. The current
 14-argument constructor stays as a bridge passing `Optional.empty()`. Unlike step identity, absence is
-not a safety property: resume succeeds and starts a new trace. A wake caused by another trace does not
+not a safety property: resume succeeds and carries no context. A wake caused by another trace does not
 replace the flow's context; it is recorded as a link on the resume span. `opaqueState` is not used: it
 belongs to the application. Record deconstruction patterns over `FlowSnapshot` break, as they did for
 earlier components. How an Enterprise off-heap context slab holds up to 512 bytes of `tracestate` is
