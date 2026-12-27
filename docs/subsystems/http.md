@@ -260,6 +260,22 @@ plaintext otherwise
 client engine's transport is always a `CLIENT` transport, with no listener and no certificate, whatever
 `HttpMode` says; in `DUAL` the server engine's transport is the one that listens.
 
+**Stating the requirement (since v1.0).** `HttpProvider.createClientEngine(HttpConfig,
+HttpClientTls)` states what one engine must do, so a client for a plain-HTTP peer and a client for a
+TLS peer live side by side in one kernel:
+
+| `HttpClientTls` | Community engine |
+| :-- | :-- |
+| `UNSTATED` | the decision above, as `createClientEngine(HttpConfig)` |
+| `PLAINTEXT` | plaintext, whatever crypto provider is bound |
+| `VERIFIED` | TLS that verifies the server, or no engine: under `exeris.transport.tls=false`, with no crypto provider bound or with a provider that cannot verify, the factory throws `HttpException` (`EX-HTTP-4007`, caused by `TransportException` `EX-NET-4004` naming why) |
+
+The SPI method's default refuses `PLAINTEXT` and `VERIFIED` with `EX-HTTP-4007`, so a provider that
+does not implement it never ignores a stated requirement. The requirement is not a `HttpConfig`
+component because a provider that predates a component reads the record without it. The engine a
+booted kernel binds states nothing. `AbstractHttpClientTlsRequirementTck` judges a provider that
+honours the requirement, bound by `CommunityHttpClientTlsRequirementTckTest`.
+
 Over TLS the engine verifies the server before any request byte is sent: the certificate chain
 against its trust (`crypto.tls.client.trustFile`, else OpenSSL's default), and the certificate's
 subject alternative names against the host of the effective authority — `HttpRequest#authority()`,

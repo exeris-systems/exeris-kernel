@@ -4,6 +4,10 @@
  */
 package eu.exeris.kernel.spi.http;
 
+import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import eu.exeris.kernel.spi.exceptions.http.HttpException;
+
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -70,6 +74,36 @@ public interface HttpProvider {
      *          {@link HttpClientEngine#close()}.
      */
     HttpClientEngine createClientEngine(HttpConfig config);
+
+    /**
+     * Creates and initialises an {@link HttpClientEngine} whose outbound connections are held to
+     * {@code tls}.
+     *
+     * @param config HTTP client configuration; must not be {@code null}
+     * @param tls    what the engine's owner requires; {@link HttpClientTls#UNSTATED} states nothing
+     * @return a fully initialised, not-yet-started client engine
+     * @throws NullPointerException if {@code config} or {@code tls} is {@code null}
+     * @throws HttpException ({@code EX-HTTP-4007}) if {@code tls} is not
+     *         {@link HttpClientTls#UNSTATED} and the provider cannot honour it, either at all or
+     *         where the engine is being created
+     * @implSpec {@link HttpClientTls#UNSTATED} is equivalent to
+     *           {@link #createClientEngine(HttpConfig)}. Any other value is either met by every
+     *           connection of the returned engine or refused here, before an engine exists; it is
+     *           never ignored. The default implementation passes {@code UNSTATED} to
+     *           {@link #createClientEngine(HttpConfig)} and refuses every other value.
+     * @apiNote The caller owns the returned engine and releases it with
+     *          {@link HttpClientEngine#close()}.
+     * @since 1.0
+     */
+    default HttpClientEngine createClientEngine(HttpConfig config, HttpClientTls tls) {
+        Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(tls, "tls must not be null");
+        if (tls != HttpClientTls.UNSTATED) {
+            throw new HttpException(KernelErrorCodes.EX_HTTP_4007,
+                    "HttpProvider cannot honour a stated client TLS requirement", providerName());
+        }
+        return createClientEngine(config);
+    }
 
     /**
      * Returns the stable, programmatic identifier for this provider.
