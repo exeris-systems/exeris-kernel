@@ -21,8 +21,10 @@ import java.util.function.IntSupplier;
  * gone fails the send, which discards its queue. A peer that stays and does not read holds the stop
  * until the deadline, or until the idle timeout reclaims the connection. The third closes each stream
  * through a linger, because the socket having taken a response does not mean the peer has it; see
- * {@link NativeTcpStreamLinger}. A socket whose send buffer still holds unacknowledged bytes is held to
- * the deadline, so a peer that never reads what the socket took costs the stop the whole of it.
+ * {@link NativeTcpStreamLinger}. Where the send buffer's count of unacknowledged bytes can be read, a
+ * socket that still holds some is held to the deadline, so a peer that never reads what the socket took
+ * costs the stop the whole of it; where it cannot, {@link NativeTcpStreamLingerBounds} bounds the wait
+ * by quiet alone.
  *
  * <p><b>Thread confinement:</b> runs on the stopping thread, while the reactors are still flushing
  * and discarding; {@link #closeStream} runs after they have been joined.

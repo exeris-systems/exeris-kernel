@@ -24,13 +24,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * its side, one of the {@link NativeTcpStreamLingerBounds} passes, or the carrier's drain deadline does.
  *
  * <p>A stream that has sent no application byte has no response to lose and does not linger. No bound
- * observes the peer's application, so a peer can still be reset, and lose what it has not read, in
- * three cases: it has everything delivered, leaves part of it unread and first sends again after more
- * than {@link NativeTcpStreamLingerBounds#QUIET_NANOS} of quiet; it is still sending when
- * {@link NativeTcpStreamLingerBounds#DRAINED_LIMIT_NANOS} passes; or the drain deadline passes.
+ * observes the peer's application, so a peer can still be reset, and lose what it has not read. Which
+ * peer depends on whether the send buffer's count of unacknowledged bytes can be read, which takes
+ * Linux and {@code --add-opens} of {@code java.base/sun.nio.ch} and {@code java.base/java.io}:
+ * <ul>
+ *   <li><b>known count:</b> one that has everything delivered, leaves part of it unread and first sends
+ *       again after more than {@link NativeTcpStreamLingerBounds#QUIET_NANOS} of quiet; one still
+ *       sending when {@link NativeTcpStreamLingerBounds#DRAINED_LIMIT_NANOS} passes; or one not
+ *       finished when the drain deadline passes;</li>
+ *   <li><b>unknown count:</b> one that pauses for longer than
+ *       {@link NativeTcpStreamLingerBounds#UNKNOWN_QUIET_NANOS}, or one not finished when the drain
+ *       deadline passes. A connection that has just answered and whose peer stays open costs the stop
+ *       up to {@code UNKNOWN_QUIET_NANOS}.</li>
+ * </ul>
  *
- * <p><b>Allocation:</b> one scratch buffer per discard, and one native word per evaluation of the
- * bounds; neither happens outside a carrier stop.
+ * <p><b>Allocation:</b> one scratch buffer per discard, and at most one native word per evaluation of
+ * the bounds; neither happens outside a carrier stop.
  * <p><b>Thread confinement:</b> {@link #endIfDue} belongs to the stopping thread; every other method may
  * be called from any thread.
  * <p><b>Ownership:</b> closes the stream's channel, once, and then runs the stream's close callback.
@@ -55,6 +64,7 @@ final class NativeTcpStreamLinger {
     private volatile boolean enabled;
     private volatile boolean sentBytes;
     private volatile long lastByteNanos;
+    private volatile boolean countHidden;
 
     private final NativeTcpStreamLingerBounds bounds = new NativeTcpStreamLingerBounds();
 
@@ -77,6 +87,11 @@ final class NativeTcpStreamLinger {
     /** Makes a later graceful close linger. */
     /* default */ void enable() {
         enabled = true;
+    }
+
+    /** Test seam: makes the send buffer unreadable, as it is where the descriptor cannot be resolved. */
+    /* default */ void hideSendBufferCount() {
+        countHidden = true;
     }
 
     /** Records that an application byte left the socket. */
@@ -124,8 +139,8 @@ final class NativeTcpStreamLinger {
 
     /**
      * Releases the socket of a lingering stream if a bound has passed or its peer's end was observed.
-     * No bound passes while the send buffer holds unacknowledged bytes; where it cannot be read, the
-     * quiet and drained bounds decide alone.
+     * No bound passes while the send buffer holds unacknowledged bytes; where it cannot be read, only
+     * {@link NativeTcpStreamLingerBounds#UNKNOWN_QUIET_NANOS} of quiet does.
      */
     /* default */ void endIfDue(long nowNanos, boolean peerEnded) {
         if (started.get() && !ended.get()
@@ -160,7 +175,7 @@ final class NativeTcpStreamLinger {
     }
 
     private int unacknowledgedBytes() {
-        if (!channel.isOpen() || !SocketChannelFdAccess.canResolveFd(channel)) {
+        if (countHidden || !channel.isOpen() || !SocketChannelFdAccess.canResolveFd(channel)) {
             return SocketSendQueue.UNKNOWN;
         }
         try (LoanedBuffer word = allocator.allocateNetwork(Integer.BYTES)) {

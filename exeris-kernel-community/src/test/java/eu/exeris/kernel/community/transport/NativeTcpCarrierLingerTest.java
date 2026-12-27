@@ -21,8 +21,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,6 +101,22 @@ class NativeTcpCarrierLingerTest {
         }
     }
 
+    @Test
+    @DisplayName("with an unreadable send buffer, a reader that pauses and then sends receives the whole body")
+    void pausedReaderReceivesEverythingWhereTheCountIsUnreadable() throws Exception {
+        try (Served served = serve(BUFFERED_BYTES, PaqsScheduler.DRAIN_DEADLINE_NANOS,
+                NativeTcpStreamLinger::hideSendBufferCount)) {
+            Thread stopper = Thread.ofPlatform().start(served.carrier()::stop);
+            // Longer than the quiet bound, then input such as a flow-control credit.
+            pause(TimeUnit.SECONDS.toNanos(3L));
+            send(served.peer());
+
+            assertThat(served.peer().getInputStream().readNBytes(BUFFERED_BYTES)).hasSize(BUFFERED_BYTES);
+            served.peer().shutdownOutput();
+            assertThat(stopper.join(Duration.ofSeconds(5L))).isTrue();
+        }
+    }
+
     private static long stopMillis(NativeTcpCarrier carrier) {
         long startNanos = System.nanoTime();
         carrier.stop();
@@ -126,12 +144,18 @@ class NativeTcpCarrierLingerTest {
     }
 
     private static Served serve(int bytes, long drainDeadlineNanos) throws Exception {
+        return serve(bytes, drainDeadlineNanos, _ -> { });
+    }
+
+    private static Served serve(int bytes, long drainDeadlineNanos, Consumer<NativeTcpStreamLinger> linger)
+            throws Exception {
         int port = freePort();
         CountDownLatch written = new CountDownLatch(1);
         NativeTcpCarrier carrier = new NativeTcpCarrier(TransportConfig.serverDefaults(port), ALLOCATOR,
                 null, null, NativeTcpClientTls.none());
         carrier.drainDeadlineNanos(drainDeadlineNanos);
         carrier.setStreamHandler(stream -> {
+            linger.accept(((NativeTcpStream) stream).linger());
             LoanedBuffer buffer = ALLOCATOR.allocateNetwork(bytes);
             buffer.setSize(bytes);
             stream.queueWrite(buffer, bytes);

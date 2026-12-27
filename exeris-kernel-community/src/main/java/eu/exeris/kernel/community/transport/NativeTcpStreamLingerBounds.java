@@ -7,18 +7,26 @@ package eu.exeris.kernel.community.transport;
 import java.util.concurrent.TimeUnit;
 
 /**
- * When a stopping carrier gives up waiting for the peer of a half-closed socket. While the send buffer
- * holds unacknowledged response bytes no bound here ends the wait: releasing the socket then would let
- * input the peer sends later, such as flow-control credit after a pause, draw a reset that drops those
- * bytes. Only the caller's drain deadline ends such a wait, so a peer that never reads costs the stop
- * that whole deadline. Once the send buffer is empty, either bound ends it:
+ * When a stopping carrier gives up waiting for the peer of a half-closed socket. Which bounds apply
+ * depends on whether the count of unacknowledged bytes in the send buffer can be read, which takes
+ * Linux and {@code --add-opens} of {@code java.base/sun.nio.ch} and {@code java.base/java.io}. The
+ * peer's end of stream and the caller's drain deadline end the wait in either case.
+ *
+ * <p><b>Known count.</b> While the send buffer holds unacknowledged response bytes no bound here ends
+ * the wait: releasing the socket then would let input the peer sends later, such as flow-control credit
+ * after a pause, draw a reset that drops those bytes. Only the drain deadline ends such a wait, so a
+ * peer that never reads costs the stop that whole deadline. Once the send buffer is empty, either bound
+ * ends it:
  * <ul>
  *   <li>no byte has moved either way for {@link #QUIET_NANOS}: the peer's kernel holds the whole
  *       response and the peer is not answering it;</li>
  *   <li>it has been empty for {@link #DRAINED_LIMIT_NANOS}, however much the peer still sends.</li>
  * </ul>
  *
- * <p>Where the send buffer cannot be read it counts as empty, so these two bounds decide alone.
+ * <p><b>Unknown count.</b> Unknown never means empty. The one bound here is that no byte has moved
+ * either way for {@link #UNKNOWN_QUIET_NANOS}, and a connection already quiet that long is released at
+ * once. A reader that pauses for longer can be truncated. A connection that has just answered and whose
+ * peer stays open costs the stop that long, and a peer that keeps sending is held to the drain deadline.
  *
  * <p><b>Allocation:</b> none.
  * <p><b>Thread confinement:</b> the stopping thread.
@@ -27,6 +35,7 @@ final class NativeTcpStreamLingerBounds {
 
     /* default */ static final long QUIET_NANOS = TimeUnit.SECONDS.toNanos(1L);
     /* default */ static final long DRAINED_LIMIT_NANOS = TimeUnit.SECONDS.toNanos(10L);
+    /* default */ static final long UNKNOWN_QUIET_NANOS = TimeUnit.SECONDS.toNanos(10L);
 
     /** The half-close's FIN takes one sequence number, so it is counted until the peer acknowledges it. */
     private static final int FIN_SEQUENCE_BYTES = 1;
@@ -44,6 +53,10 @@ final class NativeTcpStreamLingerBounds {
      * @param lastByteNanos  when a byte last moved through the socket in either direction
      */
     /* default */ boolean passed(long nowNanos, int unacknowledged, long lastByteNanos) {
+        if (unacknowledged < 0) {
+            drained = false;
+            return nowNanos - quietSince(lastByteNanos) >= UNKNOWN_QUIET_NANOS;
+        }
         if (unacknowledged > FIN_SEQUENCE_BYTES) {
             drained = false;
             everNonEmpty = true;
@@ -54,8 +67,12 @@ final class NativeTcpStreamLingerBounds {
             drained = true;
             drainedSinceNanos = nowNanos;
         }
-        // A send buffer that was still emptying was moving bytes, whenever the last call here saw it.
-        long quietSince = everNonEmpty && nonEmptyAtNanos - lastByteNanos > 0 ? nonEmptyAtNanos : lastByteNanos;
-        return nowNanos - quietSince >= QUIET_NANOS || nowNanos - drainedSinceNanos >= DRAINED_LIMIT_NANOS;
+        return nowNanos - quietSince(lastByteNanos) >= QUIET_NANOS
+                || nowNanos - drainedSinceNanos >= DRAINED_LIMIT_NANOS;
+    }
+
+    /** A send buffer that was still emptying was moving bytes, whenever the last call here saw it. */
+    private long quietSince(long lastByteNanos) {
+        return everNonEmpty && nonEmptyAtNanos - lastByteNanos > 0 ? nonEmptyAtNanos : lastByteNanos;
     }
 }

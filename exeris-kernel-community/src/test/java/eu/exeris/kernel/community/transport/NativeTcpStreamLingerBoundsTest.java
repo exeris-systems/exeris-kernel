@@ -19,6 +19,7 @@ class NativeTcpStreamLingerBoundsTest {
     private static final long START = Long.MAX_VALUE - TimeUnit.SECONDS.toNanos(2L);
     private static final long QUIET = NativeTcpStreamLingerBounds.QUIET_NANOS;
     private static final long DRAINED_LIMIT = NativeTcpStreamLingerBounds.DRAINED_LIMIT_NANOS;
+    private static final long UNKNOWN_QUIET = NativeTcpStreamLingerBounds.UNKNOWN_QUIET_NANOS;
     private static final int UNACKNOWLEDGED = 4096;
     private static final int FIN_ONLY = 1;
     private static final int UNKNOWN = -1;
@@ -51,9 +52,36 @@ class NativeTcpStreamLingerBoundsTest {
     }
 
     @Test
-    @DisplayName("an unreadable send buffer is bounded as an empty one")
-    void unreadableBufferCountsAsEmpty() {
-        assertThat(bounds.passed(START + QUIET, UNKNOWN, START)).isTrue();
+    @DisplayName("an unreadable send buffer is released only after the longer quiet bound")
+    void unreadableBufferNeverCountsAsEmpty() {
+        assertThat(bounds.passed(START + QUIET, UNKNOWN, START)).isFalse();
+        assertThat(bounds.passed(START + UNKNOWN_QUIET - 1L, UNKNOWN, START)).isFalse();
+        assertThat(bounds.passed(START + UNKNOWN_QUIET, UNKNOWN, START)).isTrue();
+    }
+
+    @Test
+    @DisplayName("with an unreadable send buffer, a peer that keeps sending is held past the drained limit")
+    void unreadableBufferHasNoDrainedLimit() {
+        for (long second = 0L; second <= 60L; second++) {
+            long now = START + seconds(second);
+            assertThat(bounds.passed(now, UNKNOWN, now)).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("with an unreadable send buffer, a connection already quiet is released at the first look")
+    void unreadableBufferReleasesAQuietConnectionAtOnce() {
+        assertThat(bounds.passed(START, UNKNOWN, START - UNKNOWN_QUIET)).isTrue();
+    }
+
+    @Test
+    @DisplayName("a count that becomes unreadable is quiet since the send buffer last held bytes")
+    void lostCountKeepsTheLastNonEmptyBuffer() {
+        long lastSeen = START + seconds(6L);
+        assertThat(bounds.passed(lastSeen, UNACKNOWLEDGED, START)).isFalse();
+
+        assertThat(bounds.passed(lastSeen + UNKNOWN_QUIET - 1L, UNKNOWN, START)).isFalse();
+        assertThat(bounds.passed(lastSeen + UNKNOWN_QUIET, UNKNOWN, START)).isTrue();
     }
 
     @Test

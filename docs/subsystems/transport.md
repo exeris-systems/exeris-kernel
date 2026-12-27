@@ -853,29 +853,42 @@ queued is closed, whether by the drain or by its protocol, it is closed to the a
 keeps its socket (`NativeTcpStreamLinger`): TLS sends `close_notify` (best effort: a full send buffer
 drops it), the output is half-closed, and the reactor reads and discards whatever arrives, unbuffered
 and never handed to a handler. A stream that has sent no application byte, or whose peer's end was
-already observed, does not linger. The socket is released when the first of these holds:
+already observed, does not linger.
+
+When the socket is released depends on whether the kernel's count of unacknowledged bytes in the send
+buffer (`ioctl(SIOCOUTQ)`) can be read. Reading it takes **Linux** and both
+`--add-opens java.base/sun.nio.ch=ALL-UNNAMED` and `--add-opens java.base/java.io=ALL-UNNAMED`, which
+are off on a plain JVM. In both modes the peer ending its side releases the socket (a client that closes
+on `FIN` or `GOAWAY` costs a round trip), and the 60 s drain deadline releases whatever is left. The
+bounds are fixed.
+
+**Count known.** The first of these also releases it:
 
 | Condition | What it covers |
 |:--|:--|
-| the peer ends its side | a client that closes on `FIN` or `GOAWAY`; released within a round trip |
 | send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client or an HTTP/2 peer that ignores `GOAWAY` may: it costs the stop up to 1 s. A connection already quiet that long is released at once |
 | send buffer empty for 10 s | a peer that stays open and keeps sending |
-| the 60 s drain deadline | everything else, including every socket whose send buffer is not empty |
 
-"Send buffer empty" is the kernel's own count of unacknowledged bytes (`ioctl(SIOCOUTQ)`). While that
-count holds response bytes the socket is not released before the drain deadline, however long the peer
-pauses, so a reader that stops and later returns flow-control credit still gets the whole response. The
-price is that a peer that never reads what the socket holds makes the stop take the whole 60 s, which is
-longer than a container runtime's usual grace period. The count is available on Linux only; elsewhere
-the buffer counts as empty, the 1 s and 10 s bounds decide alone, and a reader that pauses with bytes
-still unacknowledged can lose them. The bounds are fixed.
+While the count holds response bytes the socket is not released before the drain deadline, however long
+the peer pauses, so a reader that stops and later returns flow-control credit still gets the whole
+response. The price is that a peer that never reads what the socket holds makes the stop take the whole
+60 s, which is longer than a container runtime's usual grace period.
+
+**Count unknown.** Unknown never means empty, so neither bound above applies. The socket is released
+once no byte has moved in either direction for 10 s; a connection already quiet that long is released at
+once. The remaining limits:
+
+- a reader that pauses longer than 10 s can be truncated;
+- a connection that has just answered and whose peer stays open costs the stop up to 10 s;
+- a peer that keeps sending, with no 10 s gap, is held to the drain deadline.
 
 **What the drain does not cover.** No count shows what the peer's application has read. Releasing a
 socket and then receiving input on it draws a `RST`, and the peer's stack may discard what it had not
-read. That can happen to three readers: one that has everything delivered, leaves part of it unread and
-sends again only after more than 1 s of quiet; one still sending when the 10 s bound releases the
-socket; and one not finished when the drain deadline releases it. A client-only carrier has no drain,
-so its streams do not linger.
+read. With a known count that can happen to three readers: one that has everything delivered, leaves
+part of it unread and sends again only after more than 1 s of quiet; one still sending when the 10 s
+bound releases the socket; and one not finished when the drain deadline releases it. With an unknown
+count it can happen to a reader that pauses longer than 10 s, and to one not finished at the deadline.
+A client-only carrier has no drain, so its streams do not linger.
 
 **Observing zero and committing to teardown are one step.** `DrainCoordinator.sealIfIdle()` is a
 compare-and-set on the busy count, not a read followed by a decision. Read as two steps, a request that
@@ -948,9 +961,10 @@ the authority.
 
 Since the busy/open separation above, idle connections do not hold the drain to this bound: a shutdown
 whose peers close when told ends within a round trip, and one HTTP/2 or keep-alive peer that stays open
-adds up to 1 s. The bound is reached when a handler will not return, which is an application defect for
-which SIGKILL is the right answer, or when a peer does not take a response already sent to it (the
-lingering close above). It is **not configurable**.
+adds up to 1 s where the send buffer can be read and up to 10 s where it cannot. The bound is reached
+when a handler will not return, which is an application defect for which SIGKILL is the right answer, or
+in the cases the lingering close above holds a socket for: a peer that does not take a response already
+sent to it (count known), or one that keeps sending (count unknown). It is **not configurable**.
 
 **`Connection: close` while draining.** A response encoded after the drain has begun carries it,
 whatever the request asked for. Without it a well-behaved peer has no way to learn it should release a
