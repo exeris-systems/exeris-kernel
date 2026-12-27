@@ -70,6 +70,8 @@ final class NativeTcpStreamLinger {
     private final NativeTcpStreamLingerBounds bounds = new NativeTcpStreamLingerBounds();
 
     /**
+     * Creates the lingering close of one stream; it does nothing until the carrier stops.
+     *
      * @param channel   the stream's channel
      * @param allocator allocator for the word the send-buffer query writes into
      * @param abortive  the stream's reset flag; a reset stream does not linger
