@@ -866,7 +866,7 @@ bounds are fixed.
 
 | Condition | What it covers |
 |:--|:--|
-| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client or an HTTP/2 peer that ignores `GOAWAY` may: it costs the stop up to 1 s. A connection already quiet that long is released at once |
+| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client or an HTTP/2 peer that ignores `GOAWAY` may: it costs the stop up to 1 s. A connection already quiet that long is released at once; for HTTP/2 the quiet starts at the drain's `GOAWAY` |
 | send buffer empty for 10 s | a peer that stays open and keeps sending |
 
 While the count holds response bytes the socket is not released before the drain deadline, however long
@@ -878,8 +878,11 @@ response. The price is that a peer that never reads what the socket holds makes 
 once no byte has moved in either direction for 10 s; a connection already quiet that long is released at
 once. The remaining limits:
 
-- a reader that pauses longer than 10 s can be truncated;
-- a connection that has just answered and whose peer stays open costs the stop up to 10 s;
+- a peer that sends nothing for more than 10 s and then sends while part of the response is unread can
+  be truncated, however steadily it reads: a paused reader, or an HTTP/2 client with a large window that
+  returns credit rarely;
+- a connection that has just answered and whose peer stays open costs the stop up to 10 s. For HTTP/2
+  the quiet starts at the drain's `GOAWAY`, so this holds however long the connection was idle before;
 - a peer that keeps sending, with no 10 s gap, is held to the drain deadline.
 
 **What the drain does not cover.** No count shows what the peer's application has read. Releasing a
@@ -887,7 +890,8 @@ socket and then receiving input on it draws a `RST`, and the peer's stack may di
 read. With a known count that can happen to three readers: one that has everything delivered, leaves
 part of it unread and sends again only after more than 1 s of quiet; one still sending when the 10 s
 bound releases the socket; and one not finished when the drain deadline releases it. With an unknown
-count it can happen to a reader that pauses longer than 10 s, and to one not finished at the deadline.
+count it can happen to a peer that sends again after more than 10 s of sending nothing, and to one not
+finished at the deadline.
 A client-only carrier has no drain, so its streams do not linger.
 
 **Observing zero and committing to teardown are one step.** `DrainCoordinator.sealIfIdle()` is a
@@ -961,7 +965,9 @@ the authority.
 
 Since the busy/open separation above, idle connections do not hold the drain to this bound: a shutdown
 whose peers close when told ends within a round trip, and one HTTP/2 or keep-alive peer that stays open
-adds up to 1 s where the send buffer can be read and up to 10 s where it cannot. The bound is reached
+and sends nothing adds up to 1 s where the send buffer can be read and up to 10 s where it cannot. One
+that stays open and keeps sending, as with periodic `PING` frames, adds up to 10 s in the first case and
+is held to the deadline in the second. The bound is reached
 when a handler will not return, which is an application defect for which SIGKILL is the right answer, or
 in the cases the lingering close above holds a socket for: a peer that does not take a response already
 sent to it (count known), or one that keeps sending (count unknown). It is **not configurable**.

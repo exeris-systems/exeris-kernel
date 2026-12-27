@@ -25,8 +25,10 @@ import java.util.concurrent.TimeUnit;
  *
  * <p><b>Unknown count.</b> Unknown never means empty. The one bound here is that no byte has moved
  * either way for {@link #UNKNOWN_QUIET_NANOS}, and a connection already quiet that long is released at
- * once. A reader that pauses for longer can be truncated. A connection that has just answered and whose
- * peer stays open costs the stop that long, and a peer that keeps sending is held to the drain deadline.
+ * once. The buffer emptying is not seen, so a peer that sends nothing for longer and then sends while
+ * part of the response is unread can be truncated, however steadily it reads. A connection that has
+ * just answered and whose peer stays open costs the stop that long, and a peer that keeps sending is
+ * held to the drain deadline.
  *
  * <p><b>Allocation:</b> none.
  * <p><b>Thread confinement:</b> the stopping thread.

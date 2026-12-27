@@ -32,9 +32,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       again after more than {@link NativeTcpStreamLingerBounds#QUIET_NANOS} of quiet; one still
  *       sending when {@link NativeTcpStreamLingerBounds#DRAINED_LIMIT_NANOS} passes; or one not
  *       finished when the drain deadline passes;</li>
- *   <li><b>unknown count:</b> one that pauses for longer than
- *       {@link NativeTcpStreamLingerBounds#UNKNOWN_QUIET_NANOS}, or one not finished when the drain
- *       deadline passes. A connection that has just answered and whose peer stays open costs the stop
+ *   <li><b>unknown count:</b> one that sends nothing for longer than
+ *       {@link NativeTcpStreamLingerBounds#UNKNOWN_QUIET_NANOS} and then sends while part of the
+ *       response is unread, however steadily it reads; or one not finished when the drain deadline
+ *       passes. A connection that has just answered and whose peer stays open costs the stop
  *       up to {@code UNKNOWN_QUIET_NANOS}.</li>
  * </ul>
  *
