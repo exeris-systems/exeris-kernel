@@ -71,6 +71,8 @@ import java.util.function.Function;
  *       retried. A non-retryable failure of a joined call does not replace an exception the
  *       callback throws.</li>
  * </ul>
+ * <p>Each {@code PersistenceProviderException} this section names carries {@code EX-PERS-5003}, with the
+ * SQLSTATE as {@code rawArgs[0]}: match on that pair.
  * <p>A call the enclosing transaction cannot honour is refused with a
  * {@link PersistenceProviderException} before its callback runs. The refusal touches neither the
  * connection nor the outcome of the transaction, so a callback that catches it may go on and commit:
@@ -128,7 +130,8 @@ public interface TransactionalExecutor {
      * rolls back and decides whether to retry based on the configured policy.
      *
      * @param work lambda receiving an open connection; must not be {@code null}
-     * @throws PersistenceProviderException on non-retryable error or exhausted retries
+     * @throws PersistenceProviderException on non-retryable error or exhausted retries; or
+     *         {@code EX-PERS-5003} with SQLSTATE {@code 25001} when refused inside a transaction
      */
     void execute(TransactionalWork work);
 
@@ -143,7 +146,9 @@ public interface TransactionalExecutor {
      * retried by itself; see <i>Nested calls</i> above.
      *
      * @param work data operations to execute; must not be {@code null}
-     * @throws PersistenceProviderException on failure or exhausted retries
+     * @throws PersistenceProviderException on failure or exhausted retries; or {@code EX-PERS-5003}
+     *         with SQLSTATE {@code 25001} or {@code 25006} when refused inside a transaction, and
+     *         {@code 25P02} when a joined call failed and its exception was caught
      */
     void executeManaged(TransactionalWork work);
 
@@ -158,7 +163,9 @@ public interface TransactionalExecutor {
      * @param isolation transaction isolation level; must not be {@code null}
      * @param readOnly  {@code true} for read-only transactions
      * @param work      data operations to execute; must not be {@code null}
-     * @throws PersistenceProviderException on failure or exhausted retries
+     * @throws PersistenceProviderException on failure or exhausted retries; or {@code EX-PERS-5003}
+     *         with SQLSTATE {@code 25001} or {@code 25006} when refused inside a transaction, and
+     *         {@code 25P02} when a joined call failed and its exception was caught
      * @implSpec An implementation MAY optimise the {@code readOnly=true} +
      *           {@link TransactionIsolation#READ_COMMITTED} combination by running the work
      *           without an explicit {@code BEGIN}/{@code COMMIT} cycle (auto-commit semantics),
@@ -179,7 +186,8 @@ public interface TransactionalExecutor {
      *              must not be {@code null}
      * @param <T>   result type
      * @return result of {@code query}; may be {@code null} if the lambda returns {@code null}
-     * @throws PersistenceProviderException on query failure
+     * @throws PersistenceProviderException on query failure; or {@code EX-PERS-5003} with SQLSTATE
+     *         {@code 25001} when refused inside a transaction
      */
     <T> T query(Function<PersistenceConnection, T> query);
 
