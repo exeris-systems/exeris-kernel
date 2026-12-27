@@ -156,7 +156,7 @@ to `HARD`), then the validity window (`EX-LIC-0006`, `EX-LIC-0003`).
 | `EX-HTTP-4004` | HTTP/1.1 Parse Violation (malformed/DoS)     | empty (0 elements), `[0]` offending domain value (e.g. length, status code), pairs (e.g. `[0] foundLength, [1] parsedLength` or `[0] expected, [1] limit`), or triples (`[0] offset, [1] requestedEnd, [2] bufferSize`) |
 | `EX-HTTP-4005` | HTTP/2 CONTINUATION Sequence Violation       | `[0] String detail`                    |
 | `EX-HTTP-4006` | HTTP/2 Frame Encoding Violation              | `[0] String detail`                    |
-| `EX-HTTP-4007` | HTTP Provider Bootstrap Failure              | `rawArgs[0]: String providerName`       |
+| `EX-HTTP-4007` | HTTP Provider Bootstrap Failure, including a refused client TLS requirement (`HttpClientTls`) | `rawArgs[0]: String providerName`       |
 | `EX-HTTP-4008` | HTTP Server Engine Start Failure             | `rawArgs[0]: String providerName, rawArgs[1]: int port` |
 | `EX-HTTP-4009` | HTTP Client Engine Connection Failure        | `rawArgs[0]: String providerName, rawArgs[1]: String host, rawArgs[2]: int port` |
 | `EX-HTTP-4010` | HTTP/2 Rapid Reset Flood Defense (CVE-2023-44487) | *(JFR-only — no rawArgs)*: unlike the codes around it, this one is never thrown; `Http2RapidResetFloodEvent` emits `resetCount: int, lastProcessedStreamId: int` directly, in this order |

@@ -296,8 +296,11 @@ final class CommunityHttpRequestDispatcher {
         Runnable invocation = () -> {
             try {
                 handler.handle(exchange);
-            } catch (RuntimeException _) {
-                if (!isResponded(exchange)) {
+            } catch (RuntimeException failure) {
+                boolean alreadyResponded = isResponded(exchange);
+                // Reported before the 500 is written: the write itself fails when the peer is gone.
+                CommunityHttpHandlerFailures.report(request, failure, alreadyResponded);
+                if (!alreadyResponded) {
                     exchange.respond(HttpResponse.noBody(HttpStatus.INTERNAL_SERVER_ERROR, request.version()));
                 }
             } finally {
