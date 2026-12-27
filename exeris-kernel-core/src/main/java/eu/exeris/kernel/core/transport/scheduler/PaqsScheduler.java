@@ -105,8 +105,9 @@ public final class PaqsScheduler implements AutoCloseable {
      * an application defect, and SIGKILL is the correct answer to it.
      *
      * <p>Not configurable. The drain waits on streams being <em>served</em> rather than
-     * open, so a normal shutdown ends in milliseconds and this bound is only reached when a handler
-     * will not return. Adding a knob would invite tuning it in place of fixing that.
+     * open, so an open but idle stream does not hold it to this bound. A handler that will not return
+     * does, as does a transport that applies the same bound to a peer not taking its response. Adding
+     * a knob would invite tuning it in place of fixing the handler.
      */
     public static final long DRAIN_DEADLINE_NANOS = 60_000_000_000L;
 

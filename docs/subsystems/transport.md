@@ -858,19 +858,24 @@ already observed, does not linger. The socket is released when the first of thes
 | Condition | What it covers |
 |:--|:--|
 | the peer ends its side | a client that closes on `FIN` or `GOAWAY`; released within a round trip |
-| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client may. A connection already quiet that long is released at once |
+| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client or an HTTP/2 peer that ignores `GOAWAY` may: it costs the stop up to 1 s. A connection already quiet that long is released at once |
 | send buffer empty for 10 s | a peer that stays open and keeps sending |
-| send buffer not shrinking for 5 s | a peer that has stopped reading; the kernel goes on delivering after the close |
-| the 60 s drain deadline | everything else |
+| the 60 s drain deadline | everything else, including every socket whose send buffer is not empty |
 
-"Send buffer empty" is the kernel's own count of unacknowledged bytes (`ioctl(SIOCOUTQ)`), so it is
-available on Linux only; elsewhere the two time bounds after it decide alone. The bounds are fixed.
+"Send buffer empty" is the kernel's own count of unacknowledged bytes (`ioctl(SIOCOUTQ)`). While that
+count holds response bytes the socket is not released before the drain deadline, however long the peer
+pauses, so a reader that stops and later returns flow-control credit still gets the whole response. The
+price is that a peer that never reads what the socket holds makes the stop take the whole 60 s, which is
+longer than a container runtime's usual grace period. The count is available on Linux only; elsewhere
+the buffer counts as empty, the 1 s and 10 s bounds decide alone, and a reader that pauses with bytes
+still unacknowledged can lose them. The bounds are fixed.
 
-**What the drain does not cover.** No count shows what the peer's application has read. A peer that
-leaves part of a delivered response unread and first sends again more than 1 s later, after the socket
-was released, draws a `RST`, and its stack may discard what it had not read. The same holds for a peer
-still sending when the 10 s bound or the drain deadline releases the socket. A client-only carrier has no
-drain, so its streams do not linger.
+**What the drain does not cover.** No count shows what the peer's application has read. Releasing a
+socket and then receiving input on it draws a `RST`, and the peer's stack may discard what it had not
+read. That can happen to three readers: one that has everything delivered, leaves part of it unread and
+sends again only after more than 1 s of quiet; one still sending when the 10 s bound releases the
+socket; and one not finished when the drain deadline releases it. A client-only carrier has no drain,
+so its streams do not linger.
 
 **Observing zero and committing to teardown are one step.** `DrainCoordinator.sealIfIdle()` is a
 compare-and-set on the busy count, not a read followed by a decision. Read as two steps, a request that
@@ -941,11 +946,11 @@ strand a request still being served. A shorter kernel deadline would make the ke
 while the platform still had time to spare, and it would do so silently. Above it, the platform stays
 the authority.
 
-Since the busy/open separation above, a normal shutdown ends in milliseconds and this bound is reached
-only when a handler will not return — an application defect, for which SIGKILL is the right answer.
-It is therefore **not configurable**; a knob here would be tuned in place of fixing the handler. An
-idle-connection reaper, which would let the drain close connections parked past a threshold rather
-than waiting on them, is a separate question and is not implemented.
+Since the busy/open separation above, idle connections do not hold the drain to this bound: a shutdown
+whose peers close when told ends within a round trip, and one HTTP/2 or keep-alive peer that stays open
+adds up to 1 s. The bound is reached when a handler will not return, which is an application defect for
+which SIGKILL is the right answer, or when a peer does not take a response already sent to it (the
+lingering close above). It is **not configurable**.
 
 **`Connection: close` while draining.** A response encoded after the drain has begun carries it,
 whatever the request asked for. Without it a well-behaved peer has no way to learn it should release a

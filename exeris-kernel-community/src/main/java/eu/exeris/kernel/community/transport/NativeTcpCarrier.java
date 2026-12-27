@@ -191,7 +191,7 @@ public final class NativeTcpCarrier implements TransportEngine {
     @SuppressWarnings("java:S3077") // safe publication; the referent owns its thread-safety
     private volatile MemoryMaintenanceTask watermarkRefresh;
     private volatile long watermarkRefreshIntervalMs = WATERMARK_REFRESH_INTERVAL_MS;
-    /** The drain's deadline, counted from its start, as it applies to queued writes. */
+    /** The drain's deadline, counted from its start, as it applies to queued writes and lingering sockets. */
     private volatile long drainDeadlineNanos = PaqsScheduler.DRAIN_DEADLINE_NANOS;
     private final List<NativeTcpReactor> reactors = new ArrayList<>();
     private final AtomicInteger nextReactorIndex = new AtomicInteger(0);
@@ -660,7 +660,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         this.watermarkRefreshIntervalMs = intervalMs;
     }
 
-    /** Test seam: the deadline for queued writes during a graceful stop; refused once running. */
+    /** Test seam: the deadline for queued writes and lingering sockets; refused once running. */
     /* default */ void drainDeadlineNanos(long nanos) {
         if (running.get()) {
             throw new IllegalStateException("Cannot change the drain deadline after start()");

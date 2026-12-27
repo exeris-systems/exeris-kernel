@@ -7,17 +7,18 @@ package eu.exeris.kernel.community.transport;
 import java.util.concurrent.TimeUnit;
 
 /**
- * When a stopping carrier gives up waiting for the peer of a half-closed socket. Any one bound ends
- * the wait:
+ * When a stopping carrier gives up waiting for the peer of a half-closed socket. While the send buffer
+ * holds unacknowledged response bytes no bound here ends the wait: releasing the socket then would let
+ * input the peer sends later, such as flow-control credit after a pause, draw a reset that drops those
+ * bytes. Only the caller's drain deadline ends such a wait, so a peer that never reads costs the stop
+ * that whole deadline. Once the send buffer is empty, either bound ends it:
  * <ul>
- *   <li>the send buffer is empty and no byte has moved either way for {@link #QUIET_NANOS}: the peer's
- *       kernel holds the whole response and the peer is not answering it;</li>
- *   <li>the send buffer has been empty for {@link #DRAINED_LIMIT_NANOS}, however much the peer still
- *       sends;</li>
- *   <li>the send buffer has not shrunk for {@link #STALL_NANOS}: the peer is not taking the rest.</li>
+ *   <li>no byte has moved either way for {@link #QUIET_NANOS}: the peer's kernel holds the whole
+ *       response and the peer is not answering it;</li>
+ *   <li>it has been empty for {@link #DRAINED_LIMIT_NANOS}, however much the peer still sends.</li>
  * </ul>
  *
- * <p>Where the send buffer cannot be read, the first two decide alone.
+ * <p>Where the send buffer cannot be read it counts as empty, so these two bounds decide alone.
  *
  * <p><b>Allocation:</b> none.
  * <p><b>Thread confinement:</b> the stopping thread.
@@ -25,14 +26,11 @@ import java.util.concurrent.TimeUnit;
 final class NativeTcpStreamLingerBounds {
 
     /* default */ static final long QUIET_NANOS = TimeUnit.SECONDS.toNanos(1L);
-    /* default */ static final long STALL_NANOS = TimeUnit.SECONDS.toNanos(5L);
     /* default */ static final long DRAINED_LIMIT_NANOS = TimeUnit.SECONDS.toNanos(10L);
 
     /** The half-close's FIN takes one sequence number, so it is counted until the peer acknowledges it. */
     private static final int FIN_SEQUENCE_BYTES = 1;
 
-    private int lowestUnacknowledged = Integer.MAX_VALUE;
-    private long shrankAtNanos;
     private long nonEmptyAtNanos;
     private boolean everNonEmpty;
     private boolean drained;
@@ -50,11 +48,7 @@ final class NativeTcpStreamLingerBounds {
             drained = false;
             everNonEmpty = true;
             nonEmptyAtNanos = nowNanos;
-            if (unacknowledged < lowestUnacknowledged) {
-                lowestUnacknowledged = unacknowledged;
-                shrankAtNanos = nowNanos;
-            }
-            return nowNanos - shrankAtNanos >= STALL_NANOS;
+            return false;
         }
         if (!drained) {
             drained = true;

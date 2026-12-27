@@ -5,6 +5,7 @@
 package eu.exeris.kernel.community.transport;
 
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
+import eu.exeris.kernel.core.transport.scheduler.PaqsScheduler;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
@@ -37,6 +38,8 @@ class NativeTcpCarrierLingerTest {
     private static final int SMALL_BYTES = 64;
     /** More than the peer's receive buffer holds, and no more than the server's send buffer takes. */
     private static final int BUFFERED_BYTES = 256 * 1024;
+    /** Longer than the quiet bound, and far short of the production deadline. */
+    private static final long SHORT_DEADLINE_NANOS = TimeUnit.SECONDS.toNanos(3L);
 
     @AfterAll
     static void releaseAllocator() {
@@ -87,10 +90,10 @@ class NativeTcpCarrierLingerTest {
 
     @Test
     @EnabledOnOs(OS.LINUX)
-    @DisplayName("a peer that never reads what the socket holds is released by the stall bound")
-    void stalledPeerIsReleasedByTheStallBound() throws Exception {
-        try (Served served = serve(BUFFERED_BYTES)) {
-            assertThat(stopMillis(served.carrier())).isBetween(4_000L, 20_000L);
+    @DisplayName("a peer that never reads what the socket holds is held to the drain deadline")
+    void peerThatNeverReadsIsHeldToTheDrainDeadline() throws Exception {
+        try (Served served = serve(BUFFERED_BYTES, SHORT_DEADLINE_NANOS)) {
+            assertThat(stopMillis(served.carrier())).isBetween(2_900L, 20_000L);
             // The close left the kernel delivering: the bytes are still there for a peer that wakes.
             assertThat(served.peer().getInputStream().readNBytes(BUFFERED_BYTES)).hasSize(BUFFERED_BYTES);
         }
@@ -119,10 +122,15 @@ class NativeTcpCarrierLingerTest {
 
     /** A carrier that answers its one connection with {@code bytes} and leaves the stream open. */
     private static Served serve(int bytes) throws Exception {
+        return serve(bytes, PaqsScheduler.DRAIN_DEADLINE_NANOS);
+    }
+
+    private static Served serve(int bytes, long drainDeadlineNanos) throws Exception {
         int port = freePort();
         CountDownLatch written = new CountDownLatch(1);
         NativeTcpCarrier carrier = new NativeTcpCarrier(TransportConfig.serverDefaults(port), ALLOCATOR,
                 null, null, NativeTcpClientTls.none());
+        carrier.drainDeadlineNanos(drainDeadlineNanos);
         carrier.setStreamHandler(stream -> {
             LoanedBuffer buffer = ALLOCATOR.allocateNetwork(bytes);
             buffer.setSize(bytes);

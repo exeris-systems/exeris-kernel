@@ -44,12 +44,14 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Graceful shutdown over HTTP/2 waits for open streams, not for connections: a connection with no open
- * stream is sent GOAWAY and released, and one with a request or a stream in flight holds the drain.
+ * stream is sent GOAWAY and released, after at most the quiet second if its peer ignores the GOAWAY, and
+ * one with a request or a stream in flight holds the drain.
  */
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
 @DisplayName("Community HTTP/2: graceful drain")
@@ -63,6 +65,13 @@ class CommunityHttp2DrainIntegrationTest {
     private static final int LARGE_BODY_BYTES = 8 * 1024 * 1024;
     /** Under the second a lingering close waits for a peer that says nothing. */
     private static final long PROMPT_MILLIS = 900L;
+    /** The quiet second, with room for the rest of the stop on a loaded machine. */
+    private static final long IGNORED_GOAWAY_STOP_MILLIS = 5_000L;
+
+    /** More than the peer's receive buffer holds, and no more than the server's send buffer takes. */
+    private static final int BUFFERED_BODY_BYTES = 256 * 1024;
+    /** Longer than the bounds that apply to an empty send buffer, several times over. */
+    private static final long READER_PAUSE_MILLIS = 6_000L;
 
     @TempDir
     /* default */ static Path tlsMaterialDir;
@@ -75,19 +84,19 @@ class CommunityHttp2DrainIntegrationTest {
     }
 
     @Test
-    @DisplayName("an idle prior-knowledge connection is told GOAWAY and does not hold stop()")
+    @DisplayName("an idle prior-knowledge connection that ignores GOAWAY holds stop() for at most the quiet second")
     void idlePriorKnowledgeConnectionIsReleased() {
         assertIdleConnectionReleased(Http2TestClient.Start.PRIOR_KNOWLEDGE, 1);
     }
 
     @Test
-    @DisplayName("an idle connection reached by h2c upgrade is told GOAWAY and does not hold stop()")
+    @DisplayName("an idle h2c-upgraded connection that ignores GOAWAY holds stop() for at most the quiet second")
     void idleUpgradedConnectionIsReleased() {
         assertIdleConnectionReleased(Http2TestClient.Start.H2C_UPGRADE, 3);
     }
 
     @Test
-    @DisplayName("a connection whose stream has ended does not hold stop()")
+    @DisplayName("after its stream ends, a connection that ignores GOAWAY holds stop() for at most the quiet second")
     void connectionWithAFinishedStreamIsReleased() {
         Routes routes = new Routes();
         routes.release.countDown();
@@ -175,6 +184,31 @@ class CommunityHttp2DrainIntegrationTest {
 
             assertThat(client.awaitEndOfStream()).as("END_STREAM after %s bytes", client.bodyBytes()).isTrue();
             assertThat(client.bodyBytes()).isEqualTo(LARGE_BODY_BYTES);
+            join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            assertThat(stopper.isAlive()).isFalse();
+        } finally {
+            if (stopper != null) {
+                join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
+            }
+            server.engine().close();
+        }
+    }
+
+    @Test
+    @DisplayName("a reader that pauses with the response unacknowledged still receives all of it and END_STREAM")
+    void pausedReaderReceivesTheWholeBody() {
+        Routes routes = new Routes();
+        Started server = startServer(routes);
+        Thread stopper = null;
+        try (Http2TestClient client = Http2TestClient.connectSlowReader(server.port(), "/buffered")) {
+            assertThat(await(routes.responded)).isTrue();
+
+            stopper = Thread.ofPlatform().start(server.engine()::close);
+            pause(READER_PAUSE_MILLIS);
+            client.startReadingAndReturningCredit();
+
+            assertThat(client.awaitEndOfStream()).as("END_STREAM after %s bytes", client.bodyBytes()).isTrue();
+            assertThat(client.bodyBytes()).isEqualTo(BUFFERED_BODY_BYTES);
             join(stopper, TimeUnit.SECONDS.toMillis(ACCEPTABLE_SHUTDOWN_SECONDS));
             assertThat(stopper.isAlive()).isFalse();
         } finally {
@@ -338,8 +372,15 @@ class CommunityHttp2DrainIntegrationTest {
     private static void assertClosesPromptly(HttpServerEngine engine) {
         long startNanos = System.nanoTime();
         engine.close();
-        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos))
-                .isLessThan(ACCEPTABLE_SHUTDOWN_SECONDS);
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                .isLessThan(IGNORED_GOAWAY_STOP_MILLIS);
+    }
+
+    private static void pause(long millis) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+        for (long left = deadline - System.nanoTime(); left > 0; left = deadline - System.nanoTime()) {
+            LockSupport.parkNanos(left);
+        }
     }
 
     private static void join(Thread thread, long millis) {
@@ -391,8 +432,8 @@ class CommunityHttp2DrainIntegrationTest {
 
     /**
      * {@code /stream} emits one event and closes on {@code release}; {@code /held} is answered on
-     * {@code release}; {@code /large} is answered at once with a body; every other path is answered at
-     * once without one.
+     * {@code release}; {@code /large} and {@code /buffered} are answered at once with a body; every other
+     * path is answered at once without one.
      */
     private static final class Routes implements HttpHandler, StreamRouteResolver {
 
@@ -410,10 +451,15 @@ class CommunityHttp2DrainIntegrationTest {
             if ("/ping".equals(exchange.request().path())) {
                 pings.incrementAndGet();
             }
-            if ("/large".equals(exchange.request().path())) {
-                LoanedBuffer body = ALLOCATOR.allocateNetwork(LARGE_BODY_BYTES);
-                body.segment().asSlice(0, LARGE_BODY_BYTES).fill((byte) 'x');
-                body.setSize(LARGE_BODY_BYTES);
+            int bodyBytes = switch (exchange.request().path()) {
+                case "/large" -> LARGE_BODY_BYTES;
+                case "/buffered" -> BUFFERED_BODY_BYTES;
+                default -> 0;
+            };
+            if (bodyBytes > 0) {
+                LoanedBuffer body = ALLOCATOR.allocateNetwork(bodyBytes);
+                body.segment().asSlice(0, bodyBytes).fill((byte) 'x');
+                body.setSize(bodyBytes);
                 exchange.respond(new HttpResponse(HttpStatus.OK, exchange.request().version(), List.of(), body));
                 responded.countDown();
                 return;

@@ -21,11 +21,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Closing a socket that holds unread input, or that receives input afterwards, makes the kernel
  * answer with a reset and drop what its send buffer still holds. A peer that is reading a response may
  * send at any time, so the socket stays open and its input is read and thrown away until the peer ends
- * its side or one of the {@link NativeTcpStreamLingerBounds} passes.
+ * its side, one of the {@link NativeTcpStreamLingerBounds} passes, or the carrier's drain deadline does.
  *
  * <p>A stream that has sent no application byte has no response to lose and does not linger. No bound
- * here observes the peer's application: a peer that leaves part of a delivered response unread and
- * first sends again more than {@link NativeTcpStreamLingerBounds#QUIET_NANOS} later can still be reset.
+ * observes the peer's application, so a peer can still be reset, and lose what it has not read, in
+ * three cases: it has everything delivered, leaves part of it unread and first sends again after more
+ * than {@link NativeTcpStreamLingerBounds#QUIET_NANOS} of quiet; it is still sending when
+ * {@link NativeTcpStreamLingerBounds#DRAINED_LIMIT_NANOS} passes; or the drain deadline passes.
  *
  * <p><b>Allocation:</b> one scratch buffer per discard, and one native word per evaluation of the
  * bounds; neither happens outside a carrier stop.
@@ -122,7 +124,8 @@ final class NativeTcpStreamLinger {
 
     /**
      * Releases the socket of a lingering stream if a bound has passed or its peer's end was observed.
-     * Where the send buffer cannot be read, the quiet and drained bounds decide alone.
+     * No bound passes while the send buffer holds unacknowledged bytes; where it cannot be read, the
+     * quiet and drained bounds decide alone.
      */
     /* default */ void endIfDue(long nowNanos, boolean peerEnded) {
         if (started.get() && !ended.get()
