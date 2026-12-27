@@ -8,6 +8,7 @@ import eu.exeris.kernel.core.bootstrap.KernelBootstrap;
 import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.config.InboundTracePolicy;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -287,16 +288,22 @@ class CommunityConfigProviderTest {
         private static void assertBootFails(String key, String value) {
             System.setProperty(SYS_PREFIX + key, value);
             try {
-                assertThatThrownBy(() -> KernelBootstrap.builder().build().inspect(() -> { }))
-                        .as("%s=%s", key, value)
-                        .isInstanceOfSatisfying(ConfigProvider.ConfigProviderException.class, ex -> {
-                            assertThat(ex.errorCode()).isEqualTo(KernelErrorCodes.EX_CFG_1002);
-                            assertThat(ex.getMessage()).contains("'" + key + "'", "'" + value + "'");
-                            assertThat(ex.rawArgs()).contains(key, value);
-                        });
+                KernelBootstrap bootstrap = KernelBootstrap.builder().registerShutdownHook(false).build();
+                assertRefused(() -> bootstrap.inspect(() -> { }), key, value);
+                assertRefused(() -> bootstrap.boot(() -> { }), key, value);
             } finally {
                 System.clearProperty(SYS_PREFIX + key);
             }
+        }
+
+        private static void assertRefused(ThrowingCallable start, String key, String value) {
+            assertThatThrownBy(start)
+                    .as("%s=%s", key, value)
+                    .isInstanceOfSatisfying(ConfigProvider.ConfigProviderException.class, ex -> {
+                        assertThat(ex.errorCode()).isEqualTo(KernelErrorCodes.EX_CFG_1002);
+                        assertThat(ex.getMessage()).contains("'" + key + "'", "'" + value + "'");
+                        assertThat(ex.rawArgs()).contains(key, value);
+                    });
         }
     }
 
