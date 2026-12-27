@@ -29,11 +29,51 @@ final class CommunityHttpResponseHeaders {
     }
 
     /**
+     * Whether any {@code Connection} header lists the {@code close} option. The value is read as a
+     * comma-separated list and the option is matched without regard to letter case (RFC 9110 §7.6.1).
+     * Does not allocate beyond the list's iterator.
+     */
+    /* default */ static boolean asksToClose(List<HttpHeader> headers) {
+        for (HttpHeader header : headers) {
+            if (header.nameEqualsIgnoreCase(HEADER_CONNECTION) && listsClose(header.value())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean listsClose(String value) {
+        int start = 0;
+        while (start < value.length()) {
+            int comma = value.indexOf(',', start);
+            int next = comma < 0 ? value.length() : comma;
+            int begin = start;
+            int end = next;
+            while (begin < end && isOptionalWhitespace(value.charAt(begin))) {
+                begin++;
+            }
+            while (end > begin && isOptionalWhitespace(value.charAt(end - 1))) {
+                end--;
+            }
+            if (end - begin == HEADER_CLOSE.length()
+                    && value.regionMatches(true, begin, HEADER_CLOSE, 0, HEADER_CLOSE.length())) {
+                return true;
+            }
+            start = next + 1;
+        }
+        return false;
+    }
+
+    private static boolean isOptionalWhitespace(char candidate) {
+        return candidate == ' ' || candidate == '\t';
+    }
+
+    /**
      * Writes the header block, supplying {@code Content-Length} and {@code Connection} only where the
      * response did not already state them — an explicit header from the application wins, with one
-     * exception: a {@code Connection} header is dropped when {@code keepAlive} is false. Connection
-     * lifetime is the kernel's to state, and a drain that has resolved to close the socket must not
-     * announce keep-alive on it. See the loop below.
+     * exception: a {@code Connection} header is dropped when {@code keepAlive} is false, and
+     * {@code Connection: close} is written in its place. Connection lifetime is the kernel's to state,
+     * and a connection it has resolved to close must not announce keep-alive. See the loop below.
      *
      * @param keepAlive whether the connection survives this response; see
      *                  {@code CommunityHttpExchange#resolveKeepAlive()} for when that is decided

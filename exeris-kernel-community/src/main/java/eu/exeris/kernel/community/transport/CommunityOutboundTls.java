@@ -13,7 +13,9 @@ import eu.exeris.kernel.spi.transport.TransportConfig;
  * <p>Community-internal. It is on no SPI type: an owner whose engine dials peers of one known
  * scheme passes it to
  * {@link NativeTcpTransportProvider#createEngine(TransportConfig, CommunityOutboundTls)},
- * or to the Community HTTP overloads that reach that method. {@code TransportProvider#createEngine}
+ * or to the Community HTTP overloads that reach that method. An application states the HTTP
+ * client's requirement as the SPI's {@code HttpClientTls}, which the Community HTTP provider maps
+ * onto this. {@code TransportProvider#createEngine}
  * passes {@link #AMBIENT}.
  *
  * @since 0.12

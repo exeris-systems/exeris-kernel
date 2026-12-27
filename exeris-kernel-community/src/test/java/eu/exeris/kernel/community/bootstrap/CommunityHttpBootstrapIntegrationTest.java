@@ -13,10 +13,12 @@ import eu.exeris.kernel.spi.bootstrap.BootstrapSelector;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.exceptions.crypto.CryptoBootstrapException;
 import eu.exeris.kernel.spi.http.HttpClientEngine;
+import eu.exeris.kernel.spi.http.HttpClientTls;
 import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpKernelProviders;
 import eu.exeris.kernel.spi.http.HttpMethod;
 import eu.exeris.kernel.spi.http.HttpMode;
+import eu.exeris.kernel.spi.http.HttpProvider;
 import eu.exeris.kernel.spi.http.HttpRequest;
 import eu.exeris.kernel.spi.http.HttpRequestBodyEncoderRegistry;
 import eu.exeris.kernel.spi.http.HttpResponseBodyDecoderRegistry;
@@ -251,6 +253,7 @@ class CommunityHttpBootstrapIntegrationTest {
                                 readyResponse.body().close();
                             }
                         }
+                        assertEachClientReachesItsOwnKindOfPeer(clientConfig);
                     });
         } finally {
             restoreProperty("exeris.http.mode", previousMode);
@@ -260,6 +263,34 @@ class CommunityHttpBootstrapIntegrationTest {
             restoreProperty("exeris.transport.keyPath", previousKey);
             restoreProperty("exeris.crypto.tls.client.trustFile", previousTrust);
         }
+    }
+
+    // Must be called inside a booted scope with crypto bound and the kernel's TLS server listening at
+    // tlsPeer's default authority: one engine verifies that server while another, from the same scope,
+    // dials a peer that speaks no TLS.
+    private static void assertEachClientReachesItsOwnKindOfPeer(HttpConfig tlsPeer) {
+        HttpProvider provider = new CommunityHttpProvider();
+        try (StubPeer plainPeer = new StubPeer();
+             HttpClientEngine verified = provider.createClientEngine(tlsPeer, HttpClientTls.VERIFIED);
+             HttpClientEngine plaintext = provider.createClientEngine(tlsPeer, HttpClientTls.PLAINTEXT)) {
+            verified.start();
+            plaintext.start();
+
+            assertThat(statusOf(verified, tlsPeer.defaultAuthority())).isEqualTo(200);
+            assertThat(statusOf(plaintext, plainPeer.authority())).isEqualTo(200);
+            assertThat(plainPeer.served()).isOne();
+        } catch (Exception failure) {
+            throw new AssertionError("a stated client TLS requirement did not reach its peer", failure);
+        }
+    }
+
+    private static int statusOf(HttpClientEngine client, String authority) {
+        var response = client.send(HttpRequest.noBody(
+                HttpMethod.GET, "/health", HttpVersion.HTTP_1_1, List.of()).withAuthority(authority));
+        if (response.body() != null) {
+            response.body().close();
+        }
+        return response.status().code();
     }
 
     @Test

@@ -31,7 +31,8 @@ import java.util.function.UnaryOperator;
  * handoff exists because {@code providerBindings()} composition, which would otherwise make
  * {@code KernelProviders.PERSISTENCE_ENGINE} visible, runs only after every subsystem's own
  * {@code initialize()} has already returned (ADR-022 §4). With no engine bound, snapshotting falls
- * back to the heap-resident {@link CommunityFlowSnapshotStore} instead of failing the boot.
+ * back to the heap-resident {@link CommunityFlowSnapshotStore} instead of failing the boot. With an
+ * engine bound, {@code initialize()} fails when the snapshot table cannot be queried.
  */
 final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
 
@@ -58,12 +59,17 @@ final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
     public void initialize() {
         ConfigProvider configProvider = KernelProviders.CURRENT_CONFIG.get();
         FlowEngineConfig config = buildFlowConfig(configProvider);
+        // Before the engine exists: stop() never runs for a subsystem whose initialize() threw.
+        if (config.persistenceEnabled()) {
+            snapshotStore = resolveSnapshotStore(config.engineName());
+            // The engine has applied any migrations by now: it does so as it is built.
+            if (snapshotStore instanceof JdbcFlowSnapshotStore jdbcStore) {
+                jdbcStore.verifySchema();
+            }
+        }
         FlowBootstrap.BootstrapResult bootstrap = FlowBootstrap.loadWithProvider(config);
         flowProvider = bootstrap.provider();
         flowEngine = bootstrap.engine();
-        if (config.persistenceEnabled()) {
-            snapshotStore = resolveSnapshotStore(config.engineName());
-        }
     }
 
     /**

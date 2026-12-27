@@ -25,8 +25,10 @@ import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,6 +42,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>This contract verifies that an {@link HttpProvider} can build a server/client pair
  * that performs a real request/response round-trip using SPI engines rather than fixture-only
  * lifecycle checks.
+ *
+ * <p>It verifies that a server closes the connection after a response carrying
+ * {@code Connection: close} and serves no request pipelined behind it (RFC 9112 §9.6).
  *
  * <p>It also verifies the outbound request-body ownership rule of
  * {@link HttpClientEngine#send(HttpRequest)} on the success path: the server receives the body's
@@ -62,6 +67,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * @since 0.5
  */
 public abstract class AbstractHttpProviderLoopbackTck {
+
+    private static final int RAW_READ_TIMEOUT_MS = 10_000;
 
     /**
      * Creates the contract; subclasses supply the provider under test via {@link #createProvider()}.
@@ -555,6 +562,43 @@ public abstract class AbstractHttpProviderLoopbackTck {
                 if (response.body() != null) {
                     response.body().close();
                 }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Server closes the connection after a response carrying Connection: close")
+    void serverClosesTheConnectionItAnnouncedAsClosing() throws IOException {
+        HttpProvider provider = createProvider();
+        String host = loopbackHost();
+        int port = nextFreePort();
+        AtomicInteger serverHits = new AtomicInteger(0);
+
+        HttpHandler handler = exchange -> {
+            serverHits.incrementAndGet();
+            exchange.respond(new HttpResponse(
+                    expectedStatus(),
+                    exchange.request().version(),
+                    List.of(new HttpHeader("Connection", "Close")),
+                    null));
+        };
+
+        try (HttpServerEngine serverEngine = createServerEngine(provider, serverConfig(host, port))) {
+            serverEngine.setHandler(handler);
+            serverEngine.start();
+
+            String request = "GET " + requestPath() + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n";
+            try (Socket socket = new Socket(host, port)) {
+                socket.setSoTimeout(RAW_READ_TIMEOUT_MS);
+                socket.getOutputStream().write((request + request).getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+
+                // Returns only at end of stream: a server that keeps the connection open times out here.
+                String received = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+
+                assertThat(received).containsOnlyOnce("HTTP/1.1 ");
+                assertThat(received.toLowerCase(Locale.ROOT)).contains("connection: close");
+                assertThat(serverHits.get()).as("the pipelined request is not served").isEqualTo(1);
             }
         }
     }

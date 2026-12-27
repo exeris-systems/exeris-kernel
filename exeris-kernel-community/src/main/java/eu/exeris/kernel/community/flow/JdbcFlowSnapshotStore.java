@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Durable JDBC implementation of {@link FlowSnapshotStore} backed by the
@@ -125,6 +126,9 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
             "SELECT 1 FROM exeris_saga_state "
                     + "WHERE instance_id_most = ? AND instance_id_least = ?";
 
+    private static final String SQL_TABLE_PROBE =
+            "SELECT 1 FROM exeris_saga_state WHERE 1 = 0";
+
     private static final String SQL_LIST_PARKED =
             "SELECT instance_id_most, instance_id_least, definition_name, current_step, "
                     + "state, last_update, timeout_at, compensation_stack, stack_pointer, "
@@ -139,6 +143,10 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     // genuine error during the two-step UPDATE-then-INSERT pattern (ADR-013 §5 TOCTOU
     // resolution).
     private static final String SQLSTATE_CLASS_INTEGRITY = "23";
+
+    // "Undefined table": PostgreSQL reports 42P01; H2 reports 42S02, 42S03 when it can suggest a
+    // similarly named table, and 42S04 when the database holds no table at all.
+    private static final Set<String> SQLSTATES_UNDEFINED_TABLE = Set.of("42P01", "42S02", "42S03", "42S04");
 
     /**
      * Affected-row count returned by {@code PersistenceStatement.executeUpdate()} when
@@ -161,6 +169,38 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     public JdbcFlowSnapshotStore(PersistenceEngine engine, String engineName) {
         this.engine = Objects.requireNonNull(engine, "engine");
         this.engineName = Objects.requireNonNull(engineName, "engineName");
+    }
+
+    /**
+     * Verifies that the {@code exeris_saga_state} table can be queried.
+     *
+     * <p>Runs a row-less {@code SELECT} on a connection from the {@link PersistenceEngine}, so the
+     * unqualified table name resolves through the same schema or {@code search_path} as every other
+     * statement of this store, and no DDL or catalog right is needed.
+     *
+     * @throws FlowEngineException ({@code EX-FLOW-7002}) if the query fails. The message says the
+     *         table is not visible only when the database reported an undefined table, which
+     *         PostgreSQL also does for a role without {@code USAGE} on the table's schema; any other
+     *         failure, a refused connection or a missing {@code SELECT} included, is reported as a
+     *         table that could not be verified
+     * @since 1.0
+     */
+    public void verifySchema() {
+        try (PersistenceConnection conn = engine.openConnection();
+             PersistenceStatement stmt = conn.prepare(SQL_TABLE_PROBE);
+             QueryResult result = stmt.executeQuery()) {
+            result.next();
+        } catch (PersistenceProviderException ppe) {
+            if (SQLSTATES_UNDEFINED_TABLE.contains(extractSqlState(ppe))) {
+                throw new FlowEngineException(
+                        "Flow snapshot table exeris_saga_state is not visible to the persistence "
+                                + "connection: it does not exist, is outside the connection's schema or "
+                                + "search_path, or the role lacks USAGE on its schema. If it does not exist, "
+                                + "set persistence.runMigrations=true or apply the kernel migrations",
+                        ppe);
+            }
+            throw new FlowEngineException("Could not verify the flow snapshot table exeris_saga_state", ppe);
+        }
     }
 
     // The two-step UPSERT (UPDATE-CAS → distinguish absent vs stale → INSERT) plus
@@ -276,7 +316,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     /**
      * Extracts the first non-null SQLSTATE found while walking the cause chain.
      * Used by {@link FlowSnapshotSaveFailedEvent} (JFR-091) for operator-facing
-     * diagnostics. Returns {@link FlowSnapshotSaveFailedEvent#SQLSTATE_UNKNOWN}
+     * diagnostics and by {@link #verifySchema()}. Returns {@link FlowSnapshotSaveFailedEvent#SQLSTATE_UNKNOWN}
      * when no {@link SQLException} carries a SQLSTATE — keeps the JFR field
      * present (never null) for analyser tooling.
      */
