@@ -138,14 +138,14 @@ class CommunityNestedExecuteManagedIT {
     void refusedCallLeavesTheTransactionToCommit(Setting setting) {
         run(setting, engine, () -> {
             TransactionalExecutor tx = new TransactionOrchestrator(engine);
+            ScopedValue.Carrier otherTenant = ScopedValue
+                    .where(KernelProviders.STORAGE_CONTEXT, ImmutableStorageContext.shared("tenant-b"));
             tx.executeManaged(outer -> {
                 insert(outer, "outer-before");
                 assertThatThrownBy(() -> tx.executeManaged(TransactionIsolation.SERIALIZABLE, false,
                         inner -> insert(inner, "inner")))
                         .isInstanceOf(PersistenceProviderException.class);
-                assertThatThrownBy(() -> ScopedValue
-                        .where(KernelProviders.STORAGE_CONTEXT, ImmutableStorageContext.shared("tenant-b"))
-                        .run(() -> tx.executeManaged(inner -> insert(inner, "inner"))))
+                assertThatThrownBy(() -> otherTenant.run(() -> tx.executeManaged(inner -> insert(inner, "inner"))))
                         .isInstanceOf(PersistenceProviderException.class);
                 insert(outer, "outer-after");
             });
