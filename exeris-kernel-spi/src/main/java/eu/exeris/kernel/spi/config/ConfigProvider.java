@@ -534,8 +534,8 @@ public interface ConfigProvider {
      *
      * <p><b>Reserved knobs.</b> {@code tracingEnabled} and {@code region} are <em>dormant</em>:
      * they are parsed and carried in config, but the kernel has no distributed-tracing /
-     * OTLP emission path yet — there is no {@code TraceContext} carrier, no OTLP sink, and no
-     * span emission in SPI/Core/Community. They are forward placeholders for the kernel tracing
+     * OTLP emission path yet — there is no OTLP sink and no span emission in
+     * SPI/Core/Community. They are forward placeholders for the kernel tracing
      * milestone tracked in {@code docs/ROADMAP.md} §"Telemetry: OTLP Metrics Export and
      * Distributed Tracing". The only telemetry export implemented is the Prometheus pull sink.
      *
