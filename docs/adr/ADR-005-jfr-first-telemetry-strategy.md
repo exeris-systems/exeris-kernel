@@ -1,3 +1,12 @@
+---
+title: "ADR-005: JFR-First Telemetry Strategy"
+type: adr
+visibility: public
+owning-repo: exeris-kernel
+status: active
+slug: adr/ADR-005
+---
+
 # ADR-005: JFR-First Telemetry Strategy
 
 | Atrybut         | Wartość                                                                                                    |
