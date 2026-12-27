@@ -198,3 +198,11 @@ Amended by ADR-100 §3. The slot and its accessor live on `spi.time.TimeKernelPr
 `KernelProviders.TIME_SOURCE` and `KernelProviders.timeSource()` names used in §2, §3 and
 Consequences are deprecated bridges to the same `ScopedValue`, removed in the first 1.0 release
 candidate. The decision is unchanged.
+
+## Amendment A3 (2026-12-27) — a shared lease is decided on the store's clock
+
+The seam covers time that one kernel decides on. A flow lease is compared by several kernels, whose
+clocks differ, so the durable flow store writes and compares `lease_until` with the database's
+`CURRENT_TIMESTAMP` ([ADR-116](ADR-116-durable-flow-across-a-restart.md), obligation 3.4). The heap
+store has one process and reads `TimeSource`. No other flow decision takes the exception: due times,
+backoff and timeouts stay on the seam.
