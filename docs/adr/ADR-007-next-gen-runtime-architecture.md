@@ -11,11 +11,11 @@ status: active
 
 | Attribute      | Value                                                  |
 |:---------------|:-------------------------------------------------------|
-| **Status**     | **ACCEPTED** (2025-12-11, upd. 2026-10-23)             |
+| **Status**     | **ACCEPTED** (2025-12-11, upd. 2026-12-27)             |
 | **Deciders**   | Arkadiusz Przychocki                                   |
-| **Date**       | 2025-12-11 (Updated: 2026-10-23)                       |
+| **Date**       | 2025-12-11 (Updated: 2026-12-27)                       |
 | **Compliance** | [Strategic Pillar: No-Waste Compute](../whitepaper.md) |
-| **Amended**    | 2026-10-23 — the stream write contract on §3 (terminal wake, non-waiting `queueWrite`, `write` backpressure); 2026-10-23 — a send to a vanished peer on §3 (EX-NET-4008); 2026-10-20 — initialization deadline on §5 (EX-BOOT-0003); 2026-10-07 — §5 Kernel Lifecycle and Process Termination (**ACCEPTED** 2026-10-08), see [Amendments](#amendments) |
+| **Amended**    | 2026-12-27 — what the transport stop waits for on §5; 2026-10-23 — the stream write contract on §3 (terminal wake, non-waiting `queueWrite`, `write` backpressure); 2026-10-23 — a send to a vanished peer on §3 (EX-NET-4008); 2026-10-20 — initialization deadline on §5 (EX-BOOT-0003); 2026-10-07 — §5 Kernel Lifecycle and Process Termination (**ACCEPTED** 2026-10-08), see [Amendments](#amendments) |
 
 ## Context and Problem Statement
 
@@ -108,8 +108,7 @@ to an ordered stop. Measured on `development/0.13.0`:
 - The ordered stop already exists: `SubsystemOrchestrator.shutdown()` marks the kernel `SHUTTING_DOWN`
   (readiness turns `503`), then calls `stop()` in reverse topological order. The transport stops first:
   `NativeTcpCarrier.stop()` closes ingress, drains streams in service through `PaqsScheduler.close()`
-  then their queued writes, then a lingering close of each socket, all bounded by
-  `PaqsScheduler.DRAIN_DEADLINE_NANOS` (60 s), then tears down. Memory stops last. Both
+  bounded by `PaqsScheduler.DRAIN_DEADLINE_NANOS` (60 s), then tears down. Memory stops last. Both
   `NativeTcpCarrier.stop()` (a CAS on `draining`) and `PaqsScheduler.close()` (a sealed coordinator) are
   already idempotent.
 
@@ -362,6 +361,14 @@ thread, or the host's lifecycle thread. Two of those carry none of the kernel's 
   asynchronous flush; they are now contract, which an Enterprise transport meets through the TCK. The third was
   documented as a blocking `write` and not honoured by Community, which queued the remainder a full socket
   refused without limit.
+
+- **2026-12-27 — §5 What the transport stop waits for (1.0).** The §5.1 text is kept; it records what
+  `development/0.13.0` did. `NativeTcpCarrier.stop()` now makes three waits instead of one, all under the
+  same `PaqsScheduler.DRAIN_DEADLINE_NANOS` (60 s): until no stream is in service, until no stream holds
+  queued writes, and until each connection that has sent data is closed by lingering. The order of the
+  subsystems, the deadline and the idempotence of the stop are unchanged. An idle HTTP/1.1 or HTTP/2
+  connection is no longer in service. The bounds of the lingering close, and what a peer can still lose,
+  are in [transport.md](../subsystems/transport.md#graceful-shutdown-phase-order-since-011).
 
 ## Engineering Protocol
 
