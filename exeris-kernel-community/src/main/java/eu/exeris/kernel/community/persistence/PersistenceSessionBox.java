@@ -37,6 +37,9 @@ import java.util.Optional;
  *
  * @since 0.5
  */
+// The methods are the acquire overloads and the questions about the one session they guard; all
+// read the same three fields, so there is no second class to move them to.
+@SuppressWarnings("PMD.TooManyMethods")
 public final class PersistenceSessionBox {
 
     /**
@@ -93,6 +96,19 @@ public final class PersistenceSessionBox {
      */
     public boolean belongsTo(PersistenceEngine candidate) {
         return engine != null && Objects.equals(engine, candidate);
+    }
+
+    /** Whether {@link #release()} has run, after which every acquire is refused. */
+    /* default */ boolean isReleased() {
+        return released;
+    }
+
+    /**
+     * Whether an acquire under {@code scopeKey} would be answered with this box's session: the one
+     * already held under that key, or the one the acquire would create.
+     */
+    /* default */ boolean wouldServe(String scopeKey) {
+        return session == null || Objects.equals(sessionScopeKey, scopeKey);
     }
 
     /**

@@ -11,9 +11,10 @@ slug: adr/ADR-077
 
 | Attribute       | Value                                                                                     |
 |:----------------|:------------------------------------------------------------------------------------------|
-| **Status**      | **ACCEPTED**                                                                              |
+| **Status**      | **ACCEPTED — REVISED 2026-12-27**                                                         |
 | **Deciders**    | Arkadiusz Przychocki                                                                      |
 | **Date**        | 2026-08-27                                                                                |
+| **Revised**     | 2026-12-27 — [Amendments](#amendments)                                                    |
 | **Scope**       | `kernel/http`, `kernel/persistence`                                                       |
 | **Owning Repo** | `exeris-kernel`                                                                           |
 | **Driven By**   | [RFC-2026-08-26](../rfc/RFC-2026-08-26-request-connection-lifetime.md); v0.12 Stream Q / T1-15, 1.0-critical |
@@ -113,7 +114,8 @@ it does to a pool. The Community dispatcher makes the inference: `LONG_RUNNING` 
 `PersistenceSessionBox` bound. Any driver may draw a different consequence, or none.
 
 **3. The request-scoped default is unchanged.** *"One HTTP request is one connection"* remains the
-promise for `PROMPT` routes. `CommunityRequestScopeBypassIsolationIT` keeps its backend-PID assertion
+promise for `PROMPT` routes. *[Amended 2026-12-27: what an executor call does on a
+connection that already carries a transaction, see Amendments.]* `CommunityRequestScopeBypassIsolationIT` keeps its backend-PID assertion
 unedited, and gains a `LONG_RUNNING` counterpart asserting the opposite — two acquires on such a
 route must **not** share a backend.
 
@@ -204,6 +206,35 @@ routes paying for nothing, this is the clause to revisit first.
   every acquire, which is why a shorter lifetime costs round-trips and not correctness.
 - `docs/subsystems/persistence.md` — the *"One HTTP request is one connection"* promise, which this
   ADR narrows to `PROMPT` routes rather than retracts.
+
+## Amendments
+
+- **2026-12-27 — A1: a nested executor call joins the enclosing transaction, whatever the connection
+  lifetime.** Clause 3 pins one connection to a `PROMPT` request, and clause 4 gives every other
+  caller an owning handle. A `TransactionalExecutor` call made inside another one therefore met an
+  open transaction in the first case and a fresh connection in the second, and behaved differently.
+  The outcome no longer depends on the connection's lifetime.
+  - **Join.** `executeManaged`, `query` and `inReadSession`, called inside a managed transaction on
+    its thread and over the same `PersistenceEngine` instance, run in that transaction. They begin
+    and commit nothing.
+  - **Rollback-only.** An exception that leaves a joined call dooms the transaction, even if the
+    enclosing callback catches it. A joined `query` is the exception: only a persistence failure
+    dooms the transaction, and an exception of the callback's own, such as "not found", does not.
+    There are no savepoints. Retry happens only at the outermost call.
+  - **Refusal.** A call the transaction cannot honour is refused and leaves it as it was: a stronger
+    isolation, a different `StorageContext`, `execute()`, another thread that sees the transaction,
+    or a read-write call in a read-only one.
+  - **Commit.** `PersistenceConnection.commit()` returns only when the transaction is committed. One
+    the database has aborted is refused (`25P02`), so a failure a callback hides cannot be reported
+    as success.
+  - **Ownership.** An executor never rolls back a transaction it did not begin.
+  - **Asking first.** `PersistenceEngine.connectionAffinity(StorageContext)` says whether an open
+    would return a pinned connection, without opening one.
+  - **Rejected:** refusing every nested call, which breaks a service composed of transactional
+    repositories, and an independent inner transaction, which a pinned connection cannot give.
+  - **Compatibility.** Behaviour changes on a `stable` surface before 1.0, without a signature
+    change. `MIGRATION.md` carries the step. The full rule is the *Nested calls* section of the
+    `TransactionalExecutor` Javadoc, and `AbstractNestedTransactionTck` enforces it.
 
 ## Engineering Protocol
 

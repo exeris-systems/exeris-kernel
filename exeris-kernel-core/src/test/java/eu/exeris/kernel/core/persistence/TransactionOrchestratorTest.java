@@ -280,17 +280,36 @@ class TransactionOrchestratorTest {
     class RollbackSafety {
 
         @Test
-        @DisplayName("rollback() called when inTransaction()=true and work throws 23505")
+        @DisplayName("rollback() called when the work began a transaction and throws 23505")
         void rollbackCalledWhenInTransaction() {
+            StubConnection conn = new StubConnection();
+            StubEngine singleConnEngine = engineReturning(conn);
+            TransactionOrchestrator tx = new TransactionOrchestrator(singleConnEngine);
+
+            assertThatThrownBy(() -> tx.execute(work -> {
+                work.beginTransaction();
+                throwUnique();
+            })).isInstanceOf(PersistenceProviderException.class);
+
+            assertThat(conn.rollbackCalled).isTrue();
+        }
+
+        @Test
+        @DisplayName("a transaction open before the call is refused with 25001 and not rolled back")
+        void transactionNotBegunByTheExecutorIsLeftAlone() {
             StubConnection conn = new StubConnection();
             conn.inTransaction = true;
             StubEngine singleConnEngine = engineReturning(conn);
             TransactionOrchestrator tx = new TransactionOrchestrator(singleConnEngine);
+            AtomicBoolean ran = new AtomicBoolean(false);
 
-            assertThatThrownBy(() -> tx.execute(ignored -> throwUnique()))
-                    .isInstanceOf(PersistenceProviderException.class);
+            assertThatThrownBy(() -> tx.executeManaged(ignored -> ran.set(true)))
+                    .isInstanceOfSatisfying(PersistenceProviderException.class,
+                            refused -> assertThat(refused.rawArgs()[0]).isEqualTo("25001"));
 
-            assertThat(conn.rollbackCalled).isTrue();
+            assertThat(ran).isFalse();
+            assertThat(conn.rollbackCalled).isFalse();
+            assertThat(conn.inTransaction).isTrue();
         }
 
         @Test

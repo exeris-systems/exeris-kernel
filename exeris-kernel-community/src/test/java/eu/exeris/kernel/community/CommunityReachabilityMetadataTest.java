@@ -133,6 +133,12 @@ class CommunityReachabilityMetadataTest {
                     "covered-by-metadata: SocketChannel getFDVal method probed and registered in "
                             + "reachability-metadata.json"),
 
+            // Optional JDBC driver
+            allow("eu.exeris.kernel.community.persistence.jdbc.PostgresTransactionState", "driverPresent",
+                    "Class.forName",
+                    "covered-by-metadata: PostgreSQL driver connection type registered in "
+                            + "reachability-metadata.json"),
+
             // Shared arenas
             allow("eu.exeris.kernel.community.memory.CommunityArenaShardPool", "getOrCreateShardArena", "Arena.ofShared",
                     "covered-by-runtime-flag: -H:+SharedArenaSupport configured in native-image.properties"),
@@ -353,6 +359,10 @@ class CommunityReachabilityMetadataTest {
         // publicLookup().findVirtual(Thread.class, "isVirtual", ...); catches only
         // NoSuchMethodException/IllegalAccessException, so a missing registration fails ConcurrentBag.<clinit>
         builder.registerMethod("java.lang.Thread", "isVirtual");
+
+        // 7. PostgresTransactionState.driverPresent looks the optional driver up by name; without the
+        // registration an image that has the driver would treat it as absent
+        builder.registerType("org.postgresql.core.BaseConnection");
 
         // 7. jctools field offsets across instantiated queue superclass chains
         registerJcToolsFieldOffsets(builder, classesDir);
