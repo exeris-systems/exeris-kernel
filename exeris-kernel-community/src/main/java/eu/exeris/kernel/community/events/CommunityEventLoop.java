@@ -13,6 +13,7 @@ import eu.exeris.kernel.spi.events.EventPayload;
 import eu.exeris.kernel.spi.events.EventQueue;
 import eu.exeris.kernel.spi.events.EventRegistry;
 import eu.exeris.kernel.spi.exceptions.events.EventEngineException;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
 import jdk.jfr.FlightRecorder;
 
 import java.lang.foreign.MemorySegment;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -381,6 +383,11 @@ final class CommunityEventLoop implements EventLoop {
         @Override
         public boolean isAlive() {
             return !closed.get() && delegate.isAlive();
+        }
+
+        @Override
+        public Optional<TraceContext> traceContext() {
+            return delegate.traceContext();
         }
     }
 }

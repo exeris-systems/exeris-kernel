@@ -36,6 +36,7 @@ import eu.exeris.kernel.spi.time.TimeKernelProviders;
 import eu.exeris.kernel.spi.time.TimeSource;
 import eu.exeris.kernel.spi.telemetry.TelemetryProvider;
 import eu.exeris.kernel.spi.telemetry.TelemetrySink;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
 import eu.exeris.kernel.spi.transport.TransportEngine;
 import eu.exeris.kernel.spi.transport.TransportProvider;
 
@@ -650,6 +651,17 @@ public final class KernelProviders {
      * @since 0.5
      */
     public static final ScopedValue<StorageContext> STORAGE_CONTEXT = ScopedValue.newInstance();
+
+    /**
+     * The {@link TraceContext} that the current unit of work runs under.
+     *
+     * <p>A thread started by hand inherits no binding, so whoever hands work to another thread
+     * captures the value and rebinds it where the work runs. Unbound means the work carries no
+     * trace context, so read it with {@link ScopedValue#isBound()} first.
+     *
+     * @since 1.0
+     */
+    public static final ScopedValue<TraceContext> TRACE_CONTEXT = ScopedValue.newInstance();
 
     /**
      * The active subsystem inventory, in the orchestrator's topological order.

@@ -4,7 +4,10 @@
  */
 package eu.exeris.kernel.spi.events;
 
+import eu.exeris.kernel.spi.telemetry.TraceContext;
+
 import java.lang.foreign.MemorySegment;
+import java.util.Optional;
 
 /**
  * SPI: RAII-managed event payload wrapper.
@@ -159,6 +162,21 @@ public interface EventPayload extends AutoCloseable {
      *           answers {@code false} once the final {@link #close()} has returned the slab.
      */
     boolean isAlive();
+
+    /**
+     * Reports the trace context that travels with this payload.
+     *
+     * @return the context carried with the payload, or {@link Optional#empty()} when it carries
+     *         none, which is what the default and the {@link #empty()} sentinel answer
+     * @implSpec An implementation that wraps another {@code EventPayload} overrides this method,
+     *           either returning what the wrapped payload returns or deliberately replacing it.
+     *           Inheriting the default in a wrapper drops the context. The answer does not depend
+     *           on the reference count and stays readable after release.
+     * @since 1.0
+     */
+    default Optional<TraceContext> traceContext() {
+        return Optional.empty();
+    }
 
     /**
      * Supplies the shared no-data payload, so a data-free event still satisfies the non-null

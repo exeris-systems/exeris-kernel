@@ -17,6 +17,7 @@ import eu.exeris.kernel.spi.events.IsolationKeySpec;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import eu.exeris.kernel.spi.exceptions.events.EventBusException;
 import eu.exeris.kernel.spi.security.ImmutableStorageContext;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -541,6 +543,29 @@ class InMemoryEventBusTest {
         while ((remaining = deadline - System.nanoTime()) > 0L) {
             LockSupport.parkNanos(remaining);
         }
+    }
+
+    @Test
+    @DisplayName("the payload a handler receives from publishAndAwait reports the published context")
+    void trackedPayloadForwardsTraceContext() throws InterruptedException {
+        TraceContext context = new TraceContext(1L, 2L, 3L, 0, "", 0L, 0L);
+        EventPayload traced = new EventPayload() {
+            @Override public java.lang.foreign.MemorySegment segment() { return java.lang.foreign.MemorySegment.NULL; }
+            @Override public int length() { return 0; }
+            @Override public int refCount() { return 1; }
+            @Override public boolean isAlive() { return true; }
+            @Override public void retain() { /* test stub — ref-count not tracked in this fixture */ }
+            @Override public void close() { /* test stub — nothing to release */ }
+            @Override public Optional<TraceContext> traceContext() { return Optional.of(context); }
+        };
+        List<Optional<TraceContext>> seen = new ArrayList<>();
+        fixture.bus().subscribe(TYPE_ORDER, (d, p) -> {
+            try (p) { seen.add(p.traceContext()); }
+        });
+
+        fixture.bus().publishAndAwait(descriptor(ORD_ORDER), traced);
+
+        assertThat(seen).containsExactly(Optional.of(context));
     }
 
     private static EventDescriptor descriptor(int ordinal) {
