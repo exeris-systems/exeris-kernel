@@ -48,7 +48,7 @@ import java.util.Objects;
  * connection; {@link #process} is invoked once per connection, on that connection's own thread, and
  * runs the keep-alive loop — reading, parsing, dispatching and re-arming the aggregate buffer between
  * requests — until the peer closes, an unrecoverable stream error occurs, a graceful drain declines to
- * keep it open, the request or response does not ask for keep-alive, a streaming route takes over the
+ * keep it open, the request or the response asks to close it, a streaming route takes over the
  * connection for its own lifetime, or the connection is handed off to
  * {@link CommunityHttp2SessionProcessor} via an h2c/prior-knowledge upgrade.
  */
@@ -198,6 +198,8 @@ public final class CommunityHttpRequestProcessor {
             while (continueProcessing) {
                 continueProcessing = processIteration(codec, stream, handler, state);
             }
+        } catch (CommunityHttpHandlerFailures.ReportedStreamFailureException _) {
+            // Logged where the stream handler threw; closing the stream, done by now, is all that is left.
         } catch (RuntimeException streamError) {
             if (isExpectedStreamClose(streamError)) {
                 return;
@@ -263,10 +265,10 @@ public final class CommunityHttpRequestProcessor {
         }
 
         state.recordRequest();
-        boolean wasStream = handleRequest(readResult, state.aggregate(), stream, handler);
-        if (wasStream) {
-            // A streaming route held the connection for the stream's lifetime and then closed it;
-            // there is no keep-alive continuation on the same connection.
+        boolean connectionDone = handleRequest(readResult, state.aggregate(), stream, handler);
+        if (connectionDone) {
+            // A streaming route held the connection for the stream's lifetime, or the response closed
+            // it. Nothing further is read or dispatched, a pipelined request already buffered included.
             return false;
         }
 
@@ -365,9 +367,10 @@ public final class CommunityHttpRequestProcessor {
         // route table. The answer is a respond-once 429 on the connection, which stays open for the
         // next request.
         if (workloadEnforced && !workloadAdmission.tryAdmitRequest()) {
-            new CommunityHttpExchange(request, stream, allocator, readResult.keepAlive(), encoderRegistry, true)
-                    .respond(CommunityHttpThrottle.response(request.version()));
-            return false;
+            CommunityHttpExchange refused = new CommunityHttpExchange(
+                    request, stream, allocator, readResult.keepAlive(), encoderRegistry, true);
+            refused.respond(CommunityHttpThrottle.response(request.version()));
+            return refused.endsConnection();
         }
 
         StreamMatch streamRoute = streamDispatcher.resolveStreamHandler(request, handler);
@@ -403,7 +406,7 @@ public final class CommunityHttpRequestProcessor {
                 request, stream, allocator, readResult.keepAlive(), encoderRegistry, workloadEnforced);
 
         requestDispatcher.dispatch(request, exchange, handler);
-        return false;
+        return exchange.endsConnection();
     }
 
     @SuppressWarnings("PMD.CognitiveComplexity")

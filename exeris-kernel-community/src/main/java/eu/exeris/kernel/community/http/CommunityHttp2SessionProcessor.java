@@ -9,9 +9,7 @@ import eu.exeris.kernel.core.http.http2.Http2FrameParser;
 import eu.exeris.kernel.core.http.http2.Http2FrameType;
 import eu.exeris.kernel.spi.contract.WorkloadAdmission;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
-import eu.exeris.kernel.spi.exceptions.http.StreamClosedException;
 import eu.exeris.kernel.spi.exceptions.transport.TransportException;
-import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
 import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpExchange;
 import eu.exeris.kernel.spi.http.HttpHeader;
@@ -788,11 +786,15 @@ final class CommunityHttp2SessionProcessor {
                         ? response
                         : HttpResponse.noBody(HttpStatus.INTERNAL_SERVER_ERROR, HttpVersion.HTTP_2));
             }
+        } catch (CommunityHttpHandlerFailures.ReportedStreamFailureException _) {
+            // Logged where the stream handler threw.
+            writer.resetLocal(out, Http2ErrorCode.INTERNAL_ERROR);
         } catch (RuntimeException failure) {
             if (isShed(failure)) {
                 writer.resetLocal(out, Http2ErrorCode.REFUSED_STREAM);
             } else {
-                if (LOG.isLoggable(System.Logger.Level.WARNING) && !isClosedSignal(failure)) {
+                if (LOG.isLoggable(System.Logger.Level.WARNING)
+                        && !CommunityHttpHandlerFailures.isClosedSignal(failure)) {
                     LOG.log(System.Logger.Level.WARNING, "Community HTTP/2 stream handler failed", failure);
                 }
                 writer.resetLocal(out, Http2ErrorCode.INTERNAL_ERROR);
@@ -807,19 +809,6 @@ final class CommunityHttp2SessionProcessor {
     private static boolean isShed(RuntimeException failure) {
         return failure instanceof TransportException shed
                 && KernelErrorCodes.EX_NET_4006.equals(shed.errorCode());
-    }
-
-    // Both forms mean the stream or its connection ended under the handler, which is the designed end of
-    // a stream and not a defect worth a log line: the engine's own signal and the transport's.
-    private static boolean isClosedSignal(RuntimeException failure) {
-        Throwable current = failure;
-        for (int depth = 0; depth < 4 && current != null; depth++) {
-            if (current instanceof StreamClosedException || current instanceof TransportStreamClosedException) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 
     /**

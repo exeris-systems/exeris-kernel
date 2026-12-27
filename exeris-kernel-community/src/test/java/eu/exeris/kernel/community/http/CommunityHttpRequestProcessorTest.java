@@ -11,6 +11,7 @@ import eu.exeris.kernel.core.http.hpack.HpackEncoder;
 import eu.exeris.kernel.core.http.http2.Http2ErrorCode;
 import eu.exeris.kernel.core.http.http2.Http2FrameParser;
 import eu.exeris.kernel.core.http.http2.Http2FrameType;
+import eu.exeris.kernel.core.http.routing.HttpRouter;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
@@ -18,6 +19,7 @@ import eu.exeris.kernel.spi.http.HttpConfig;
 import eu.exeris.kernel.spi.http.HttpMode;
 import eu.exeris.kernel.spi.http.HttpHandler;
 import eu.exeris.kernel.spi.http.HttpHeader;
+import eu.exeris.kernel.spi.http.HttpMethod;
 import eu.exeris.kernel.spi.http.HttpResponse;
 import eu.exeris.kernel.spi.http.HttpResponseBodyEncoderRegistry;
 import eu.exeris.kernel.spi.http.HttpStatus;
@@ -36,6 +38,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -216,6 +220,95 @@ class CommunityHttpRequestProcessorTest {
         assertThat(KernelProviders.MEMORY_ALLOCATOR.isBound())
                 .as("the binding is request-scoped and must not outlive the dispatch")
                 .isFalse();
+    }
+
+    private static final String PIPELINED_PAIR = """
+            GET /first HTTP/1.1\r
+            Host: localhost\r
+            \r
+            GET /second HTTP/1.1\r
+            Host: localhost\r
+            \r
+            """;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"close", "Close", "keep-alive, CLOSE", "upgrade,close", "x-option ,\tclose "})
+    void responseListingCloseEndsTheConnectionAndLeavesThePipelinedRequestUnserved(String connection) {
+        assertConnectionEndsAfterFirstResponse(exchange -> exchange.respond(new HttpResponse(
+                HttpStatus.OK, HttpVersion.HTTP_1_1,
+                List.of(new HttpHeader("connection", connection)), null)));
+    }
+
+    @Test
+    void responseWithABodyListingCloseEndsTheConnection() {
+        assertConnectionEndsAfterFirstResponse(exchange -> {
+            LoanedBuffer body = ALLOCATOR.allocateNetwork(2);
+            body.segment().copyFrom(MemorySegment.ofArray("ok".getBytes(StandardCharsets.US_ASCII)));
+            body.setSize(2);
+            exchange.respond(new HttpResponse(HttpStatus.OK, HttpVersion.HTTP_1_1,
+                    List.of(new HttpHeader("Connection", "close")), body));
+        });
+    }
+
+    @Test
+    void closeInASecondConnectionHeaderEndsTheConnection() {
+        assertConnectionEndsAfterFirstResponse(exchange -> exchange.respond(new HttpResponse(
+                HttpStatus.OK, HttpVersion.HTTP_1_1,
+                List.of(new HttpHeader("Connection", "keep-alive"), new HttpHeader("Connection", "close")),
+                null)));
+    }
+
+    @Test
+    void optionThatOnlyContainsCloseKeepsTheConnection() {
+        AtomicInteger served = new AtomicInteger();
+        CapturingTransportStream stream = new CapturingTransportStream(PIPELINED_PAIR);
+
+        new CommunityHttpRequestProcessor(ALLOCATOR, HttpResponseBodyEncoderRegistry.empty())
+                .process(stream, exchange -> {
+                    served.incrementAndGet();
+                    exchange.respond(new HttpResponse(HttpStatus.OK, HttpVersion.HTTP_1_1,
+                            List.of(new HttpHeader("Connection", "closed, not-close")), null));
+                });
+
+        assertThat(served).hasValue(2);
+    }
+
+    @Test
+    void streamingResponseEndsTheConnectionAndLeavesThePipelinedRequestUnserved() {
+        AtomicInteger streamed = new AtomicInteger();
+        AtomicInteger served = new AtomicInteger();
+        CapturingTransportStream stream = new CapturingTransportStream(PIPELINED_PAIR);
+        HttpRouter router = HttpRouter.builder()
+                .streamRoute(HttpMethod.GET, "/first", exchange -> streamed.incrementAndGet())
+                .route(HttpMethod.GET, "/second", exchange -> served.incrementAndGet())
+                .build();
+
+        new CommunityHttpRequestProcessor(ALLOCATOR, HttpResponseBodyEncoderRegistry.empty())
+                .process(stream, router);
+
+        assertThat(streamed).hasValue(1);
+        assertThat(served).hasValue(0);
+        assertThat(stream.closed).isTrue();
+        assertThat(stream.responseText()).containsOnlyOnce("HTTP/1.1 ").contains("Connection: close");
+    }
+
+    private static void assertConnectionEndsAfterFirstResponse(HttpHandler respond) {
+        AtomicInteger served = new AtomicInteger();
+        CapturingTransportStream stream = new CapturingTransportStream(PIPELINED_PAIR);
+
+        new CommunityHttpRequestProcessor(ALLOCATOR, HttpResponseBodyEncoderRegistry.empty())
+                .process(stream, exchange -> {
+                    served.incrementAndGet();
+                    respond.handle(exchange);
+                });
+
+        assertThat(served).as("the pipelined request must not reach the handler").hasValue(1);
+        assertThat(stream.closed).isTrue();
+        assertThat(stream.responseText())
+                .startsWith("HTTP/1.1 200 OK")
+                .containsOnlyOnce("HTTP/1.1 ")
+                .containsIgnoringCase("Connection: close")
+                .doesNotContain("keep-alive");
     }
 
     @Test

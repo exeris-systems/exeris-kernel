@@ -44,8 +44,9 @@ public final class CommunityJfrEventCatalogue {
                     "eu.exeris.kernel.community.transport.TransportTlsDeclinedEvent",
                     "eu.exeris.kernel.community.transport.TransportTlsClientPostureEvent")),
             // http — per routed request and per pooled connection; a rapid-reset flood arrives
-            // as a burst by definition.
+            // as a burst by definition, and so does a handler that fails on every request.
             Map.entry("http", List.of(
+                    "eu.exeris.kernel.community.http.CommunityHttpHandlerFailureEvent",
                     "eu.exeris.kernel.community.http.RouteExecutionEvent",
                     "eu.exeris.kernel.community.http.CommunityUnscopedRequestSessionEvent",
                     "eu.exeris.kernel.community.http.CommunityHttpClientPoolEvent",
