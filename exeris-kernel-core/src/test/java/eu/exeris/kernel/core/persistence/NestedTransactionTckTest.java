@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.core.persistence;
 
+import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.ConnectionInterceptor;
 import eu.exeris.kernel.spi.persistence.EngineStats;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
@@ -77,6 +78,11 @@ class NestedTransactionTckTest {
         }
 
         @Override
+        protected void failStatement(PersistenceConnection connection) {
+            ((LedgerConnection) connection).fail();
+        }
+
+        @Override
         protected int countRows(PersistenceConnection connection, String id) {
             return ((LedgerConnection) connection).count(id);
         }
@@ -132,6 +138,7 @@ class NestedTransactionTckTest {
         private final boolean pinned;
         private final List<String> uncommitted = new ArrayList<>();
         private boolean transaction;
+        private boolean aborted;
         private boolean open = true;
 
         private LedgerConnection(Queue<String> committed, boolean pinned) {
@@ -141,6 +148,12 @@ class NestedTransactionTckTest {
 
         private int count(String id) {
             return Collections.frequency(uncommitted, id) + Collections.frequency(committed, id);
+        }
+
+        /** Aborts the open transaction, as PostgreSQL does at a failed statement. */
+        private void fail() {
+            aborted = transaction;
+            throw PersistenceProviderException.queryFailed("42P01", "forced statement failure", null);
         }
 
         @Override
@@ -168,6 +181,9 @@ class NestedTransactionTckTest {
 
         @Override
         public void commit() {
+            if (aborted) {
+                throw PersistenceProviderException.queryFailed("25P02", "the transaction is aborted", null);
+            }
             committed.addAll(uncommitted);
             rollback();
         }
@@ -175,6 +191,7 @@ class NestedTransactionTckTest {
         @Override
         public void rollback() {
             uncommitted.clear();
+            aborted = false;
             transaction = false;
         }
 

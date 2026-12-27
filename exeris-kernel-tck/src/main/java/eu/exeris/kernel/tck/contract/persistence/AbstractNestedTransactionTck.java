@@ -85,6 +85,14 @@ public abstract class AbstractNestedTransactionTck {
     protected abstract int countRows(PersistenceConnection connection, String id);
 
     /**
+     * Runs a statement on {@code connection} that the store rejects, and lets its failure propagate.
+     * On a store that aborts a transaction at a failed statement, it leaves the transaction aborted.
+     *
+     * @param connection the connection, with a transaction open
+     */
+    protected abstract void failStatement(PersistenceConnection connection);
+
+    /**
      * Whether, inside {@link #inEngineScope}, every open returns the same underlying connection.
      *
      * @return {@code true} for a pinning engine
@@ -406,6 +414,53 @@ public abstract class AbstractNestedTransactionTck {
 
         assertThat(committed("foreign")).isOne();
         assertThat(committed("managed")).isEqualTo(pinsConnection() ? 0 : 1);
+    }
+
+    @Test
+    @DisplayName("commit() after a failed statement commits, or throws 25P02 and leaves the rollback to do")
+    void commitAfterAFailedStatementIsHonest() {
+        AtomicBoolean returned = new AtomicBoolean();
+
+        inEngineScope(engine, () -> {
+            try (PersistenceConnection own = engine.openConnection()) {
+                own.beginTransaction();
+                writeRow(own, "own");
+                assertThatThrownBy(() -> failStatement(own)).isInstanceOf(PersistenceProviderException.class);
+                try {
+                    own.commit();
+                    returned.set(true);
+                } catch (PersistenceProviderException refused) {
+                    assertThat(refused.rawArgs()[0]).isEqualTo("25P02");
+                    assertThat(own.inTransaction()).as("left for the caller to roll back").isTrue();
+                    own.rollback();
+                }
+            }
+        });
+
+        assertThat(committed("own")).as("commit() returned: %s", returned).isEqualTo(returned.get() ? 1 : 0);
+    }
+
+    @Test
+    @DisplayName("executeManaged whose callback hid a failed statement commits, or throws 25P02")
+    void hiddenStatementFailureIsHonest() {
+        TransactionalExecutor tx = createExecutor(engine, 1);
+        AtomicBoolean returned = new AtomicBoolean();
+
+        inEngineScope(engine, () -> {
+            try {
+                tx.executeManaged(conn -> {
+                    writeRow(conn, "managed");
+                    assertThatThrownBy(() -> failStatement(conn))
+                            .isInstanceOf(PersistenceProviderException.class);
+                });
+                returned.set(true);
+            } catch (PersistenceProviderException refused) {
+                assertThat(refused.rawArgs()[0]).isEqualTo("25P02");
+            }
+        });
+
+        assertThat(committed("managed")).as("executeManaged returned: %s", returned)
+                .isEqualTo(returned.get() ? 1 : 0);
     }
 
     @Test

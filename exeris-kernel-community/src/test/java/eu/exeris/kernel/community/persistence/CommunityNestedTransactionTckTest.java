@@ -65,6 +65,11 @@ class CommunityNestedTransactionTckTest extends AbstractNestedTransactionTck {
     }
 
     @Override
+    protected void failStatement(PersistenceConnection connection) {
+        connection.executeUpdate("INSERT INTO no_such_table (id) VALUES ('x')");
+    }
+
+    @Override
     protected int countRows(PersistenceConnection connection, String id) {
         try (QueryResult result = connection.executeQuery(
                 "SELECT count(*) FROM ledger WHERE id = '" + id + "'")) {
