@@ -334,5 +334,11 @@
     "since": "1.0",
     "adr": "ADR-077",
     "justification": "Behaviour on the stable spi.persistence surface (ADR-077 Amendment A1); no signature change. A normal return means the transaction is committed. When a failed statement has aborted the transaction, so that the database would answer COMMIT with a rollback, commit() throws PersistenceProviderException (EX-PERS-5003, SQLSTATE 25P02) and leaves the transaction open for rollback(). Before 1.0 the Community driver reported that rollback as a successful commit, so the writes were lost without an error. executeManaged and an isolated inReadSession end in the same exception, nested or not. A caller that catches a failed statement and returns from the callback changes (MIGRATION.md, 0.13.x to 1.0); a failure undone with ROLLBACK TO SAVEPOINT still commits. The SPI compatibility gate compares signatures and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.config.ConfigProvider$TelemetrySettings",
+    "since": "1.0",
+    "adr": "ADR-117",
+    "justification": "The record gains the components traceSamplingRatio (double) and inboundTracePolicy (InboundTracePolicy), so a record pattern over the five-component shape stops compiling. The five-argument constructor is retained and fills in 1.0 and CONTINUE, so construction stays source- and binary-compatible. The canonical constructor now refuses a ratio that is not a number in [0.0, 1.0] and a null policy; the five-argument one cannot raise either refusal (MIGRATION.md, 0.13.x to 1.0)."
   }
 ]

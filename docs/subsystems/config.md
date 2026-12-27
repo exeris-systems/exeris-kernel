@@ -339,6 +339,8 @@ not listed here.
 | `telemetry.tracingEnabled`                         | `boolean` | `false`             | ❌ IMMUTABLE | ✅ WIRED    | Enable distributed tracing / OTEL (`TelemetrySettings.tracingEnabled`) |
 | `telemetry.nodeId`                                 | `string`  | `local`             | ❌ IMMUTABLE | ✅ WIRED    | Unique kernel instance identifier (`TelemetrySettings.nodeId`) |
 | `telemetry.region`                                 | `string`  | `default`           | ❌ IMMUTABLE | ✅ WIRED    | Deployment region for distributed tracing (`TelemetrySettings.region`) |
+| `telemetry.traceSamplingRatio`                     | `double`  | `1.0`               | ❌ IMMUTABLE | ✅ WIRED    | Share of locally made trace sampling decisions that come out "sampled", `0.0` to `1.0` (`TelemetrySettings.traceSamplingRatio`). A value that is not a number in that range fails the boot with `EX-CFG-1002` |
+| `telemetry.inboundTracePolicy`                     | `enum`    | `CONTINUE`          | ❌ IMMUTABLE | ✅ WIRED    | What is trusted of an inbound caller's trace context: `CONTINUE`, `TRUSTED` or `RESTART`, in any case (`TelemetrySettings.inboundTracePolicy`, ADR-117). Any other value fails the boot with `EX-CFG-1002` |
 | `bootstrap.healthPort`                             | `int`     | `9090`              | ❌ IMMUTABLE | 🔲 planned  | HTTP health probe port — not yet in `KernelSettings`     |
 | `bootstrap.failFast`                               | `boolean` | `true`              | ❌ IMMUTABLE | 🔲 planned  | FAIL_FAST vs DEGRADE on subsystem init failure           |
 | `network.idleTimeoutMillis`                        | `long`    | `30000`             | ✅ DYNAMIC   | 🔲 planned  | Legacy name; nothing reads it. The wired key is `transport.idleTimeoutMillis` |
