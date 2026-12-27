@@ -218,7 +218,9 @@ routes paying for nothing, this is the clause to revisit first.
     its thread and over the same `PersistenceEngine` instance, run in that transaction. They begin
     and commit nothing.
   - **Rollback-only.** An exception that leaves a joined call dooms the transaction, even if the
-    enclosing callback catches it. There are no savepoints. Retry happens only at the outermost call.
+    enclosing callback catches it. A joined `query` is the exception: only a persistence failure
+    dooms the transaction, and an exception of the callback's own, such as "not found", does not.
+    There are no savepoints. Retry happens only at the outermost call.
   - **Refusal.** A call the transaction cannot honour is refused and leaves it as it was: a stronger
     isolation, a different `StorageContext`, `execute()`, another thread that sees the transaction,
     or a read-write call in a read-only one.

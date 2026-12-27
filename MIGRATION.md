@@ -40,7 +40,9 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
    the condition in SQL (`ON CONFLICT`, `EXISTS`) instead of catching it, or move the call outside
    the transaction. A `40001` or `40P01` is different: the outermost call retries it, also when your
    callback wraps it in a `RuntimeException` of its own, and after the last attempt it throws the
-   `PersistenceProviderException` with your exception suppressed, not your exception.
+   `PersistenceProviderException` with your exception suppressed, not your exception. An exception of
+   your own from a `query()` callback, such as "not found", does not doom the transaction: caught, it
+   does not stop the commit.
 3. **Remove nested calls the transaction cannot honour.** A stronger isolation level, `execute()`, a
    different `StorageContext` (`25001`) and a read-write `executeManaged` in a read-only transaction
    (`25006`) are refused. This includes a `query()` under another `StorageContext`, and any

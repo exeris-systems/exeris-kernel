@@ -135,6 +135,44 @@ class CommunityNestedExecuteManagedIT {
 
     @ParameterizedTest
     @EnumSource(Setting.class)
+    void caughtExceptionOfAQueryCallbackLeavesTheTransactionToCommit(Setting setting) {
+        run(setting, engine, () -> {
+            TransactionalExecutor tx = new TransactionOrchestrator(engine);
+            tx.executeManaged(outer -> {
+                insert(outer, "before");
+                assertThatThrownBy(() -> tx.query(conn -> {
+                    throw new IllegalStateException("not found: " + rows(conn));
+                })).hasMessage("not found: before");
+                insert(outer, "after");
+            });
+        });
+
+        assertThat(committed()).isEqualTo("after,before");
+    }
+
+    /** The callback drops the cause, so only the database knows that the transaction is aborted. */
+    @ParameterizedTest
+    @EnumSource(Setting.class)
+    void statementFailureHiddenByAQueryCallbackIsNotReportedAsCommitted(Setting setting) {
+        run(setting, engine, () -> {
+            TransactionalExecutor tx = new TransactionOrchestrator(engine);
+            assertThatThrownBy(() -> tx.executeManaged(outer -> {
+                insert(outer, "before");
+                assertThatThrownBy(() -> tx.query(conn -> {
+                    try {
+                        return conn.executeUpdate("SELECT 1/0");
+                    } catch (PersistenceProviderException _) {
+                        throw new IllegalStateException("not found");
+                    }
+                })).hasMessage("not found");
+            })).isInstanceOf(PersistenceProviderException.class);
+        });
+
+        assertThat(committed()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Setting.class)
     void refusedCallLeavesTheTransactionToCommit(Setting setting) {
         run(setting, engine, () -> {
             TransactionalExecutor tx = new TransactionOrchestrator(engine);

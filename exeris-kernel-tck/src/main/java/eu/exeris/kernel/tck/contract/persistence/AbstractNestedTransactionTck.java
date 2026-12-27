@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -247,18 +248,50 @@ public abstract class AbstractNestedTransactionTck {
     }
 
     @Test
-    @DisplayName("a caught failure of a joined query() is rollback-only too")
-    void caughtQueryFailureIsRollbackOnly() {
+    @DisplayName("a caught persistence failure of a joined query() is rollback-only, wrapped or not")
+    void caughtQueryPersistenceFailureIsRollbackOnly() {
         TransactionalExecutor tx = createExecutor(engine, 1);
+        PersistenceProviderException failure =
+                PersistenceProviderException.queryFailed("42P01", "forced statement failure", null);
 
-        inEngineScope(engine, () -> assertThatThrownBy(() -> tx.executeManaged(outer -> {
-            writeRow(outer, "outer");
-            assertThatThrownBy(() -> tx.query(conn -> {
-                throw new InnerFailure();
-            })).isInstanceOf(InnerFailure.class);
-        })).isInstanceOf(PersistenceProviderException.class));
+        for (RuntimeException thrown : List.of(failure, new DomainFailure(failure))) {
+            inEngineScope(engine, () -> assertThatThrownBy(() -> tx.executeManaged(outer -> {
+                writeRow(outer, "outer");
+                assertThatThrownBy(() -> tx.query(conn -> {
+                    throw thrown;
+                })).isSameAs(thrown);
+            })).isInstanceOfSatisfying(PersistenceProviderException.class, refused -> {
+                assertThat(refused.rawArgs()[0]).isEqualTo("25P02");
+                assertThat(refused.getCause()).isSameAs(thrown);
+            }));
+        }
 
         assertThat(committed("outer")).isZero();
+    }
+
+    @Test
+    @DisplayName("a caught exception of the callback's own leaves a joined query() committable")
+    void caughtQueryCallbackFailureCommits() {
+        TransactionalExecutor tx = createExecutor(engine, 1);
+        AtomicInteger session = new AtomicInteger();
+
+        inEngineScope(engine, () -> {
+            tx.executeManaged(outer -> {
+                writeRow(outer, "outer");
+                assertThatThrownBy(() -> tx.query(conn -> {
+                    throw new InnerFailure();
+                })).isInstanceOf(InnerFailure.class);
+            });
+            session.set(tx.inReadSession(TransactionIsolation.REPEATABLE_READ, read -> {
+                assertThatThrownBy(() -> tx.query(conn -> {
+                    throw new InnerFailure();
+                })).isInstanceOf(InnerFailure.class);
+                return read.query(conn -> countRows(conn, "outer"));
+            }));
+        });
+
+        assertThat(committed("outer")).isOne();
+        assertThat(session).hasValue(1);
     }
 
     @Test
@@ -268,7 +301,7 @@ public abstract class AbstractNestedTransactionTck {
 
         inEngineScope(engine, () -> assertThatThrownBy(() ->
                 tx.inReadSession(TransactionIsolation.REPEATABLE_READ, session -> {
-                    assertThatThrownBy(() -> tx.query(conn -> {
+                    assertThatThrownBy(() -> tx.inReadSession(read -> {
                         throw new InnerFailure();
                     })).isInstanceOf(InnerFailure.class);
                     return null;

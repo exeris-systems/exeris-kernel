@@ -62,6 +62,9 @@ import java.util.function.Function;
  *       a {@link PersistenceProviderException} with SQLSTATE {@code 25P02} whose cause is that
  *       exception, or, for {@code 40001} and {@code 40P01}, the failure itself. There are no
  *       savepoints, so there is no partial rollback.</li>
+ *   <li>A joined {@code query} is the one exception: a {@link RuntimeException} of the callback's own
+ *       that leaves it, with no {@link PersistenceProviderException} among its causes, does not mark
+ *       the transaction, so a caller that catches it may go on and commit.</li>
  *   <li>Retry happens only at the outermost level, including for a {@code 40001} or
  *       {@code 40P01} that left a joined call and was caught.</li>
  *   <li>Such a {@code 40001} or {@code 40P01} prevails over any {@link RuntimeException} that

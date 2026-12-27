@@ -253,7 +253,7 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         TransactionScope outer = TransactionScope.enclosing(engine);
         if (outer != null) {
             outer.requireReachable(resolveStorageContext());
-            return joinedCall(outer, () -> query.apply(outer.connection()));
+            return joinedQuery(outer, query);
         }
         if (activeReadSessionConnection.isBound()) {
             return query.apply(activeReadSessionConnection.get());
@@ -406,6 +406,21 @@ public final class TransactionOrchestrator implements TransactionalExecutor {
         try {
             work.run(outer.connection());
         } catch (RuntimeException | Error failure) {
+            outer.markRollbackOnly(failure);
+            throw failure;
+        }
+    }
+
+    /** A read whose callback fails for a reason of its own leaves the transaction committable. */
+    private static <T> T joinedQuery(TransactionScope outer, Function<PersistenceConnection, T> query) {
+        try {
+            return query.apply(outer.connection());
+        } catch (RuntimeException failure) {
+            if (TransactionScope.isPersistenceFailure(failure)) {
+                outer.markRollbackOnly(failure);
+            }
+            throw failure;
+        } catch (Error failure) {
             outer.markRollbackOnly(failure);
             throw failure;
         }

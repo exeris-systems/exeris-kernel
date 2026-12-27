@@ -34,6 +34,9 @@ final class TransactionScope implements Runnable {
     private static final String READ_ONLY_SQL_TRANSACTION = "25006";
     private static final String IN_FAILED_SQL_TRANSACTION = "25P02";
 
+    /** Ends the walk over a cause chain that loops. */
+    private static final int MAX_CAUSE_DEPTH = 64;
+
     private static final ScopedValue<TransactionScope> ACTIVE = ScopedValue.newInstance();
 
     private final PersistenceEngine engine;
@@ -183,6 +186,21 @@ final class TransactionScope implements Runnable {
         if (rollbackCause == null || !isRetryable(rollbackCause) && isRetryable(failure)) {
             rollbackCause = failure;
         }
+    }
+
+    /**
+     * Whether {@code failure} is a persistence failure or was caused by one. A callback may wrap the
+     * failure of a statement, and the database has aborted the transaction all the same.
+     */
+    /* default */ static boolean isPersistenceFailure(Throwable failure) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (current instanceof PersistenceProviderException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     /**
