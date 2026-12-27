@@ -16,7 +16,7 @@ status: active
 | **Date**       | 2026-05-02                                                                             |
 | **Driven By**  | ADR-007 (next-gen runtime), ADR-008 (open-core), `docs/subsystems/flow.md`, `docs/subsystems/events.md`, ROADMAP DIST-301 |
 | **Compliance** | [Strategic Pillar: Distributed Saga Recovery](../whitepaper.md)                        |
-| **Amended**    | 2026-10-27 — a finished instance keeps its row; retention belongs to the binder (A1)   |
+| **Amended**    | 2026-10-27 — a finished instance keeps its row; retention belongs to the binder (A1); 2026-12-27 — a lease joins the version, and boot loads no idle parked rows (A2) |
 
 ## 1) Context and Problem Statement
 - Single-node `FlowEngine` already supports PARK/WAKE recovery via `FlowSnapshotStore` (in-memory) and choreography wake via the in-memory parked-instance index.
@@ -128,3 +128,16 @@ inter-engine ownership fence would act on; that fence is not decided here.
 unbounded engine and `RestartUnderLoad` expects the `COMPLETED` row; a binding overrides
 `createBoundedEngine(int)`. `AbstractDistributedFlowSnapshotStoreTck` keeps checking that a store
 accepts and returns a terminal snapshot as written.
+
+### A2 (2026-12-27, 1.0) — a lease joins the version, and boot loads no idle parked rows
+
+Decided with [ADR-116](ADR-116-durable-flow-across-a-restart.md), for a store that supports durable
+execution. A store that does not keeps §5 and §6 as written.
+
+1. **§5.** The version check stays. A row also carries an owner and a lease, and only the owner
+   executes the instance and writes its state. This is the inter-engine fence A1 leaves undecided.
+2. **§6, startup.** The engine no longer enumerates every parked instance and rehydrates its wake
+   routing. A sweep claims the rows that have something to do: an interrupted run, a recorded wake or
+   a due time. A parked row with nothing due stays in the store until a wake loads it.
+3. **§6, timeout.** Suspended time does not count against the flow timeout. A wake is compared with
+   the deadline after that time has been added.
