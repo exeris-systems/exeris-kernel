@@ -14,6 +14,7 @@ import eu.exeris.kernel.spi.transport.StreamPriority;
 import eu.exeris.kernel.spi.transport.TransportStream;
 
 import java.util.Objects;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 
 /**
@@ -92,19 +93,6 @@ import java.util.function.Function;
 @SuppressWarnings("PMD.CyclomaticComplexity")
 public final class PaqsScheduler implements AutoCloseable {
 
-    private static final System.Logger LOG = System.getLogger(PaqsScheduler.class.getName());
-    /**
-     * Spins to take before the drain loop starts yielding instead.
-     *
-     * <p>Not configurable, and named here because it has twice been catalogued as a PAQS
-     * operational limit alongside the admission ceiling. It is not one. It is reachable only from
-     * {@link #close()}, it decides nothing about which streams are served, and its whole effect is
-     * how a shutdown that is already waiting spends the CPU it is waiting on — bounded above by
-     * {@link #DRAIN_DEADLINE_NANOS}, which is itself deliberately fixed. A key here would publish a
-     * knob whose only setting is how hot the last few milliseconds of shutdown run.
-     */
-    private static final long SPIN_THRESHOLD = 10_000L;
-
     /**
      * Hard ceiling on the drain, after which shutdown proceeds regardless.
      *
@@ -117,10 +105,30 @@ public final class PaqsScheduler implements AutoCloseable {
      * an application defect, and SIGKILL is the correct answer to it.
      *
      * <p>Not configurable. The drain waits on streams being <em>served</em> rather than
-     * open, so a normal shutdown ends in milliseconds and this bound is only reached when a handler
-     * will not return. Adding a knob would invite tuning it in place of fixing that.
+     * open, so an open but idle stream does not hold it to this bound. A handler that will not return
+     * does, as does a transport that applies the same bound to a peer not taking its response. Adding
+     * a knob would invite tuning it in place of fixing the handler.
      */
-    private static final long DRAIN_DEADLINE_NANOS = 60_000_000_000L;
+    public static final long DRAIN_DEADLINE_NANOS = 60_000_000_000L;
+
+    private static final System.Logger LOG = System.getLogger(PaqsScheduler.class.getName());
+    /**
+     * Spins to take before the drain loop starts parking instead.
+     *
+     * <p>Not configurable, and named here because it has twice been catalogued as a PAQS
+     * operational limit alongside the admission ceiling. It is not one. It is reachable only from
+     * {@link #close()}, it decides nothing about which streams are served, and its whole effect is
+     * how a shutdown that is already waiting spends the CPU it is waiting on — bounded above by
+     * {@link #DRAIN_DEADLINE_NANOS}, which is itself deliberately fixed. A key here would publish a
+     * knob whose only setting is how hot the last few milliseconds of shutdown run.
+     */
+    private static final long SPIN_THRESHOLD = 10_000L;
+
+    private static final long MIN_DRAIN_PARK_NANOS = 50_000L;
+
+    /** Longest single park, which bounds how late the drain notices the last stream finishing. */
+    private static final long MAX_DRAIN_PARK_NANOS = 10_000_000L;
+
     private static final String PHASE_HANDLER = "HANDLER";
 
     private final AdmissionController admissionController;
@@ -296,8 +304,9 @@ public final class PaqsScheduler implements AutoCloseable {
      * <p>Waits on {@link DrainCoordinator#busyStreams()} rather than the {@link AdmissionController}'s
      * active count: the latter counts open streams, and a keep-alive connection stays open with
      * nothing in flight for as long as its peer holds it, so waiting on it burned the whole deadline.
-     * Applies a spin-then-yield backoff to avoid burning CPU, and enforces a hard timeout so shutdown
-     * stays operationally safe even if a handler misbehaves.
+     * Spins briefly and then parks for doubling intervals, so that a long wait costs next to no CPU, and
+     * enforces a hard timeout so shutdown stays operationally safe even if a handler misbehaves. An
+     * interrupt does not cut the drain short; the thread's interrupt status is restored on return.
      */
     @Override
     public void close() {
@@ -315,6 +324,8 @@ public final class PaqsScheduler implements AutoCloseable {
 
         final long deadlineNanos = System.nanoTime() + DRAIN_DEADLINE_NANOS;
         long spins = 0L;
+        long parkNanos = MIN_DRAIN_PARK_NANOS;
+        boolean interrupted = false;
         // Waits on streams being SERVED, not on streams being OPEN. A stream is busy from the moment
         // it starts and only a protocol that knows it is between requests reports otherwise, so a raw
         // handler still gets the full drain while an idle keep-alive connection stops holding it.
@@ -340,8 +351,14 @@ public final class PaqsScheduler implements AutoCloseable {
                 Thread.onSpinWait();
                 spins++;
             } else {
-                Thread.yield();
+                LockSupport.parkNanos(this, parkNanos);
+                parkNanos = Math.min(parkNanos * 2, MAX_DRAIN_PARK_NANOS);
+                // Cleared so the next park blocks; restored once the drain is over.
+                interrupted |= Thread.interrupted();
             }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

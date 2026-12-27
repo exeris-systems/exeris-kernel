@@ -801,8 +801,8 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 | Scenario               | Community (TCP)                                     |
 |:-----------------------|:----------------------------------------------------|
 | **PAQS load shed**     | `FIN` (graceful close) — no response is written; the client sees the connection end, not a status |
-| **Graceful shutdown**  | `FIN` after drain timeout — no forced `RST`         |
-| **Hard shutdown timeout** | `FIN` — the coordinator seals unconditionally at 60 s and remaining streams close through the same `stream.close()` teardown as any other close, best-effort flush and all; no `reset()`/`RST` call sites exist on this path |
+| **Graceful shutdown**  | `FIN` once no stream is busy and no stream holds queued writes, then input is discarded until the peer ends or a bound passes (lingering close) |
+| **Hard shutdown timeout** | `FIN` — the coordinator seals unconditionally at 60 s and remaining streams close through `stream.close()`. A stream that still holds queued writes then is reset (`RST`, queued writes abandoned), because no reactor is left to finish its close |
 | **`TransportStream.reset(long)`** | `RST` (abortive) — `SO_LINGER 0` then close; queued writes abandoned (no drain wait) |
 | **Unrecoverable outbound-write failure** | `RST` (abortive) — queued writes abandoned so teardown cannot hang |
 
@@ -810,9 +810,9 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 > side, which may interrupt in-flight retries and force the client to reconnect. `FIN` is the ordinary
 > end of a stream: it carries no status, because no transport-level path in the kernel answers with one
 > (ADR-081 §2), but it does not discard anything the peer was already sent.
-> `RST` is reserved for the two abortive primitives above — `reset(long)` and a failed outbound write —
-> never for the drain deadline itself: `NativeTcpCarrier.closeSelectorAndChannels()`, run whether the
-> drain finished cleanly or hit its 60 s deadline, calls every remaining stream's ordinary `close()`.
+> `RST` is reserved for abandoning queued writes: `reset(long)`, a failed outbound write, and a stop
+> whose deadline passed with writes still queued. Teardown otherwise calls every remaining stream's
+> ordinary `close()`.
 >
 > **`reset(long)` vs `close()`:** `close()` is a graceful end-of-stream (`FIN`, drains queued writes);
 > `reset(long)` is the deliberate abortive primitive (`RST`, abandons queued writes) — the SPI's
@@ -827,13 +827,72 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 
 1. **Close ingress** — the listening channel closes and the acceptor joins. No new connections; the
    reactors keep serving the ones already admitted.
-2. **Drain** — `PaqsScheduler.close()` marks the engine draining and waits for the count of **busy**
-   streams to reach zero, under its 60-second hard deadline. The reactors are deliberately still
-   looping here, so a handler that completes during the drain can still have its response flushed.
+2. **Drain** — three waits under one 60-second hard deadline, with the reactors deliberately still
+   looping so responses are flushed:
+   - `PaqsScheduler.close()` marks the engine draining and waits for the count of **busy**
+     streams to reach zero. The waiting thread spins briefly and then parks for doubling intervals of
+     up to 10 ms.
+   - The carrier then parks until no stream holds queued writes. A protocol is done with a response
+     once it has queued it, which for a slow reader is well before the socket has taken it. A peer
+     that has gone fails the send, which discards its queue. A peer that stays and does not read holds
+     the stop until the deadline, or until the idle timeout reclaims the connection. With nothing
+     queued this wait ends at once.
+   - The carrier then closes every stream through a **lingering close** (below) and parks until each
+     has released its socket.
+
+   An interrupt does not shorten any wait; the interrupt status is restored afterwards.
 3. **Teardown** — reactors are woken and joined, then the selector and all remaining channels close.
    The carrier's channel registry is sealed in the same step that takes the set of channels to
    close, so an outbound `connect` still in flight is either in that set or is refused its
    registration (`Engine is not running`) and closes its own stream, socket and TLS engine.
+
+**Lingering close.** An empty queue means the socket has taken the bytes, not that the peer has, and
+closing a socket that holds unread input, or receives input afterwards, makes the kernel answer with a
+`RST` and drop what its send buffer still holds. So once a stream of a stopping carrier with nothing
+queued is closed, whether by the drain or by its protocol, it is closed to the application at once but
+keeps its socket (`NativeTcpStreamLinger`): TLS sends `close_notify` (best effort: a full send buffer
+drops it), the output is half-closed, and the reactor reads and discards whatever arrives, unbuffered
+and never handed to a handler. A stream that has sent no application byte, or whose peer's end was
+already observed, does not linger.
+
+When the socket is released depends on whether the kernel's count of unacknowledged bytes in the send
+buffer (`ioctl(SIOCOUTQ)`) can be read. Reading it takes **Linux** and both
+`--add-opens java.base/sun.nio.ch=ALL-UNNAMED` and `--add-opens java.base/java.io=ALL-UNNAMED`, which
+are off on a plain JVM. In both modes the peer ending its side releases the socket (a client that closes
+on `FIN` or `GOAWAY` costs a round trip), and the 60 s drain deadline releases whatever is left. The
+bounds are fixed.
+
+**Count known.** The first of these also releases it:
+
+| Condition | What it covers |
+|:--|:--|
+| send buffer empty and no byte moved either way for 1 s | a peer that stays open, as a pooled client or an HTTP/2 peer that ignores `GOAWAY` may: it costs the stop up to 1 s. A connection already quiet that long is released at once; for HTTP/2 the quiet starts at the drain's `GOAWAY` |
+| send buffer empty for 10 s | a peer that stays open and keeps sending |
+
+While the count holds response bytes the socket is not released before the drain deadline, however long
+the peer pauses, so a reader that stops and later returns flow-control credit still gets the whole
+response. The price is that a peer that never reads what the socket holds makes the stop take the whole
+60 s, which is longer than a container runtime's usual grace period.
+
+**Count unknown.** Unknown never means empty, so neither bound above applies. The socket is released
+once no byte has moved in either direction for 10 s; a connection already quiet that long is released at
+once. The remaining limits:
+
+- a peer that sends nothing for more than 10 s and then sends while part of the response is unread can
+  be truncated, however steadily it reads: a paused reader, or an HTTP/2 client with a large window that
+  returns credit rarely;
+- a connection that has just answered and whose peer stays open costs the stop up to 10 s. For HTTP/2
+  the quiet starts at the drain's `GOAWAY`, so this holds however long the connection was idle before;
+- a peer that keeps sending, with no 10 s gap, is held to the drain deadline.
+
+**What the drain does not cover.** No count shows what the peer's application has read. Releasing a
+socket and then receiving input on it draws a `RST`, and the peer's stack may discard what it had not
+read. With a known count that can happen to three readers: one that has everything delivered, leaves
+part of it unread and sends again only after more than 1 s of quiet; one still sending when the 10 s
+bound releases the socket; and one not finished when the drain deadline releases it. With an unknown
+count it can happen to a peer that sends again after more than 10 s of sending nothing, and to one not
+finished at the deadline.
+A client-only carrier has no drain, so its streams do not linger.
 
 **Observing zero and committing to teardown are one step.** `DrainCoordinator.sealIfIdle()` is a
 compare-and-set on the busy count, not a read followed by a decision. Read as two steps, a request that
@@ -880,7 +939,21 @@ A stream is **busy from the moment it starts** and stays busy unless its protoco
 obvious one: counting only work a protocol explicitly declares means a protocol that declares nothing
 looks finished, so teardown severs a handler still writing its response — the very regression the
 phase order above exists to prevent. A raw `StreamHandler` therefore keeps the full drain; only a
-codec that knows it is parked between requests — the HTTP/1.1 keep-alive loop — reports idle.
+codec that knows it is between units of work reports idle:
+
+- **HTTP/1.1** — the keep-alive loop, while it waits for a further request on a connection that has
+  had one. How long the earlier requests took to arrive or be served makes no difference. A
+  connection that has sent nothing, or only part of its first request, stays busy.
+- **HTTP/2** — the connection, while its frame loop waits with no frame or request part-way in and no
+  response stream still held. A request being served, a body still arriving, and a stream route or
+  flow-controlled response that has not finished each keep it busy.
+
+An HTTP/2 connection that is idle when the drain begins, or becomes idle during it, is sent
+`GOAWAY(NO_ERROR)` naming the last processed stream before it is reported idle. A protocol whose
+thread is parked on the peer learns of the drain through `StreamWork.onDrain(Runnable)`, which
+`markDraining()` runs on the stopping thread; the hook must not wait on the peer. A stream opened
+after that `GOAWAY` is not served: the connection ends and the peer may retry it. A connection that
+always has a stream open gets no `GOAWAY` and holds the drain to its deadline.
 
 **The 60-second deadline is longer than the platform's, on purpose.** A container runtime's default
 grace period is shorter — thirty seconds on Kubernetes — so a drain that ran to this deadline would be
@@ -890,11 +963,14 @@ strand a request still being served. A shorter kernel deadline would make the ke
 while the platform still had time to spare, and it would do so silently. Above it, the platform stays
 the authority.
 
-Since the busy/open separation above, a normal shutdown ends in milliseconds and this bound is reached
-only when a handler will not return — an application defect, for which SIGKILL is the right answer.
-It is therefore **not configurable**; a knob here would be tuned in place of fixing the handler. An
-idle-connection reaper, which would let the drain close connections parked past a threshold rather
-than waiting on them, is a separate question and is not implemented.
+Since the busy/open separation above, idle connections do not hold the drain to this bound: a shutdown
+whose peers close when told ends within a round trip, and one HTTP/2 or keep-alive peer that stays open
+and sends nothing adds up to 1 s where the send buffer can be read and up to 10 s where it cannot. One
+that stays open and keeps sending, as with periodic `PING` frames, adds up to 10 s in the first case and
+is held to the deadline in the second. The bound is reached
+when a handler will not return, which is an application defect for which SIGKILL is the right answer, or
+in the cases the lingering close above holds a socket for: a peer that does not take a response already
+sent to it (count known), or one that keeps sending (count unknown). It is **not configurable**.
 
 **`Connection: close` while draining.** A response encoded after the drain has begun carries it,
 whatever the request asked for. Without it a well-behaved peer has no way to learn it should release a
@@ -908,8 +984,9 @@ let go is the one already in flight when shutdown began; answered at parse time 
 pre-shutdown answer, so the peer keeps a connection it will never be asked about again.
 
 **Telemetry.** `CommunityTransportDrainEvent` (JFR `eu.exeris.kernel.transport.CommunityTransportDrain`)
-records `busyAtStart`, `busyRemaining`, `openAtStart` and duration. A non-zero `busyRemaining` means
-the deadline fired while work was still in flight — the signal that in-flight work was severed, and
+records `busyAtStart`, `busyRemaining`, `openAtStart`, `queuedRemaining` and duration. A non-zero
+`queuedRemaining` counts the streams whose queued writes were abandoned at the deadline. A non-zero
+`busyRemaining` means the deadline fired while work was still in flight — the signal that in-flight work was severed, and
 the number to tune `terminationGracePeriodSeconds` against. `openAtStart` is reported for context: it
 is the number the drain waited on before 0.11, and the gap between it and `busyAtStart` is exactly the
 idle connections that used to hold shutdown open.
@@ -972,7 +1049,7 @@ for client IP preservation behind load balancers (HAProxy, NGINX, AWS NLB, GCP L
 | `CommunityAcceptFaultEvent` | `eu.exeris.kernel.transport.CommunityAcceptFault` | Setting up an accepted connection threw; carries the exception class, never its message |
 | `CommunityAcceptRetryEvent` | `eu.exeris.kernel.transport.CommunityAcceptRetry` | `accept()` itself threw and the acceptor pauses and retries; carries the streak and the backoff |
 | `CommunityReactorDispatchFaultEvent` | `eu.exeris.kernel.transport.CommunityReactorDispatchFault` | Unrecoverable per-stream fault caught in the reactor select loop, answered by abortive teardown; carries the exception class, never its message |
-| `CommunityTransportDrainEvent` | `eu.exeris.kernel.transport.CommunityTransportDrain` | Graceful-shutdown drain: `busyAtStart`, `busyRemaining`, `openAtStart` and duration |
+| `CommunityTransportDrainEvent` | `eu.exeris.kernel.transport.CommunityTransportDrain` | Graceful-shutdown drain: `busyAtStart`, `busyRemaining`, `openAtStart`, `queuedRemaining` and duration |
 | `TransportTlsDeclinedEvent` | `eu.exeris.kernel.transport.TransportTlsDeclined` | A listener configured with certificate and key bound plaintext because `-Dexeris.transport.tls=false` declined TLS |
 | `TransportTlsClientPostureEvent` | `eu.exeris.kernel.transport.TransportTlsClientPosture` | Once per `CLIENT` or `DUAL` carrier: whether its outbound connections verify TLS, dial plaintext or are refused (`posture`), the trust's origin (`trustSource`), `configBound`, and OpenSSL's effective `defaultCertFile`/`defaultCertDir` and `defaultTrustPresent` |
 
@@ -1092,7 +1169,7 @@ into it for `closeKeyStream`, `readIngress`, `flushStream` and stream resolution
 Alongside it, `NativeTcpSocketBackend` / `NativeTcpSocketProbe` now hold the FFM socket-backend
 selection and validation responsibility line, `ChannelRuntimeRegistry` holds channel/stream/owner
 bookkeeping, and on the stream side `NativeTcpStreamPendingWrite`, `NativeTcpStreamConsumerGate`, `NativeTcpStreamRegistrationGate` and
-`NativeTcpStreamPlainSocketIo`, `NativeTcpStreamTeardown`, `NativeTcpStreamTlsDrain`, `NativeTcpStreamTlsHandshake` and `NativeTcpStreamWriteBound` have been split out of what was one file. `registerAndHandshakeConnection`
+`NativeTcpStreamPlainSocketIo`, `NativeTcpStreamTeardown`, `NativeTcpStreamLinger`, `NativeTcpStreamLingerBounds`, `NativeTcpStreamTlsDrain`, `NativeTcpStreamTlsHandshake` and `NativeTcpStreamWriteBound` have been split out of what was one file. `registerAndHandshakeConnection`
 below is `registerConnection` in the current source. Whether this extraction was driven by the
 per-reactor idle-reaper state introduced in 0.12 (`NativeTcpIdleReaper`, which needed a natural
 per-reactor owner) or by the general pressure below has not been confirmed against a PR history for

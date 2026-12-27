@@ -245,6 +245,14 @@ final class Http2SessionContext implements AutoCloseable {
         return assembler.isAwaitingContinuation();
     }
 
+    /**
+     * Whether no request is part-way in: no body still arriving, no header block awaiting its
+     * CONTINUATION and no {@code h2c} upgrade request waiting to be served.
+     */
+    /* default */ boolean holdsNoRequest() {
+        return requestStreams.isEmpty() && !assembler.isAwaitingContinuation() && pendingUpgrade == null;
+    }
+
     /* default */ void setPendingEndStream(boolean endStream) {
         this.pendingEndStream = endStream;
     }

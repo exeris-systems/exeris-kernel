@@ -231,8 +231,7 @@ public final class CommunityHttpRequestProcessor {
         // !rearmed branch below then drops its request after reading it in full — no response at
         // all, on a request that arrived before the drain. The comment there about the peer having
         // been told to close describes a later iteration; there is no previous response here.
-        boolean parkedBetweenRequests = state.totalRequestCount() > 0;
-        if (parkedBetweenRequests) {
+        if (state.hasServedRequest()) {
             markIdle();
         }
         ReadResult readResult;

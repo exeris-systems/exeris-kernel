@@ -191,6 +191,8 @@ public final class NativeTcpCarrier implements TransportEngine {
     @SuppressWarnings("java:S3077") // safe publication; the referent owns its thread-safety
     private volatile MemoryMaintenanceTask watermarkRefresh;
     private volatile long watermarkRefreshIntervalMs = WATERMARK_REFRESH_INTERVAL_MS;
+    /** The drain's deadline, counted from its start, as it applies to queued writes and lingering sockets. */
+    private volatile long drainDeadlineNanos = PaqsScheduler.DRAIN_DEADLINE_NANOS;
     private final List<NativeTcpReactor> reactors = new ArrayList<>();
     private final AtomicInteger nextReactorIndex = new AtomicInteger(0);
 
@@ -332,12 +334,13 @@ public final class NativeTcpCarrier implements TransportEngine {
      * Graceful stop per the {@code TransportEngine.stop()} contract: stop accepting, drain in-flight
      * streams for a bounded period, then force-close whatever is left.
      *
-     * <p>The drain machinery is {@link PaqsScheduler#close()} — it waits for the admission
-     * controller's active-stream count to reach zero under a 60-second hard deadline. The three
-     * phases below run in a load-bearing order: draining must happen while the reactors are still
-     * serving, not after teardown — a response flushed once the sockets are already closed reaches
-     * no peer, so the client sees the connection close with no reply and, if idempotent, retries
-     * into a listener that is already gone.
+     * <p>The drain is {@link NativeTcpCarrierDrain#await}: no stream busy, then no stream holding
+     * queued writes, then every socket released by its lingering close, under one 60-second hard
+     * deadline. The three phases below run in a load-bearing order: draining must happen while the
+     * reactors are still serving, not after teardown — a
+     * response flushed once the sockets are already closed reaches no peer, so the client sees the
+     * connection close with no reply and, if idempotent, retries into a listener that is already
+     * gone.
      *
      * <p>Ingress closes first, the reactors stay up to carry responses out, the drain runs while
      * they can still flush, and only then does anything get torn down.
@@ -376,24 +379,7 @@ public final class NativeTcpCarrier implements TransportEngine {
             }
 
             // Phase 2 — drain in-flight streams while the write path is still alive.
-            long drainStartNanos = System.nanoTime();
-            PaqsScheduler localPaqs = paqs;
-            int openAtStart = paqsActiveStreams();
-            int busyAtStart = localPaqs == null ? 0 : localPaqs.drainCoordinator().busyStreams();
-            if (localPaqs != null) {
-                localPaqs.close();
-            }
-            // busyAtSeal(), not busyStreams(): close() always leaves the coordinator sealed, and a
-            // sealed count reads as 0 by design, so asking after the fact reported "nothing was left
-            // behind" even when the 60s deadline had just abandoned live streams. The coordinator
-            // records what it discarded at the moment it sealed.
-            int busyRemaining = localPaqs == null ? 0 : localPaqs.drainCoordinator().busyAtSeal();
-            CommunityTransportDrainEvent.emit(
-                    engineName(),
-                    busyAtStart,
-                    busyRemaining,
-                    openAtStart,
-                    System.nanoTime() - drainStartNanos);
+            NativeTcpCarrierDrain.await(paqs, engineName(), runtimeByChannel.values(), drainDeadlineNanos);
         } finally {
             // Phase 3 — the drain is over by completion, by deadline, or by a throw above; either way
             // the loops come down. In a finally because `draining` is this method's own re-entry
@@ -423,11 +409,6 @@ public final class NativeTcpCarrier implements TransportEngine {
         if (refresh != null) {
             refresh.stop();
         }
-    }
-
-    private int paqsActiveStreams() {
-        PaqsScheduler localPaqs = paqs;
-        return localPaqs == null ? 0 : localPaqs.admissionController().activeStreamCount();
     }
 
     /**
@@ -677,6 +658,17 @@ public final class NativeTcpCarrier implements TransportEngine {
             throw new IllegalArgumentException("intervalMs must be > 0");
         }
         this.watermarkRefreshIntervalMs = intervalMs;
+    }
+
+    /** Test seam: the deadline for queued writes and lingering sockets; refused once running. */
+    /* default */ void drainDeadlineNanos(long nanos) {
+        if (running.get()) {
+            throw new IllegalStateException("Cannot change the drain deadline after start()");
+        }
+        if (nanos <= 0) {
+            throw new IllegalArgumentException("nanos must be > 0");
+        }
+        this.drainDeadlineNanos = nanos;
     }
 
     /** The level the admission arbiter reads; {@code NORMAL} before the first server start. */
@@ -1466,7 +1458,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         // Sealed in the same step as the snapshot, so a connect still in flight is either in it or
         // refused its registration, and closes its own stream.
         for (ChannelRuntimeRegistry.ChannelRuntimeState runtime : channelRuntimeRegistry.sealAndSnapshot()) {
-            runtime.stream().close();
+            NativeTcpCarrierDrain.closeStream(runtime.stream());
         }
         runtimeByChannel.clear();
         streamByChannel.clear();

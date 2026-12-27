@@ -7,6 +7,7 @@ package eu.exeris.kernel.community.http;
 import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
 import eu.exeris.kernel.core.http.hpack.HpackDecoder;
 import eu.exeris.kernel.core.http.hpack.HpackDynamicTable;
+import eu.exeris.kernel.core.http.http2.Http2FlowController;
 import eu.exeris.kernel.core.http.http2.Http2Settings;
 import eu.exeris.kernel.spi.http.StreamEvent;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
@@ -23,6 +24,7 @@ import java.io.OutputStream;
 import java.lang.foreign.MemorySegment;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
@@ -63,6 +66,7 @@ final class Http2TestClient implements AutoCloseable {
     private static final long OBSERVE_TIMEOUT_MILLIS = 25_000L;
     private static final long CONNECT_TIMEOUT_MILLIS = 5_000L;
     private static final long PARK_SLICE_MILLIS = 5L;
+    private static final int SLOW_RECEIVE_BUFFER_BYTES = 32 * 1024;
     private static final int GRANT_THRESHOLD_BYTES = 1_024;
     private static final int TYPE_DATA = 0x0;
     private static final int TYPE_HEADERS = 0x1;
@@ -91,14 +95,19 @@ final class Http2TestClient implements AutoCloseable {
     private final List<StreamEvent> events = new ArrayList<>();
     private final AtomicBoolean stalled = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
+    private final AtomicBoolean closeOnEnd = new AtomicBoolean();
     private final HpackDecoder decoder = new HpackDecoder(new HpackDynamicTable(4096), ALLOCATOR, 65_536, 65_536);
     private final StringBuilder pending = new StringBuilder();
     private volatile boolean endOfStream;
     private volatile int resetCode = -1;
     private volatile boolean goAway;
+    private volatile int goAwayLastStreamId = -1;
     private volatile List<Map.Entry<String, String>> head;
     private String upgradeHead;
     private final AtomicLong ungranted = new AtomicLong();
+    private final AtomicLong bodyBytes = new AtomicLong();
+    private volatile boolean connectionEnded;
+    private final AtomicInteger headCount = new AtomicInteger();
     private int cursor;
     private Thread reader;
 
@@ -125,6 +134,145 @@ final class Http2TestClient implements AutoCloseable {
         } catch (IOException ex) {
             throw new IllegalStateException("Unable to connect the HTTP/2 test client", ex);
         }
+    }
+
+    /**
+     * Connects in cleartext with a small receive buffer and the largest stream and connection windows,
+     * requests {@code path}, and reads nothing until {@link #startReading()}. It returns no flow-control
+     * credit, as a client whose window is far from spent does not.
+     *
+     * @param port the server's port on the loopback
+     * @param path the request path
+     * @return a client that is not yet reading
+     */
+    static Http2TestClient connectSlowReader(int port, String path) {
+        try {
+            Socket socket = new Socket();
+            socket.setReceiveBufferSize(SLOW_RECEIVE_BUFFER_BYTES);
+            socket.connect(new InetSocketAddress("127.0.0.1", port), (int) CONNECT_TIMEOUT_MILLIS);
+            return beginSlow(socket, path, "http");
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to connect the slow HTTP/2 test client", ex);
+        }
+    }
+
+    /**
+     * The TLS form of {@link #connectSlowReader(int, String)}.
+     *
+     * @param port  the server's port on the loopback
+     * @param trust the context that trusts the server's certificate
+     * @param path  the request path
+     * @return a client that is not yet reading
+     */
+    static Http2TestClient connectSlowReaderTls(int port, SSLContext trust, String path) {
+        try {
+            SSLSocket socket = (SSLSocket) trust.getSocketFactory().createSocket();
+            socket.setReceiveBufferSize(SLOW_RECEIVE_BUFFER_BYTES);
+            socket.connect(new InetSocketAddress("127.0.0.1", port), (int) CONNECT_TIMEOUT_MILLIS);
+            SSLParameters parameters = socket.getSSLParameters();
+            parameters.setApplicationProtocols(new String[] {"h2"});
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            socket.setSSLParameters(parameters);
+            socket.startHandshake();
+            return beginSlow(socket, path, "https");
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to connect the slow HTTP/2 TLS test client", ex);
+        }
+    }
+
+    private static Http2TestClient beginSlow(Socket socket, String path, String scheme) throws IOException {
+        Http2TestClient client = new Http2TestClient(socket, 1);
+        client.stalled.set(true);
+        OutputStream out = socket.getOutputStream();
+        synchronized (client.writeLock) {
+            out.write(PREFACE);
+            writeFrame(out, TYPE_SETTINGS, 0, 0, settingsPayload(Integer.MAX_VALUE));
+            writeFrame(out, TYPE_WINDOW_UPDATE, 0, 0,
+                    int32(Integer.MAX_VALUE - Http2FlowController.DEFAULT_WINDOW_SIZE));
+            writeFrame(out, TYPE_HEADERS, FLAG_END_STREAM | FLAG_END_HEADERS, 1, requestBlock(scheme, path));
+            out.flush();
+        }
+        return client;
+    }
+
+    /** Starts the reader of a slow client, which from here on returns credit for what it reads. */
+    void startReadingAndReturningCredit() {
+        stalled.set(false);
+        startReading();
+    }
+
+    /** Makes the client close its socket once it has seen the server end the connection, as a pool does. */
+    void closeWhenConnectionEnds() {
+        closeOnEnd.set(true);
+    }
+
+    /**
+     * Returns the bytes that open HTTP/2 by prior knowledge and request {@code path} on stream 1.
+     *
+     * @param path the request path
+     * @return preface, SETTINGS and HEADERS
+     */
+    static byte[] prefaceAndRequest(String path) {
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            out.write(PREFACE);
+            writeFrame(out, TYPE_SETTINGS, 0, 0, settingsPayload(Http2FlowController.DEFAULT_WINDOW_SIZE));
+            writeFrame(out, TYPE_HEADERS, FLAG_END_STREAM | FLAG_END_HEADERS, 1, requestBlock("http", path));
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to encode the preface", ex);
+        }
+    }
+
+    /** Starts the reader of a client built by {@link #connectSlowReader(int, String)}. */
+    void startReading() {
+        reader = Thread.ofPlatform().daemon(true).name("h2-test-client").start(this::readLoop);
+    }
+
+    /**
+     * Sends a request on a further stream.
+     *
+     * @param streamId the new stream's id
+     * @param path     the request path
+     */
+    void sendRequest(int streamId, String path) {
+        try {
+            write(socket.getOutputStream(), TYPE_HEADERS, FLAG_END_STREAM | FLAG_END_HEADERS, streamId,
+                    requestBlock("http", path));
+        } catch (IOException _) {
+            // The connection is gone; the observation that follows reports it.
+        }
+    }
+
+    /**
+     * Returns the DATA bytes received on the request stream.
+     *
+     * @return the count
+     */
+    long bodyBytes() {
+        return bodyBytes.get();
+    }
+
+    /**
+     * Waits until the reader has seen the connection end.
+     *
+     * @return {@code true} once the connection has ended
+     */
+    boolean awaitConnectionEnd() {
+        long deadline = System.currentTimeMillis() + OBSERVE_TIMEOUT_MILLIS;
+        while (!connectionEnded && System.currentTimeMillis() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(PARK_SLICE_MILLIS));
+        }
+        return connectionEnded;
+    }
+
+    /**
+     * Returns how many response heads have arrived, on any stream.
+     *
+     * @return the count
+     */
+    int headCount() {
+        return headCount.get();
     }
 
     /**
@@ -224,6 +372,19 @@ final class Http2TestClient implements AutoCloseable {
             }
         } catch (IOException | RuntimeException _) {
             // Disconnect or read interrupted: end of stream is only set by a clean END_STREAM.
+        } finally {
+            connectionEnded = true;
+            if (closeOnEnd.get()) {
+                closeQuietly();
+            }
+        }
+    }
+
+    private void closeQuietly() {
+        try {
+            socket.close();
+        } catch (IOException _) {
+            // Already gone.
         }
     }
 
@@ -245,21 +406,27 @@ final class Http2TestClient implements AutoCloseable {
         } else if (type == TYPE_PING && (flags & FLAG_ACK) == 0) {
             write(out, TYPE_PING, FLAG_ACK, 0, payload);
         } else if (type == TYPE_GOAWAY) {
+            goAwayLastStreamId = ByteBuffer.wrap(payload).getInt() & 0x7FFF_FFFF;
             goAway = true;
         } else if (type == TYPE_RST_STREAM && streamId == requestStreamId) {
             resetCode = ((payload[0] & 0xFF) << 24) | ((payload[1] & 0xFF) << 16)
                     | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF);
-        } else if (type == TYPE_HEADERS && streamId == requestStreamId) {
+        } else if (type == TYPE_HEADERS) {
+            // Every block goes through the decoder: the dynamic table is the connection's, not the stream's.
             List<Map.Entry<String, String>> fields = new ArrayList<>();
             decoder.decode(MemorySegment.ofArray(payload), 0, payload.length,
                     (name, value, sensitive) -> fields.add(Map.entry(name, value)));
-            head = List.copyOf(fields);
+            headCount.incrementAndGet();
+            if (streamId == requestStreamId) {
+                head = List.copyOf(fields);
+            }
         } else if (type == TYPE_DATA && streamId == requestStreamId) {
             onData(out, flags, payload);
         }
     }
 
     private void onData(OutputStream out, int flags, byte[] payload) throws IOException {
+        bodyBytes.addAndGet(payload.length);
         pending.append(new String(payload, StandardCharsets.UTF_8));
         cursor = drainEvents();
         if (cursor > 0) {
@@ -412,6 +579,19 @@ final class Http2TestClient implements AutoCloseable {
      */
     boolean goAwayReceived() {
         return goAway;
+    }
+
+    /**
+     * Waits for a GOAWAY.
+     *
+     * @return the last stream id it named, or {@code -1} when none arrived in time
+     */
+    int awaitGoAway() {
+        long deadline = System.currentTimeMillis() + OBSERVE_TIMEOUT_MILLIS;
+        while (!goAway && System.currentTimeMillis() < deadline) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(PARK_SLICE_MILLIS));
+        }
+        return goAwayLastStreamId;
     }
 
     /** Withholds flow-control credit while continuing to read. */

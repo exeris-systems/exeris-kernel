@@ -18,9 +18,9 @@ import jdk.jfr.StackTrace;
  * <h2>JFR-First Contract</h2>
  * <p>Emitted once per {@code stop()}, on the stopping thread, after the drain has either completed or
  * hit its deadline. It exists because the two outcomes are operationally different and otherwise
- * indistinguishable: a drain that completes means every admitted request got its response, while a
- * drain that times out means the kernel severed live exchanges. Today only a log line marks the
- * second case, and the first leaves no trace at all — so an operator tuning
+ * indistinguishable: a drain that completes means every admitted request was served and its response
+ * handed to the socket, while a drain that times out means the kernel severed live exchanges. Today
+ * only a log line marks the second case, and the first leaves no trace at all — so an operator tuning
  * {@code terminationGracePeriodSeconds} has nothing to tune against.
  *
  * <p>{@code busyRemaining > 0} is the signal that matters: the deadline fired first. Pair it with
@@ -60,6 +60,10 @@ final class CommunityTransportDrainEvent extends Event {
             + "never lowers it")
     /* default */ int openAtStart;
 
+    @Label("Streams With Queued Writes After Drain")
+    @Description("Non-zero means the deadline fired before every queued write left; those are abandoned")
+    /* default */ int queuedRemaining;
+
     @Label("Drain Duration (ns)")
     /* default */ long durationNanos;
 
@@ -67,6 +71,7 @@ final class CommunityTransportDrainEvent extends Event {
                                    int busyAtStart,
                                    int busyRemaining,
                                    int openAtStart,
+                                   int queuedRemaining,
                                    long durationNanos) {
         if (!FlightRecorder.isInitialized()) {
             return;
@@ -77,6 +82,7 @@ final class CommunityTransportDrainEvent extends Event {
             event.busyAtStart = busyAtStart;
             event.busyRemaining = busyRemaining;
             event.openAtStart = openAtStart;
+            event.queuedRemaining = queuedRemaining;
             event.durationNanos = durationNanos;
             event.commit();
         }

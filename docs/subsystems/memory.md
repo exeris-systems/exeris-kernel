@@ -291,8 +291,9 @@ stopped last. `AbstractGracefulShutdownTck` pins that order and the drain of in-
 Persistence engine closes.
 
 `shutdown()` itself has no timeout, and there is no arena force-release step. The one bound is the
-transport drain: `PaqsScheduler.close()` waits up to 60 s for streams in service, then seals and proceeds,
-and the streams still open are force-closed. Stopping the memory subsystem closes
+transport drain: `NativeTcpCarrier.stop()` waits up to 60 s for streams in service, then for queued
+writes, then for half-closed sockets to be released, proceeds, and force-closes the streams still open.
+Stopping the memory subsystem closes
 the allocator, which closes every shard arena and invalidates the buffers still outstanding from it, so
 a `LoanedBuffer` that is still held when memory stops is no longer usable. Work that holds buffers has to
 finish, and release them, while the transport drains.

@@ -47,9 +47,8 @@ import java.util.concurrent.locks.LockSupport;
  * {@link NativeTcpStreamConsumerGate}; outbound pending-write records (plain
  * + lazy ciphertext + offsets) live in {@link NativeTcpStreamPendingWrite};
  * the TLS handshake state machine and its recorded failure live in
- * {@link NativeTcpStreamTlsHandshake}. This class itself holds the
- * {@link TransportStream} contract, carrier-facing callbacks, inbound state,
- * and close orchestration.
+ * {@link NativeTcpStreamTlsHandshake}; the socket's close in {@link NativeTcpStreamLinger}. This class
+ * holds the {@link TransportStream} contract, carrier callbacks, inbound state and close orchestration.
  *
  * <p><b>Allocation:</b> on the TLS fd-owner ingress path, allocates one {@link LoanedBuffer} per
  * record in {@link #readTlsIngressFromFd()}; on the plain path, the carrier's {@code readIngress}
@@ -97,7 +96,6 @@ import java.util.concurrent.locks.LockSupport;
 })
 final class NativeTcpStream implements TransportStream {
 
-    private static final System.Logger LOG = System.getLogger(NativeTcpStream.class.getName());
     private static final long CLOSE_OUTBOUND_CONSUMER_BACKOFF_NANOS = 100_000L;
     private static final int CLOSE_OUTBOUND_CONSUMER_DRAIN_ATTEMPTS = 32;
 
@@ -125,7 +123,6 @@ final class NativeTcpStream implements TransportStream {
     private final MemoryAllocator allocator;
     private final TlsEngine tlsEngine;
     private final Runnable writeInterestCallback;
-    private final Runnable closeCallback;
     private final SyscallHandles socketHandles;
     private final int plainSocketHandle;
     private final NativeTcpStreamPlainSocketIo.Backend plainSocketBackend;
@@ -160,6 +157,7 @@ final class NativeTcpStream implements TransportStream {
     // whichever virtual thread served the request and the reader is the reactor thread; a plain
     // long would let a reactor read an indefinitely stale stamp and reclaim a live connection.
     private volatile long lastActivityNanos = System.nanoTime();
+    private final NativeTcpStreamLinger linger;
     private final Queue<NativeTcpStreamPendingWrite> outboundQueue =
             new MpscUnboundedArrayQueue<>(JCTOOLS_QUEUE_CHUNK_SIZE);
     private final Queue<LoanedBuffer> inboundQueue = QUEUE_BACKPRESSURE_ENABLED
@@ -258,7 +256,7 @@ final class NativeTcpStream implements TransportStream {
         this.writeInterestCallback = Objects.requireNonNull(
             writeInterestCallback,
             "writeInterestCallback must not be null");
-        this.closeCallback = Objects.requireNonNull(closeCallback, "closeCallback must not be null");
+        Objects.requireNonNull(closeCallback, "closeCallback must not be null");
         this.socketHandles = socketHandles;
         this.plainSocketBackend = NativeTcpStreamPlainSocketIo.Backend.resolve(channel, tlsEngine, socketHandles);
         this.plainSocketHandle = plainSocketBackend.usesCoreSocketSeam()
@@ -285,6 +283,7 @@ final class NativeTcpStream implements TransportStream {
         this.pendingWriteTryWriter = this::tryWrite;
         this.tlsHandshake = new NativeTcpStreamTlsHandshake(engineName, tlsEngine, channel, allocator,
                 tlsLock, handshakeBackoff, closed, closeRequested, this::close, writeInterestCallback);
+        this.linger = new NativeTcpStreamLinger(channel, allocator, resetRequested, closeCallback);
         this.tlsDrain = tlsEngine == null ? null : new NativeTcpStreamTlsDrain(
                 engineName, remoteClosed, closed, pendingWriteTlsContext.waitingForPeer(), this::requestAbort,
                 this::abortOnPeerGone, ((CommunityTlsEngine) tlsEngine)::lastWriteErrno, this::isPeerGone);
@@ -597,7 +596,7 @@ final class NativeTcpStream implements TransportStream {
             try {
                 flushPendingWrites();
             } catch (RuntimeException error) {
-                logBestEffortCleanupFailure("flushPendingWrites", error);
+                NativeTcpStreamTeardown.logBestEffortCleanupFailure("flushPendingWrites", error);
             }
             writeInterestCallback.run();
         }
@@ -623,6 +622,7 @@ final class NativeTcpStream implements TransportStream {
             wakeAllWaiters();
             finishCloseIfDrained();
             endInboundSurvival();
+            linger.end();
             if (!closed.get()) {
                 writeInterestCallback.run();
             }
@@ -639,6 +639,7 @@ final class NativeTcpStream implements TransportStream {
         // owning carrier reactor completes the abort on its next cycle (closeRequested + the
         // resetRequested gate in finishCloseIfDrained).
         finishCloseIfDrained();
+        linger.end();
         if (!closed.get()) {
             // The carrier reactor still owns the consumer slot — wake it to finalize the deferred
             // abort. If finishCloseIfDrained() already closed the stream, the channel is
@@ -1013,7 +1014,7 @@ final class NativeTcpStream implements TransportStream {
         try {
             finishCloseIfDrained();
         } catch (RuntimeException error) {
-            logBestEffortCleanupFailure("finishAfterRelease", error);
+            NativeTcpStreamTeardown.logBestEffortCleanupFailure("finishAfterRelease", error);
         }
     }
 
@@ -1039,6 +1040,7 @@ final class NativeTcpStream implements TransportStream {
             // passes tryWrite: without this, a response queued once and drained slowly would carry
             // only its enqueue stamp.
             lastActivityNanos = System.nanoTime();
+            linger.noteSent();
             completeQueueHeadAfterDrain(pending);
             pending = outboundQueue.peek();
         }
@@ -1172,7 +1174,7 @@ final class NativeTcpStream implements TransportStream {
             try {
                 cleanupInboundIfOwnedByCurrentThreadOrIdle();
             } catch (RuntimeException error) {
-                logBestEffortCleanupFailure("cleanupInbound", error);
+                NativeTcpStreamTeardown.logBestEffortCleanupFailure("cleanupInbound", error);
             }
         }
     }
@@ -1240,6 +1242,7 @@ final class NativeTcpStream implements TransportStream {
                 : NativeTcpStreamPlainSocketIo.nioFallbackWrite(channel, source, offset, length);
         if (written > 0) {
             lastActivityNanos = System.nanoTime();
+            linger.noteSent();
         }
         return written;
     }
@@ -1416,20 +1419,22 @@ final class NativeTcpStream implements TransportStream {
             try {
                 cleanupInboundIfOwnedByCurrentThreadOrIdle();
             } catch (RuntimeException error) {
-                logBestEffortCleanupFailure("cleanupInbound", error);
+                NativeTcpStreamTeardown.logBestEffortCleanupFailure("cleanupInbound", error);
             }
         }
 
         try {
             cleanupOutboundIfOwnedByCurrentThreadOrIdle();
         } catch (RuntimeException error) {
-            logBestEffortCleanupFailure("cleanupOutbound", error);
+            NativeTcpStreamTeardown.logBestEffortCleanupFailure("cleanupOutbound", error);
         }
 
-        NativeTcpStreamTeardown.closeChannelQuietly(channel, resetRequested.get());
-
         connection.markClosedByCarrier();
-        closeCallback.run();
+        linger.startOrRelease(!remoteClosed.get(), lastActivityNanos);
+    }
+
+    /* default */ NativeTcpStreamLinger linger() {
+        return linger;
     }
 
     private void closeCurrentInbound() {
@@ -1459,12 +1464,6 @@ final class NativeTcpStream implements TransportStream {
 
     private static int decrementDepth(AtomicInteger counter) {
         return counter.updateAndGet(current -> current > 0 ? current - 1 : 0);
-    }
-
-    private static void logBestEffortCleanupFailure(String stage, RuntimeException error) {
-        if (LOG.isLoggable(System.Logger.Level.DEBUG)) {
-            LOG.log(System.Logger.Level.DEBUG, "Best-effort cleanup failed at stage: " + stage, error);
-        }
     }
 
     private final class StreamRuntimeState {
