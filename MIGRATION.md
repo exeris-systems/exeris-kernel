@@ -49,6 +49,10 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
    `executeManaged` inside an `execute()` callback that has begun its transaction.
 4. **Do not call an executor write on a connection that already has a transaction** you, or a host
    framework, began. It is refused (`25001`) and the transaction is left open for its owner.
+5. **Do not catch a failed statement and return from the callback.** This applies without nesting too.
+   PostgreSQL aborts the transaction at the failed statement and turns the `COMMIT` into a rollback;
+   that used to be reported as success, and now `commit()` throws (`25P02`). Test for the condition in
+   SQL instead (`ON CONFLICT`, `EXISTS`).
 
 ---
 

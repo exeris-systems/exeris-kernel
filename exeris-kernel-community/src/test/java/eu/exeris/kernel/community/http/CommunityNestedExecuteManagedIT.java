@@ -165,10 +165,41 @@ class CommunityNestedExecuteManagedIT {
                         throw new IllegalStateException("not found");
                     }
                 })).hasMessage("not found");
-            })).isInstanceOf(PersistenceProviderException.class);
+            })).isInstanceOfSatisfying(PersistenceProviderException.class,
+                    failure -> assertThat(failure.rawArgs()[0]).isEqualTo("25P02"));
         });
 
         assertThat(committed()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Setting.class)
+    void statementFailureCaughtWithoutNestingIsNotReportedAsCommitted(Setting setting) {
+        run(setting, engine, () -> {
+            TransactionalExecutor tx = new TransactionOrchestrator(engine);
+            assertThatThrownBy(() -> tx.executeManaged(conn -> {
+                insert(conn, "before");
+                assertThatThrownBy(() -> conn.executeUpdate("SELECT 1/0"))
+                        .isInstanceOf(PersistenceProviderException.class);
+            })).isInstanceOfSatisfying(PersistenceProviderException.class,
+                    failure -> assertThat(failure.rawArgs()[0]).isEqualTo("25P02"));
+        });
+
+        assertThat(committed()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Setting.class)
+    void failureUndoneToASavepointCommits(Setting setting) {
+        run(setting, engine, () -> new TransactionOrchestrator(engine).executeManaged(conn -> {
+            insert(conn, "before");
+            conn.executeUpdate("SAVEPOINT attempt");
+            assertThatThrownBy(() -> conn.executeUpdate("SELECT 1/0"))
+                    .isInstanceOf(PersistenceProviderException.class);
+            conn.executeUpdate("ROLLBACK TO SAVEPOINT attempt");
+        }));
+
+        assertThat(committed()).isEqualTo("before");
     }
 
     @ParameterizedTest
@@ -201,7 +232,7 @@ class CommunityNestedExecuteManagedIT {
                 outer.executeUpdate("SET LOCAL lock_timeout = '500ms'");
                 outer.executeUpdate("UPDATE counter SET n = n + 1");
                 tx.executeManaged(inner -> {
-                    // Bounds the wait should the call ever run on a second connection again.
+                    // Bounds the wait if the call runs on a second connection, which the first one blocks.
                     inner.executeUpdate("SET LOCAL lock_timeout = '500ms'");
                     inner.executeUpdate("UPDATE counter SET n = n + 1");
                 });

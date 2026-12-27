@@ -49,6 +49,8 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     /** Bound applied when nothing is configured. */
     /* default */ static final int DEFAULT_SQL_TRANSLATION_CACHE_MAX_ENTRIES = 1_024;
 
+    private static final String IN_FAILED_SQL_TRANSACTION = "25P02";
+
     private final Connection conn;
     private final Runnable onClose;
     private boolean inTransaction;
@@ -156,6 +158,10 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     public void commit() {
         ensureOpen();
         try {
+            if (PostgresTransactionState.isAborted(conn)) {
+                throw PersistenceProviderException.queryFailed(IN_FAILED_SQL_TRANSACTION,
+                        "a statement failed in this transaction, so it can only be rolled back", null);
+            }
             conn.commit();
             inTransaction = false;
             restorePostTransactionBaseline();

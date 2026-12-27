@@ -143,9 +143,13 @@ public interface PersistenceConnection extends AutoCloseable {
     /**
      * Commits the current transaction ({@code COMMIT}).
      *
+     * <p>A normal return means the transaction is committed. Where a failed statement has aborted it, so
+     * that the database would answer {@code COMMIT} with a rollback, an implementation MUST throw and
+     * leave the transaction open for {@link #rollback()}, also when the caller caught the failure.
+     *
      * @throws PersistenceProviderException
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} on commit
-     *         failure
+     *         failure, with SQLSTATE {@code 25P02} for an aborted transaction
      */
     void commit();
 

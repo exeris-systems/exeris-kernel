@@ -224,6 +224,9 @@ routes paying for nothing, this is the clause to revisit first.
   - **Refusal.** A call the transaction cannot honour is refused and leaves it as it was: a stronger
     isolation, a different `StorageContext`, `execute()`, another thread that sees the transaction,
     or a read-write call in a read-only one.
+  - **Commit.** `PersistenceConnection.commit()` returns only when the transaction is committed. One
+    the database has aborted is refused (`25P02`), so a failure a callback hides cannot be reported
+    as success.
   - **Ownership.** An executor never rolls back a transaction it did not begin.
   - **Asking first.** `PersistenceEngine.connectionAffinity(StorageContext)` says whether an open
     would return a pinned connection, without opening one.

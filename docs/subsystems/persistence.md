@@ -643,6 +643,7 @@ engine pins one connection, and outside one. A managed transaction is `executeMa
 | `executeManaged`, `query`, `inReadSession` | Runs on the enclosing connection: no `BEGIN`, no `COMMIT`, no second pool slot, one attempt. |
 | An exception leaves a joined call | The transaction is rollback-only. The outermost call rolls back and throws (`25P02`, cause attached), even if the exception was caught. No savepoints. |
 | A `RuntimeException` of the callback's own leaves a joined `query()` | The transaction is not marked: caught, it does not stop the commit. A `PersistenceProviderException`, also as a cause, marks it as above. |
+| A statement failed and its failure was hidden: caught, or replaced by an exception without the cause | `commit()` refuses the aborted transaction (`25P02`), nested or not, and the outermost call rolls back and throws. |
 | A `40001` or `40P01` leaves a joined call | The outermost call retries under its own policy, whether the callback then returns or throws any `RuntimeException`, a wrapper of the failure included. Exhausted, it throws that failure with the callback's exception suppressed. An `Error` propagates as it is, without a retry. |
 | Weaker or equal isolation | Joins. |
 | Stronger isolation | Refused, `25001`. |

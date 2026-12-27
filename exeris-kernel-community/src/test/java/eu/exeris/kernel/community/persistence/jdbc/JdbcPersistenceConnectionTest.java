@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.postgresql.core.BaseConnection;
+import org.postgresql.core.TransactionState;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -584,6 +586,50 @@ class JdbcPersistenceConnectionTest {
             throw new IllegalStateException("Interrupted while awaiting test latch", ex);
         }
     }
+
+    // =========================================================================
+    // commit() of an aborted transaction
+    // =========================================================================
+
+    @Nested
+    @DisplayName("commit() of a transaction the database has aborted")
+    class CommitAborted {
+
+        @Mock
+        BaseConnection driverConn;
+
+        @BeforeEach
+        void unwrapsToTheDriver() throws SQLException {
+            when(mockConn.isWrapperFor(BaseConnection.class)).thenReturn(true);
+            when(mockConn.unwrap(BaseConnection.class)).thenReturn(driverConn);
+        }
+
+        @Test
+        @DisplayName("throws 25P02, sends no COMMIT and leaves the transaction to roll back")
+        void refusesAborted() throws SQLException {
+            when(driverConn.getTransactionState()).thenReturn(TransactionState.FAILED);
+            connection.beginTransaction();
+
+            assertThatThrownBy(() -> connection.commit())
+                    .isInstanceOfSatisfying(PersistenceProviderException.class,
+                            failure -> assertThat(failure.rawArgs()[0]).isEqualTo("25P02"));
+
+            verify(mockConn, never()).commit();
+            assertThat(connection.inTransaction()).isTrue();
+            connection.rollback();
+            verify(mockConn).rollback();
+        }
+
+        @Test
+        @DisplayName("an open transaction commits")
+        void commitsOpen() throws SQLException {
+            when(driverConn.getTransactionState()).thenReturn(TransactionState.OPEN);
+            connection.beginTransaction();
+
+            connection.commit();
+
+            verify(mockConn).commit();
+            assertThat(connection.inTransaction()).isFalse();
+        }
+    }
 }
-
-
