@@ -6,12 +6,14 @@ package eu.exeris.kernel.community.persistence.jdbc;
 
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
+import eu.exeris.kernel.spi.persistence.PersistenceStatement;
 import eu.exeris.kernel.spi.persistence.TransactionIsolation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.postgresql.core.BaseConnection;
@@ -434,6 +436,114 @@ class JdbcPersistenceConnectionTest {
 
             verify(mockStmt).close();
             verify(mockResultSet).close();
+        }
+    }
+
+    // =========================================================================
+    // Standalone writes run through executeQuery
+    // =========================================================================
+
+    @Nested
+    @DisplayName("executeQuery() of a standalone write")
+    class StandaloneWriteThroughQuery {
+
+        private static final String INSERT = "INSERT INTO t (v) VALUES (1) RETURNING id";
+        private static final String SELECT = "SELECT v FROM t FOR UPDATE";
+
+        @Test
+        @DisplayName("parameterless: setFetchSize(0), execute, commit, in that order")
+        void parameterlessWriteCommitsAfterFetchingEverything() throws SQLException {
+            stubStatement(INSERT);
+
+            connection.executeQuery(INSERT);
+
+            InOrder order = inOrder(mockStmt, mockConn);
+            order.verify(mockStmt).setFetchSize(0);
+            order.verify(mockStmt).executeQuery(INSERT);
+            order.verify(mockConn).commit();
+            verify(mockStmt, never()).close();
+        }
+
+        @Test
+        @DisplayName("prepared: setFetchSize(0), execute, commit, in that order")
+        void preparedWriteCommitsAfterFetchingEverything() throws SQLException {
+            stubPrepared(INSERT);
+
+            connection.prepare(INSERT).executeQuery();
+
+            InOrder order = inOrder(mockPreparedStmt, mockConn);
+            order.verify(mockPreparedStmt).setFetchSize(0);
+            order.verify(mockPreparedStmt).executeQuery();
+            order.verify(mockConn).commit();
+        }
+
+        @Test
+        @DisplayName("a read is neither committed nor given another fetch size, on either path")
+        void readIsNotCommitted() throws SQLException {
+            stubStatement(SELECT);
+            when(mockConn.prepareStatement(SELECT)).thenReturn(mockPreparedStmt);
+            when(mockPreparedStmt.executeQuery()).thenReturn(mockResultSet);
+
+            connection.executeQuery(SELECT);
+            connection.prepare(SELECT).executeQuery();
+
+            verify(mockConn, never()).commit();
+            verify(mockStmt, never()).setFetchSize(0);
+            verify(mockPreparedStmt, never()).setFetchSize(0);
+        }
+
+        @Test
+        @DisplayName("a write inside an explicit transaction is not committed, on either path")
+        void writeInTransactionIsNotCommitted() throws SQLException {
+            stubStatement(INSERT);
+            when(mockConn.prepareStatement(INSERT)).thenReturn(mockPreparedStmt);
+            when(mockPreparedStmt.executeQuery()).thenReturn(mockResultSet);
+            PersistenceStatement preparedBeforeBegin = connection.prepare(INSERT);
+            connection.beginTransaction(TransactionIsolation.READ_COMMITTED, false);
+
+            connection.executeQuery(INSERT);
+            preparedBeforeBegin.executeQuery();
+
+            verify(mockConn, never()).commit();
+            verify(mockStmt, never()).setFetchSize(0);
+            verify(mockPreparedStmt, never()).setFetchSize(0);
+        }
+
+        @Test
+        @DisplayName("parameterless: a failed commit closes the result and its statement and throws")
+        void parameterlessFailedCommitThrows() throws SQLException {
+            stubStatement(INSERT);
+            doThrow(new SQLException("duplicate key", "23505")).when(mockConn).commit();
+
+            assertThatThrownBy(() -> connection.executeQuery(INSERT))
+                    .isInstanceOf(PersistenceProviderException.class);
+
+            verify(mockResultSet).close();
+            verify(mockStmt).close();
+        }
+
+        @Test
+        @DisplayName("prepared: a failed commit closes the result, not the caller's statement, and throws")
+        void preparedFailedCommitThrows() throws SQLException {
+            stubPrepared(INSERT);
+            doThrow(new SQLException("duplicate key", "23505")).when(mockConn).commit();
+            PersistenceStatement statement = connection.prepare(INSERT);
+
+            assertThatThrownBy(statement::executeQuery)
+                    .isInstanceOf(PersistenceProviderException.class);
+
+            verify(mockResultSet).close();
+            verify(mockPreparedStmt, never()).close();
+        }
+
+        private void stubStatement(String sql) throws SQLException {
+            when(mockConn.createStatement()).thenReturn(mockStmt);
+            when(mockStmt.executeQuery(sql)).thenReturn(mockResultSet);
+        }
+
+        private void stubPrepared(String sql) throws SQLException {
+            when(mockConn.prepareStatement(sql)).thenReturn(mockPreparedStmt);
+            when(mockPreparedStmt.executeQuery()).thenReturn(mockResultSet);
         }
     }
 

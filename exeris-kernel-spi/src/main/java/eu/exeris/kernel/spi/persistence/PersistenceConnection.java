@@ -21,7 +21,15 @@ import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
  * offers no {@code executeQuery(sql, Object...)} form.
  *
  * <h2>Transaction Control</h2>
- * <p>Connections default to auto-commit OFF. Use {@link #beginTransaction()},
+ * <p>Outside an explicit transaction, a data-modifying statement is committed when its execute
+ * method returns normally, whether it returns a count ({@code executeUpdate}) or rows
+ * ({@code executeQuery}, e.g. {@code INSERT ... RETURNING}). If that commit fails, the method
+ * throws and returns no result. Inside an explicit transaction nothing is committed before
+ * {@link #commit()}. A write the statement text does not show, such as a {@code SELECT} calling a
+ * function that writes, is not guaranteed to persist outside an explicit transaction and may be
+ * rolled back without an error. Run it in one.
+ *
+ * <p>Use {@link #beginTransaction()},
  * {@link #beginTransaction(TransactionIsolation, boolean)},
  * {@link #commit()}, and {@link #rollback()} for explicit transaction boundaries.
  *
@@ -84,6 +92,8 @@ public interface PersistenceConnection extends AutoCloseable {
 
     /**
      * Executes a parameterless SQL query and returns a result set positioned before the first row.
+     * Outside an explicit transaction, what is committed is defined under
+     * {@linkplain PersistenceConnection Transaction Control}.
      *
      * @param sql SQL query string (no parameters)
      * @return query result; caller MUST close via try-with-resources

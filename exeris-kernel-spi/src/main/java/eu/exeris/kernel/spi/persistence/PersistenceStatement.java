@@ -191,7 +191,8 @@ public interface PersistenceStatement extends AutoCloseable {
 
     /**
      * Executes the statement with the parameters bound so far and returns a result set
-     * positioned before the first row.
+     * positioned before the first row. Outside an explicit transaction, what is committed is
+     * defined under {@linkplain PersistenceConnection Transaction Control}.
      *
      * @return query result cursor; caller MUST close
      * @implNote Enterprise sends the Parse/Bind/Describe/Execute/Sync pipeline; Community

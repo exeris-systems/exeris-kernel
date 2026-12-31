@@ -56,6 +56,17 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — a row-returning write outside a transaction is committed
+
+This is the step for an out-of-repo binding of `AbstractPersistenceEngineTck`. An application has
+nothing to edit: a data-modifying statement run through `executeQuery` outside a transaction is now
+persisted (see `CHANGELOG.md`).
+
+1. **Override `rowReturningInsertSql` if your database has no `INSERT ... RETURNING`.** The binding
+   gains three cases that insert one row through `executeQuery` and read the id back.
+
+---
+
 ## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
 
 This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a

@@ -24,6 +24,12 @@ class CommunityPersistenceEngineTckTest extends AbstractPersistenceEngineTck {
         return new CommunityPersistenceProvider().createEngine(testConfig());
     }
 
+    /** H2 has no {@code RETURNING}; its data change delta table returns the inserted rows. */
+    @Override
+    protected String rowReturningInsertSql(String table, long id) {
+        return "SELECT id FROM FINAL TABLE (INSERT INTO " + table + " (id) VALUES (" + id + "))";
+    }
+
     @Override
     protected PersistenceEngine createEngineWithDedicatedConfig(String dedicatedKey) {
         PersistenceConfig dedicatedCfg = new PersistenceConfig(
