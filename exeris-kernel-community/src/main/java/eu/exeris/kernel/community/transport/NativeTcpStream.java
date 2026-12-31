@@ -123,8 +123,8 @@ final class NativeTcpStream implements TransportStream {
     private final MemoryAllocator allocator;
     private final TlsEngine tlsEngine;
     private final Runnable writeInterestCallback;
-    private final SyscallHandles socketHandles;
     private final int plainSocketHandle;
+    private final CommunityCoreSocket coreSocket; // null unless the core-socket seam carries the stream
     private final NativeTcpStreamPlainSocketIo.Backend plainSocketBackend;
     private final NativeTcpStreamPendingWrite.TlsContext pendingWriteTlsContext;
     private final NativeTcpStreamPendingWrite.TryWriter pendingWriteTryWriter;
@@ -257,11 +257,11 @@ final class NativeTcpStream implements TransportStream {
             writeInterestCallback,
             "writeInterestCallback must not be null");
         Objects.requireNonNull(closeCallback, "closeCallback must not be null");
-        this.socketHandles = socketHandles;
         this.plainSocketBackend = NativeTcpStreamPlainSocketIo.Backend.resolve(channel, tlsEngine, socketHandles);
         this.plainSocketHandle = plainSocketBackend.usesCoreSocketSeam()
                 ? SocketChannelFdAccess.requireFd(channel)
                 : -1;
+        this.coreSocket = plainSocketBackend.usesCoreSocketSeam() ? CommunityCoreSocket.open(socketHandles) : null;
         if (tlsEngine != null && !(tlsEngine instanceof CommunityTlsEngine)) {
             throw new IllegalArgumentException(
                     "NativeTcpStream only supports socket-owner TLS engines (CommunityTlsEngine); "
@@ -857,7 +857,7 @@ final class NativeTcpStream implements TransportStream {
             return 0;
         }
         if (plainSocketBackend.usesCoreSocketSeam()) {
-            return NativeTcpStreamPlainSocketIo.seamRead(socketHandles, plainSocketHandle, target, maxBytes, streamId);
+            return NativeTcpStreamPlainSocketIo.seamRead(coreSocket, plainSocketHandle, target, maxBytes, streamId);
         }
         return NativeTcpStreamPlainSocketIo.nioFallbackRead(channel, target, maxBytes);
     }
@@ -1238,7 +1238,7 @@ final class NativeTcpStream implements TransportStream {
         // One volatile store per syscall.
         int written = plainSocketBackend.usesCoreSocketSeam()
                 ? NativeTcpStreamPlainSocketIo.seamWriteWithNioFallback(
-                        socketHandles, plainSocketHandle, channel, source, offset, length, streamId)
+                        coreSocket, plainSocketHandle, channel, source, offset, length, streamId)
                 : NativeTcpStreamPlainSocketIo.nioFallbackWrite(channel, source, offset, length);
         if (written > 0) {
             lastActivityNanos = System.nanoTime();

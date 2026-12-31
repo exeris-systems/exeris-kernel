@@ -5,6 +5,7 @@
 package eu.exeris.kernel.community.transport;
 
 import eu.exeris.kernel.community.crypto.SocketChannelFdAccess;
+import eu.exeris.kernel.core.transport.syscall.SyscallCallState;
 import eu.exeris.kernel.core.transport.syscall.SyscallErrno;
 import eu.exeris.kernel.core.transport.syscall.SyscallHandles;
 import eu.exeris.kernel.spi.crypto.TlsEngine;
@@ -19,7 +20,8 @@ import java.nio.channels.SocketChannel;
  * Package-private plain-socket I/O dispatch for {@link NativeTcpStream}.
  *
  * <p>Holds the {@code core-socket-seam} ↔ {@code nio-fallback} backend selection and the
- * Panama {@code recv}/{@code send} syscall invocations.
+ * Panama {@code recv}/{@code send} syscall invocations. A failed call is classified by the error it
+ * captured ({@link SyscallCallState}), never by a later read of {@code errno}.
  *
  * <p>Selection rule (see {@link Backend#resolve}): the core-socket seam is
  * eligible only when (a) no TLS engine is present (TLS implies socket-owner
@@ -81,13 +83,14 @@ final class NativeTcpStreamPlainSocketIo {
      */
     // Panama invokeExact() may throw Throwable per FFM contract; rewrap as IOException.
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    /* default */ static int seamRead(SyscallHandles socketHandles,
+    /* default */ static int seamRead(CommunityCoreSocket coreSocket,
                                       int plainSocketHandle,
                                       MemorySegment target,
                                       int maxBytes,
                                       long streamId) throws IOException {
         try {
-            long result = (long) socketHandles.recv().invokeExact(
+            long result = (long) coreSocket.handles().recv().invokeExact(
+                    coreSocket.receiveState(),
                     plainSocketHandle,
                     readDestination(target, maxBytes),
                     (long) maxBytes,
@@ -98,7 +101,7 @@ final class NativeTcpStreamPlainSocketIo {
             if (result == 0) {
                 return -1;
             }
-            int errno = SyscallErrno.currentSocketErrno(socketHandles);
+            int errno = SyscallCallState.error(coreSocket.receiveState());
             if (SyscallErrno.isRetryable(errno)) {
                 return 0;
             }
@@ -120,7 +123,7 @@ final class NativeTcpStreamPlainSocketIo {
      */
     // Panama invokeExact() may throw Throwable per FFM contract; NIO fallback covers non-IO failures.
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    /* default */ static int seamWriteWithNioFallback(SyscallHandles socketHandles,
+    /* default */ static int seamWriteWithNioFallback(CommunityCoreSocket coreSocket,
                                                       int plainSocketHandle,
                                                       SocketChannel channel,
                                                       MemorySegment source,
@@ -128,7 +131,8 @@ final class NativeTcpStreamPlainSocketIo {
                                                       int length,
                                                       long streamId) throws IOException {
         try {
-            long result = (long) socketHandles.send().invokeExact(
+            long result = (long) coreSocket.handles().send().invokeExact(
+                    coreSocket.sendState(),
                     plainSocketHandle,
                     source.asSlice(offset, length),
                     (long) length,
@@ -136,7 +140,7 @@ final class NativeTcpStreamPlainSocketIo {
             if (result >= 0) {
                 return (int) result;
             }
-            int errno = SyscallErrno.currentSocketErrno(socketHandles);
+            int errno = SyscallCallState.error(coreSocket.sendState());
             if (SyscallErrno.isRetryable(errno)) {
                 return 0;
             }
