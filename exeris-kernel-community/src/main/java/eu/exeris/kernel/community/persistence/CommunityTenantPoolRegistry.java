@@ -10,14 +10,15 @@ import eu.exeris.kernel.core.persistence.PersistenceTenantPoolReclaimedEvent;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -43,6 +44,7 @@ final class CommunityTenantPoolRegistry {
     private final String providerId;
     private final PersistenceConfig config;
     private final Object lifecycleLock;
+    private final DedicatedLimits dedicatedLimits;
     private final HikariDataSource sharedPool;
     private final ConcurrentMap<String, TenantPoolState> tenantPools = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, HikariDataSource> dedicatedPools = new ConcurrentHashMap<>();
@@ -54,12 +56,34 @@ final class CommunityTenantPoolRegistry {
     private final long tenantReclaimCadenceNanos;
     private final AtomicLong nextTenantReclaimAtNanos;
 
+    /**
+     * How long a first use of a dedicated datasource may take.
+     *
+     * @param loginTimeoutSeconds the driver login limit applied where the datasource states none
+     * @param waitMargin          how far past the login limit a request waits for another's build
+     */
+    /* default */ record DedicatedLimits(int loginTimeoutSeconds, Duration waitMargin) {
+        /* default */ static final DedicatedLimits DEFAULTS = new DedicatedLimits(10, Duration.ofSeconds(2));
+    }
+
     /* default */ CommunityTenantPoolRegistry(String providerId,
                                 PersistenceConfig config,
                                 Object lifecycleLock,
                                 HikariDataSource sharedPool,
                                 BooleanSupplier roleCheckArmed,
                                 boolean allowBypassRole) {
+        this(providerId, config, lifecycleLock, sharedPool, roleCheckArmed, allowBypassRole,
+                DedicatedLimits.DEFAULTS);
+    }
+
+    /* default */ CommunityTenantPoolRegistry(String providerId,
+                                PersistenceConfig config,
+                                Object lifecycleLock,
+                                HikariDataSource sharedPool,
+                                BooleanSupplier roleCheckArmed,
+                                boolean allowBypassRole,
+                                DedicatedLimits dedicatedLimits) {
+        this.dedicatedLimits = dedicatedLimits;
         this.providerId = providerId;
         this.roleCheckArmed = roleCheckArmed;
         this.allowBypassRole = allowBypassRole;
@@ -90,7 +114,8 @@ final class CommunityTenantPoolRegistry {
         if (tenantKey.startsWith(CommunityPersistenceConstants.DEDICATED_KEY_PREFIX)) {
             return getOrBuildDedicatedPool(
                     tenantKey.substring(CommunityPersistenceConstants.DEDICATED_KEY_PREFIX.length()),
-                    ensureOpenUnderLock);
+                    ensureOpenUnderLock,
+                    activeConnectionsSupplier);
         }
         if (!config.perTenantPooling() || CommunityPersistenceConstants.SHARED_TENANT.equals(tenantKey)) {
             return sharedPool;
@@ -116,6 +141,7 @@ final class CommunityTenantPoolRegistry {
     /* default */ PoolShutdownPlan prepareShutdownPlan() {
         List<HikariDataSource> tenantPoolsToClose = tenantPools.values().stream().map(TenantPoolState::pool).toList();
         tenantPools.clear();
+        dedicatedBuilds.values().forEach(DedicatedBuild::releaseWaiters);
         List<HikariDataSource> dedicatedPoolsToClose = List.copyOf(dedicatedPools.values());
         dedicatedPools.clear();
         return new PoolShutdownPlan(tenantPoolsToClose, dedicatedPoolsToClose);
@@ -214,7 +240,10 @@ final class CommunityTenantPoolRegistry {
      * Returns the dedicated pool for {@code dataSourceKey}, building it on first use.
      *
      * <p>One build runs per key at a time. A request that arrives while it runs waits for it and
-     * gets the pool it publishes, or the failure it threw. A build holds no lock that another key,
+     * gets the pool it publishes, or the failure it threw. It waits no longer than the datasource's
+     * login limit plus a margin, after which, or when interrupted, it fails with
+     * {@code EX-PERS-5002} and keeps its interrupt flag; {@code close()} releases it at once. A
+     * build holds no lock that another key,
      * a tenant pool, the shared pool or {@code close()} takes, so an unreachable database delays
      * only the requests routed to it. A failed build is not remembered: the next request builds
      * again. A pool whose build ends after the engine has closed is closed, not published.
@@ -228,13 +257,32 @@ final class CommunityTenantPoolRegistry {
      * credentials, so the shared probe covers them; a tenant pool that ever gets its own credentials
      * must be probed here as well.
      */
-    private HikariDataSource getOrBuildDedicatedPool(String dataSourceKey, Runnable ensureOpenUnderLock) {
+    private HikariDataSource getOrBuildDedicatedPool(String dataSourceKey,
+                                                     Runnable ensureOpenUnderLock,
+                                                     IntSupplier activeConnectionsSupplier) {
         HikariDataSource existing = dedicatedPools.get(dataSourceKey);
         if (existing != null) {
             return existing;
         }
-        return new DedicatedBuild().buildOrJoin(dedicatedBuilds, dataSourceKey,
-                () -> buildAndInstallDedicatedPool(dataSourceKey, ensureOpenUnderLock));
+        DedicatedBuild own = new DedicatedBuild();
+        DedicatedBuild inFlight = dedicatedBuilds.putIfAbsent(dataSourceKey, own);
+        if (inFlight == null) {
+            return own.run(dedicatedBuilds, dataSourceKey,
+                    () -> buildAndInstallDedicatedPool(dataSourceKey, ensureOpenUnderLock));
+        }
+        Duration bound = CommunityHikariSupport
+                .loginTimeout(config.dedicatedDataSources().get(dataSourceKey),
+                        dedicatedLimits.loginTimeoutSeconds())
+                .plus(dedicatedLimits.waitMargin());
+        boolean finished = inFlight.awaitEnd(bound);
+        synchronized (lifecycleLock) {
+            ensureOpenUnderLock.run();
+        }
+        if (!finished) {
+            throw PersistenceProviderException.connectionExhausted(
+                    providerId, bound.toMillis(), activeConnectionsSupplier.getAsInt());
+        }
+        return inFlight.outcome();
     }
 
     @SuppressWarnings("PMD.UseTryWithResources")
@@ -252,7 +300,8 @@ final class CommunityTenantPoolRegistry {
             throw RlsRoleCheck.refusal(refused, providerId);
         }
         PersistenceConfig dedicatedConfig = config.dedicatedDataSources().get(dataSourceKey);
-        HikariDataSource candidate = CommunityHikariSupport.buildDedicatedPool(dedicatedConfig, dataSourceKey);
+        HikariDataSource candidate = CommunityHikariSupport.buildDedicatedPool(
+                dedicatedConfig, dataSourceKey, dedicatedLimits.loginTimeoutSeconds());
         boolean installed = false;
         try {
             Optional<RlsRoleCheck.RoleAttributes> bypass = roleCheckArmed.getAsBoolean()
@@ -299,31 +348,14 @@ final class CommunityTenantPoolRegistry {
     }
 
     /**
-     * One dedicated-pool build in progress. The building request holds {@code running} from before
-     * the build is visible to others until its outcome is set, and that lock is what publishes
-     * {@code pool} and {@code failure} to the requests waiting on it.
+     * One dedicated-pool build in progress. {@code ended} opens when the build has its outcome, which
+     * publishes {@code pool} and {@code failure} to the requests waiting on it, or when the engine
+     * closes, after which a waiter must find the engine closed before it reads either.
      */
     private static final class DedicatedBuild {
-        private final ReentrantLock running = new ReentrantLock();
+        private final CountDownLatch ended = new CountDownLatch(1);
         private HikariDataSource pool;
         private Throwable failure;
-
-        /** Runs {@code build} unless one is in flight for {@code key}, whose outcome is taken instead. */
-        private HikariDataSource buildOrJoin(ConcurrentMap<String, DedicatedBuild> builds,
-                                             String key,
-                                             Supplier<HikariDataSource> build) {
-            // Locked before it is visible, so a request that finds it blocks until the outcome is set.
-            running.lock();
-            try {
-                DedicatedBuild inFlight = builds.putIfAbsent(key, this);
-                if (inFlight != null) {
-                    return inFlight.await();
-                }
-                return run(builds, key, build);
-            } finally {
-                running.unlock();
-            }
-        }
 
         // The waiting requests must get whatever the build threw, so every unchecked throwable is kept.
         @SuppressWarnings("PMD.AvoidCatchingGenericException")
@@ -338,22 +370,32 @@ final class CommunityTenantPoolRegistry {
                 throw thrown;
             } finally {
                 builds.remove(key, this);
+                ended.countDown();
             }
         }
 
-        private HikariDataSource await() {
-            running.lock();
+        /** Returns {@code false} when the bound passed, or the thread was interrupted, first. */
+        private boolean awaitEnd(Duration bound) {
             try {
-                if (failure instanceof Error error) {
-                    throw error;
-                }
-                if (failure != null) {
-                    throw (RuntimeException) failure;
-                }
-                return pool;
-            } finally {
-                running.unlock();
+                return ended.await(bound.toNanos(), TimeUnit.NANOSECONDS);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+                return false;
             }
+        }
+
+        private void releaseWaiters() {
+            ended.countDown();
+        }
+
+        private HikariDataSource outcome() {
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            if (failure != null) {
+                throw (RuntimeException) failure;
+            }
+            return pool;
         }
     }
 

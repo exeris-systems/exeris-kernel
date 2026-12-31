@@ -17,10 +17,13 @@ import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Community's HikariCP integration surface: pool construction, connection acquisition with
@@ -35,6 +38,9 @@ final class CommunityHikariSupport {
 
     /** Bound only for the synchronous close inside {@link #discardConnection}; see there for why. */
     private static final ScopedValue<Boolean> DISCARDING = ScopedValue.newInstance();
+
+    private static final String LOGIN_TIMEOUT = "loginTimeout";
+    private static final Pattern URL_LOGIN_TIMEOUT = Pattern.compile("[?&]loginTimeout=([^&]*)");
 
     private final HikariDataSource pool;
 
@@ -79,15 +85,55 @@ final class CommunityHikariSupport {
         String poolName = tenantKey == null
                 ? "exeris-community-shared"
                 : "exeris-community-tenant-" + tenantKey;
-        return buildPool(config, poolName, resolveMinIdle(config, tenantKey));
+        return new HikariDataSource(hikariConfig(config, poolName, resolveMinIdle(config, tenantKey)));
     }
 
-    /** Builds the pool of a dedicated datasource, sized by that datasource's own configuration. */
-    /* default */ static HikariDataSource buildDedicatedPool(PersistenceConfig config, String dataSourceKey) {
-        return buildPool(config, "exeris-community-dedicated-" + dataSourceKey, config.minIdleConnections());
+    /**
+     * Builds the pool of a dedicated datasource, sized by that datasource's own configuration.
+     *
+     * <p>A PostgreSQL datasource whose properties set no {@code loginTimeout} gets
+     * {@code loginTimeoutSeconds}, since the driver's own default waits without limit for a server
+     * that accepts a connection and says nothing. A {@code loginTimeout} in the URL wins over either.
+     * Other drivers are given no setting they may not know.
+     */
+    /* default */ static HikariDataSource buildDedicatedPool(PersistenceConfig config, String dataSourceKey,
+                                                             int loginTimeoutSeconds) {
+        HikariConfig hikariConfig = hikariConfig(
+                config, "exeris-community-dedicated-" + dataSourceKey, config.minIdleConnections());
+        if (isPostgreSql(config.connectionUrl()) && !config.properties().containsKey(LOGIN_TIMEOUT)) {
+            hikariConfig.addDataSourceProperty(LOGIN_TIMEOUT, Integer.toString(loginTimeoutSeconds));
+        }
+        return new HikariDataSource(hikariConfig);
     }
 
-    private static HikariDataSource buildPool(PersistenceConfig config, String poolName, int minIdle) {
+    /**
+     * The login limit in force for a dedicated datasource: the {@code loginTimeout} of a PostgreSQL
+     * URL, else that of its properties, else {@code defaultSeconds}. A value that states no limit
+     * counts as none stated, so what is derived from the result stays finite.
+     */
+    /* default */ static Duration loginTimeout(PersistenceConfig config, int defaultSeconds) {
+        String stated = null;
+        if (isPostgreSql(config.connectionUrl())) {
+            stated = config.properties().get(LOGIN_TIMEOUT);
+            Matcher inUrl = URL_LOGIN_TIMEOUT.matcher(config.connectionUrl());
+            while (inUrl.find()) {
+                stated = inUrl.group(1);
+            }
+        }
+        if (stated != null) {
+            try {
+                long millis = (long) (Float.parseFloat(stated) * 1000);
+                if (millis > 0) {
+                    return Duration.ofMillis(millis);
+                }
+            } catch (NumberFormatException _) {
+                // the driver ignores it as well
+            }
+        }
+        return Duration.ofSeconds(defaultSeconds);
+    }
+
+    private static HikariConfig hikariConfig(PersistenceConfig config, String poolName, int minIdle) {
         HikariConfig hikariConfig = new HikariConfig();
         hikariConfig.setJdbcUrl(config.connectionUrl());
         hikariConfig.setUsername(config.username());
@@ -104,7 +150,7 @@ final class CommunityHikariSupport {
         hikariConfig.setPoolName(poolName);
         hikariConfig.setRegisterMbeans(false);
         applyDataSourceProperties(hikariConfig, config);
-        return new HikariDataSource(hikariConfig);
+        return hikariConfig;
     }
 
     /* default */ static void applyDataSourceProperties(HikariConfig hikariConfig, PersistenceConfig config) {

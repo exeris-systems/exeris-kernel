@@ -31,6 +31,7 @@ import java.sql.DriverPropertyInfo;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -220,6 +221,120 @@ class CommunityDedicatedPoolBuildTest {
         }
     }
 
+    @Test
+    @DisplayName("a request stops waiting for another's build once the bound has passed")
+    void waiterGivesUpAfterTheBound() {
+        Database dedicated = database("bounded");
+        PersistenceConfig config = config(h2Url("bounded_shared"),
+                Map.of("a", config(dedicated.url(), Map.of())));
+        try (HikariDataSource shared = CommunityHikariSupport.buildPool(config, null)) {
+            CommunityTenantPoolRegistry registry = new CommunityTenantPoolRegistry(
+                    "test", config, new Object(), shared, () -> false, false,
+                    new CommunityTenantPoolRegistry.DedicatedLimits(1, Duration.ofMillis(200)));
+            Runnable resolve = () -> registry.resolvePoolForTenant(
+                    CommunityPersistenceConstants.DEDICATED_KEY_PREFIX + "a",
+                    () -> { }, () -> false, () -> 0);
+            try {
+                Request builder = Request.running(0, resolve);
+                awaitParkedInRegistry(dedicated, List.of(builder));
+                List<Request> waiters = List.of(Request.running(1, resolve), Request.running(2, resolve));
+
+                waiters.forEach(waiter -> assertUnavailable(waiter.outcome()));
+                assertThat(builder.thread.isAlive()).as("the build goes on").isTrue();
+
+                dedicated.gate.countDown();
+                assertThat(builder.outcome()).isNull();
+            } finally {
+                dedicated.gate.countDown();
+                registry.close(registry.prepareShutdownPlan());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("close() releases the requests waiting on a build at once")
+    void closeReleasesWaiters() {
+        Database dedicated = database("close_waiters");
+        CommunityPersistenceEngine engine = engine(Map.of("a", dedicated));
+        Request builder = requests(engine, dedicated("a"), 1).getFirst();
+        awaitParkedInRegistry(dedicated, List.of(builder));
+        List<Request> waiters = requests(engine, dedicated("a"), 3);
+        awaitParkedInRegistry(dedicated, waiters);
+
+        long start = System.nanoTime();
+        engine.close();
+
+        waiters.forEach(waiter -> assertThat(waiter.outcome())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage(CLOSED_MESSAGE));
+        assertThat(System.nanoTime() - start).as("released by close(), not by the bound")
+                .isLessThan(TimeUnit.SECONDS.toNanos(5));
+        assertThat(builder.thread.isAlive()).isTrue();
+        dedicated.gate.countDown();
+        assertThat(builder.outcome()).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("an interrupted waiter ends and keeps its interrupt flag")
+    void interruptedWaiterEnds() {
+        Database dedicated = database("interrupted");
+        try (CommunityPersistenceEngine engine = engine(Map.of("a", dedicated))) {
+            Request builder = requests(engine, dedicated("a"), 1).getFirst();
+            awaitParkedInRegistry(dedicated, List.of(builder));
+            AtomicBoolean flagKept = new AtomicBoolean();
+            Request waiter = Request.running(1, () -> {
+                try {
+                    engine.openConnection(dedicated("a")).close();
+                } finally {
+                    flagKept.set(Thread.currentThread().isInterrupted());
+                }
+            });
+            awaitParkedInRegistry(dedicated, List.of(waiter));
+
+            waiter.thread.interrupt();
+
+            assertUnavailable(waiter.outcome());
+            assertThat(flagKept).isTrue();
+            dedicated.gate.countDown();
+            assertThat(builder.outcome()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("the login limit is given to the PostgreSQL driver only")
+    void loginLimitIsForPostgresOnly() {
+        try (HikariDataSource pool = CommunityHikariSupport.buildDedicatedPool(
+                config(h2Url("no_login_limit"), Map.of()), "h2", 10)) {
+            assertThat(pool.getDataSourceProperties()).doesNotContainKey("loginTimeout");
+        }
+    }
+
+    @Test
+    @DisplayName("the wait bound follows the login limit the datasource states")
+    void waitFollowsTheStatedLoginLimit() {
+        String postgres = "jdbc:postgresql://db/app";
+        Map<String, String> twenty = Map.of("loginTimeout", "20");
+
+        assertThat(loginLimit(postgres, Map.of())).isEqualTo(Duration.ofSeconds(10));
+        assertThat(loginLimit(postgres, twenty)).isEqualTo(Duration.ofSeconds(20));
+        assertThat(loginLimit(postgres + "?ssl=true&loginTimeout=30", twenty)).isEqualTo(Duration.ofSeconds(30));
+        assertThat(loginLimit(postgres, Map.of("loginTimeout", "0"))).as("no limit stated")
+                .isEqualTo(Duration.ofSeconds(10));
+        assertThat(loginLimit("jdbc:h2:mem:x", twenty)).as("not this driver's setting")
+                .isEqualTo(Duration.ofSeconds(10));
+    }
+
+    private static Duration loginLimit(String url, Map<String, String> properties) {
+        PersistenceConfig config = new PersistenceConfig(url, "sa", "", 1, 0, 1_000L, 60_000L, 600_000L,
+                false, false, false, 16, properties);
+        return CommunityHikariSupport.loginTimeout(config, 10);
+    }
+
+    private static void assertUnavailable(Throwable outcome) {
+        assertThat(outcome).isInstanceOfSatisfying(PersistenceProviderException.class,
+                failure -> assertThat(failure.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5002));
+    }
+
     private static void assertRefusal(Throwable outcome) {
         assertThat(outcome).isInstanceOfSatisfying(PersistenceProviderException.class,
                 refusal -> assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5009));
@@ -276,10 +391,18 @@ class CommunityDedicatedPoolBuildTest {
     private record Request(Thread thread, AtomicReference<Throwable> failure) {
 
         static Request start(CommunityPersistenceEngine engine, StorageContext context, int index) {
-            AtomicReference<Throwable> failure = new AtomicReference<>();
-            Thread thread = Thread.ofPlatform().name(REQUEST_THREAD + index).daemon().start(() -> {
+            return running(index, () -> {
                 try (PersistenceConnection ignored = engine.openConnection(context)) {
                     // opening is the whole request
+                }
+            });
+        }
+
+        static Request running(int index, Runnable body) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Thread thread = Thread.ofPlatform().name(REQUEST_THREAD + index).daemon().start(() -> {
+                try {
+                    body.run();
                 } catch (RuntimeException ex) {
                     failure.set(ex);
                 }
