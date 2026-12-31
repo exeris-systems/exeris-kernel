@@ -166,6 +166,16 @@ Exeris supports three levels of physical isolation, resolved transparently throu
 | **Dedicated Schema**    | `SET search_path TO [schema]` | Professional Tier, easier migrations   |
 | **Dedicated Database**  | Dynamic DataSource Routing    | Maximum physical isolation             |
 
+**`SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`.** `search_path` is set by
+`RlsConnectionInterceptor`, which the `persistence` subsystem registers only under that key (default
+`false`). The strategy arrives with each `StorageContext`, so the Community engine checks the
+precondition when a connection is opened, not at boot: under this strategy it refuses with
+`EX-PERS-5006` when the key is `false`, whatever interceptors were registered by hand, and when the
+key is `true` with no `ConnectionInterceptor` registered. The refusal comes before any pool is touched
+and before the request session is consulted, and the cause names the strategy and the key. The request
+session's contextless acquire is refused the same way under an ambient `SEPARATED_SCHEMA` context. An
+engine built directly, outside the subsystem, registers `RlsConnectionInterceptor` itself.
+
 The Mechanism column is what each strategy adds, not all it issues. **Every strategy publishes both
 `exeris.tenant_id` and `exeris.shared_scope` on connection acquisition**, in one `set_config` statement,
 whether or not its own isolation reads them — and publishes `""` when the context declares none. Both
@@ -337,7 +347,7 @@ scope. A host that must suspend a transaction uses it to refuse before any inner
 |:--|:--|
 | `PINNED` | A request session of this engine is bound, and holds no connection yet or holds one under the context's scope key. |
 | `INDEPENDENT` | No request session (no request, or a `LONG_RUNNING` route), another engine's session, or another scope key. |
-| `UNKNOWN` | The open would fail: closed engine, released request session, or a `DEDICATED` key with no datasource. |
+| `UNKNOWN` | The open would fail: closed engine, released request session, a `DEDICATED` key with no datasource, or `SEPARATED_SCHEMA` without its precondition. |
 
 `UNKNOWN` is also the SPI default, so a driver or decorator that does not implement the question is
 never read as `INDEPENDENT`. The answer reports pinning, not whether a transaction is open.

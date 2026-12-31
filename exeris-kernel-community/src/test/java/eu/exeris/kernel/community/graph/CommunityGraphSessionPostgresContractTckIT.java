@@ -106,9 +106,10 @@ class CommunityGraphSessionPostgresContractTckIT extends AbstractGraphSessionLiv
         // Graph scoping is under test here, not row-level security, and the fixture needs a role that can
         // create databases: that role bypasses RLS, so the consent is explicit. Dedicated pools take the
         // parent engine's consent.
+        // rlsEnabled=true: the precondition for the SEPARATED_SCHEMA contexts.
         persistence = new CommunityPersistenceProvider().createEngine(new PersistenceConfig(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(),
-                4, 1, 5_000L, 60_000L, 600_000L, false, false, false, 0,
+                4, 1, 5_000L, 60_000L, 600_000L, true, false, false, 0,
                 Map.of("rls.allowBypassRole", "true"), dedicated));
         persistence.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
         graph = new CommunityGraphEngine(GraphConfig.create("postgresql"));

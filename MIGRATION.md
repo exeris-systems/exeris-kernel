@@ -24,6 +24,27 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — `SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`
+
+This is the step for a deployment whose tokens, or whose code, produce a `SEPARATED_SCHEMA`
+`StorageContext`. With the key `false`, the default, opening a connection under that strategy now fails
+with `EX-PERS-5006`.
+
+1. **Find out where the rows are, before changing anything.** Without the key no `search_path` was set,
+   so reads and writes of unqualified table names went to the connection's default schema (normally
+   `public`), not to the tenant's schema. Check both for rows of each tenant, and move the ones in the
+   default schema into the tenant's schema; after the next step they are no longer what a tenant request
+   reads.
+2. **Set `persistence.rlsEnabled=true`.** It also publishes the session keys and applies the check on the
+   database role: a `SUPERUSER` or `BYPASSRLS` role stops the boot with `EX-PERS-5009` (the step for
+   ADR-012 §4c.4 below). A `SHARED` context with an isolation key is then served only with a
+   `ConnectionInterceptor` registered, which the `persistence` subsystem does under this key.
+3. **An engine built directly, outside the subsystem,** registers `RlsConnectionInterceptor` itself, with
+   `PersistenceEngine.registerInterceptor`. Registering it by hand with the key `false` does not satisfy
+   the precondition.
+
+---
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from

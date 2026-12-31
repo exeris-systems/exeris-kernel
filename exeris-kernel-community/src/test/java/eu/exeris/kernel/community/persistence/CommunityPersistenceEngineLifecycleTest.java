@@ -6,6 +6,7 @@ package eu.exeris.kernel.community.persistence;
 
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
+import eu.exeris.kernel.spi.persistence.ConnectionInterceptor;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.QueryResult;
@@ -24,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("CommunityPersistenceEngine lifecycle hardening")
 class CommunityPersistenceEngineLifecycleTest {
+
+    private static final ConnectionInterceptor NO_OP_INTERCEPTOR = (connection, context) -> { };
 
     @Test
     @DisplayName("DEDICATED strategy with unknown datasource key throws EX-PERS-5006")
@@ -117,7 +120,8 @@ class CommunityPersistenceEngineLifecycleTest {
     void openCloseRaceIsDeterministicAtContractLevel() throws Exception {
         for (int i = 0; i < 40; i++) {
             int iteration = i;
-            CommunityPersistenceEngine engine = new CommunityPersistenceEngine(testConfig(true));
+            CommunityPersistenceEngine engine = new CommunityPersistenceEngine(testConfig(true, true));
+            engine.registerInterceptor(NO_OP_INTERCEPTOR);
             CountDownLatch start = new CountDownLatch(1);
             AtomicReference<Throwable> unexpected = new AtomicReference<>();
 
@@ -153,7 +157,7 @@ class CommunityPersistenceEngineLifecycleTest {
     void crossPoolCheckoutReliesOnPoolLimitsOnly() {
         PersistenceConfig config = testConfig(true, 2, 1, 300L, 80L, 16);
         try (CommunityPersistenceEngine engine = new CommunityPersistenceEngine(config);
-             PersistenceConnection shared = engine.openConnection();
+             PersistenceConnection shared = withInterceptor(engine).openConnection();
              PersistenceConnection tenantA = engine.openConnection(
                      ImmutableStorageContext.separatedSchema("tenant-a", "tenant_a"))) {
 
@@ -188,6 +192,7 @@ class CommunityPersistenceEngineLifecycleTest {
     void maxTenantPoolsExhaustedDiagnosticsUseActiveConnectionCount() {
         PersistenceConfig config = testConfig(true, 4, 0, 300L, 80L, 1);
         try (CommunityPersistenceEngine engine = new CommunityPersistenceEngine(config)) {
+            engine.registerInterceptor(NO_OP_INTERCEPTOR);
             // Open and immediately close a connection for tenant-a: pool created, active=0 after close.
             try (PersistenceConnection ignored =
                          engine.openConnection(ImmutableStorageContext.separatedSchema("tenant-a", "tenant_a"))) {
@@ -239,7 +244,7 @@ class CommunityPersistenceEngineLifecycleTest {
     void tenantPoolReclaimHonorsActiveConnections() throws Exception {
         PersistenceConfig config = testConfig(true, 4, 0, 500L, 120L, 16);
         try (CommunityPersistenceEngine engine = new CommunityPersistenceEngine(config);
-             PersistenceConnection activeTenant = engine.openConnection(
+             PersistenceConnection activeTenant = withInterceptor(engine).openConnection(
                      ImmutableStorageContext.separatedSchema("tenant-a", "tenant_a"))) {
 
             Thread.sleep(320L);
@@ -326,6 +331,11 @@ class CommunityPersistenceEngineLifecycleTest {
                 .hasMessageContaining("maxPoolSize=4");
     }
 
+    private static CommunityPersistenceEngine withInterceptor(CommunityPersistenceEngine engine) {
+        engine.registerInterceptor(NO_OP_INTERCEPTOR);
+        return engine;
+    }
+
     private static PersistenceConfig testConfig(boolean perTenantPooling) {
         return testConfig(perTenantPooling, false);
     }
@@ -363,7 +373,7 @@ class CommunityPersistenceEngineLifecycleTest {
                 connectionTimeoutMs,
                 idleTimeoutMs,
                 600_000L,
-                false,
+                true,       // rlsEnabled: the precondition for SEPARATED_SCHEMA
                 perTenantPooling,
                 false,
                 maxTenantPools,

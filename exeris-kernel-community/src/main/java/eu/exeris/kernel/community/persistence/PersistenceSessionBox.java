@@ -118,6 +118,7 @@ public final class PersistenceSessionBox {
      *         if an existing request session was already acquired under a different scope key
      */
     public RequestPersistenceSession getOrAcquire() {
+        PhysicalConnectionSource.checkAmbientContext(engine);
         return getOrAcquire(this::openBackingConnection);
     }
 
