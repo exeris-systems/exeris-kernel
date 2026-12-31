@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,8 +43,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *   <li>{@code healthCheckDetailed()} returns a healthy status for a reachable database</li>
  *   <li>{@code stats()} returns valid metrics</li>
  *   <li>{@code close()} is idempotent</li>
- *   <li>Outside an explicit transaction, a row-returning insert is committed when
- *       {@code executeQuery} returns; inside one it is not</li>
+ *   <li>Outside an explicit transaction, a data-modifying statement is committed when
+ *       {@code executeQuery} or {@code executeUpdate} returns, and every returned row stays
+ *       readable; inside a transaction nothing is committed before {@code commit()}</li>
+ *   <li>A commit that fails makes the execute method throw and persists nothing</li>
  * </ul>
  *
  * @since 0.5
@@ -99,16 +102,64 @@ public abstract class AbstractPersistenceEngineTck {
     }
 
     /**
-     * SQL that inserts one row with the given id into {@code table}, whose only column is
-     * {@code id BIGINT}, and returns that id as the single result column. Override for a database
-     * that spells a row-returning insert differently.
+     * SQL that inserts {@code rowCount} rows with consecutive ids, starting at {@code firstId},
+     * into {@code table}, whose only column is {@code id BIGINT}, and returns the inserted ids as
+     * the single result column. Override for a database that spells a row-returning insert
+     * differently.
      *
-     * @param table name of the table to insert into
-     * @param id    value to insert and to return
+     * <p>Return an empty value only when {@code executeQuery} cannot run a data-modifying statement
+     * on the database under test; the cases that need the statement are then skipped.
+     *
+     * @param table    name of the table to insert into
+     * @param firstId  first id to insert
+     * @param rowCount number of rows, at least one
      * @return the statement text, without parameters
      */
-    protected String rowReturningInsertSql(String table, long id) {
-        return "INSERT INTO " + table + " (id) VALUES (" + id + ") RETURNING id";
+    protected Optional<String> rowReturningInsertSql(String table, long firstId, int rowCount) {
+        StringBuilder sql = new StringBuilder("INSERT INTO ").append(table).append(" (id) VALUES ");
+        for (int index = 0; index < rowCount; index++) {
+            sql.append(index == 0 ? "(" : ", (").append(firstId + index).append(')');
+        }
+        return Optional.of(sql.append(" RETURNING id").toString());
+    }
+
+    /**
+     * SQL that deletes the row with the given id from {@code table}, whose only column is
+     * {@code id BIGINT}, and returns that id as the single result column. Override or return an
+     * empty value under the same conditions as {@link #rowReturningInsertSql}.
+     *
+     * @param table name of the table to delete from
+     * @param id    id of the row to delete
+     * @return the statement text, without parameters
+     */
+    protected Optional<String> rowReturningDeleteSql(String table, long id) {
+        return Optional.of("DELETE FROM " + table + " WHERE id = " + id + " RETURNING id");
+    }
+
+    /**
+     * Writes that the database accepts statement by statement and refuses at commit, such as a
+     * duplicate under a {@code DEFERRABLE INITIALLY DEFERRED} unique constraint. A binding whose
+     * database has deferred constraints overrides this; the commit-failure cases are skipped
+     * while it is empty, which is the default.
+     *
+     * @param table name of the table for the returned statements to create and write
+     * @return the statements, or an empty value when the database cannot fail at commit
+     */
+    protected Optional<CommitFailingWrite> commitFailingWrite(String table) {
+        return Optional.empty();
+    }
+
+    /**
+     * Statements, without parameters, for a write that fails only when it is committed.
+     *
+     * @param createTableSql        creates the table, with the constraint that is checked at commit
+     * @param countedInsertSql      an insert for {@code executeUpdate} that the commit refuses
+     * @param rowReturningInsertSql an insert for {@code executeQuery}, returning rows, that the
+     *                              commit refuses
+     */
+    public record CommitFailingWrite(String createTableSql,
+                                     String countedInsertSql,
+                                     String rowReturningInsertSql) {
     }
 
     private PersistenceEngine engine;
@@ -464,17 +515,20 @@ public abstract class AbstractPersistenceEngineTck {
     }
 
     // =========================================================================
-    // Row-returning writes
+    // Standalone writes
     // =========================================================================
 
     @Nested
-    @DisplayName("Row-returning write contract")
-    class RowReturningWriteContract {
+    @DisplayName("Standalone write contract")
+    class StandaloneWriteContract {
+
+        /** More rows than a driver fetches in one batch, so a cursor cannot hold them all at once. */
+        private static final int MANY_ROWS = 1_000;
 
         /**
-         * Groups the assertions on what a write run through {@code executeQuery} persists.
+         * Groups the assertions on what a write outside an explicit transaction persists.
          */
-        RowReturningWriteContract() {
+        StandaloneWriteContract() {
             // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
             super();
         }
@@ -482,9 +536,11 @@ public abstract class AbstractPersistenceEngineTck {
         @Test
         @DisplayName("standalone prepared executeQuery() insert is committed when it returns")
         void standalonePreparedInsertIsCommittedOnReturn() {
-            String table = createTable();
+            String table = newTableName();
+            String sql = insertSql(table, 1L, 1);
+            createTable(table);
             try (PersistenceConnection writer = engine.openConnection();
-                 PersistenceStatement stmt = writer.prepare(rowReturningInsertSql(table, 1L));
+                 PersistenceStatement stmt = writer.prepare(sql);
                  QueryResult result = stmt.executeQuery()) {
                 // Counted while the writer and its result are still open: neither close commits.
                 assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(1L);
@@ -498,9 +554,11 @@ public abstract class AbstractPersistenceEngineTck {
         @Test
         @DisplayName("standalone parameterless executeQuery() insert is committed when it returns")
         void standaloneParameterlessInsertIsCommittedOnReturn() {
-            String table = createTable();
+            String table = newTableName();
+            String sql = insertSql(table, 2L, 1);
+            createTable(table);
             try (PersistenceConnection writer = engine.openConnection();
-                 QueryResult result = writer.executeQuery(rowReturningInsertSql(table, 2L))) {
+                 QueryResult result = writer.executeQuery(sql)) {
                 assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(1L);
                 assertThat(result.next()).isTrue();
                 assertThat(result.row().getLong(0)).isEqualTo(2L);
@@ -510,17 +568,111 @@ public abstract class AbstractPersistenceEngineTck {
         }
 
         @Test
+        @DisplayName("every returned row is readable after a standalone prepared executeQuery()")
+        void everyRowOfAPreparedInsertIsReadable() {
+            String table = newTableName();
+            String sql = insertSql(table, 1L, MANY_ROWS);
+            createTable(table);
+            try (PersistenceConnection writer = engine.openConnection();
+                 PersistenceStatement stmt = writer.prepare(sql);
+                 QueryResult result = stmt.executeQuery()) {
+                assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(MANY_ROWS);
+                assertThat(remainingRows(result)).isEqualTo(MANY_ROWS);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("every returned row is readable after a standalone parameterless executeQuery()")
+        void everyRowOfAParameterlessInsertIsReadable() {
+            String table = newTableName();
+            String sql = insertSql(table, 1L, MANY_ROWS);
+            createTable(table);
+            try (PersistenceConnection writer = engine.openConnection();
+                 QueryResult result = writer.executeQuery(sql)) {
+                assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(MANY_ROWS);
+                assertThat(remainingRows(result)).isEqualTo(MANY_ROWS);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("standalone prepared executeUpdate() insert is committed when it returns")
+        void standalonePreparedUpdateCountIsCommittedOnReturn() {
+            String table = newTableName();
+            createTable(table);
+            try (PersistenceConnection writer = engine.openConnection();
+                 PersistenceStatement stmt = writer.prepare("INSERT INTO " + table + " (id) VALUES (?)")) {
+                assertThat(stmt.bindLong(0, 1L).executeUpdate()).isEqualTo(1L);
+                assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(1L);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("standalone parameterless executeUpdate() insert is committed when it returns")
+        void standaloneParameterlessUpdateCountIsCommittedOnReturn() {
+            String table = newTableName();
+            createTable(table);
+            try (PersistenceConnection writer = engine.openConnection()) {
+                assertThat(writer.executeUpdate("INSERT INTO " + table + " (id) VALUES (1)")).isEqualTo(1L);
+                assertThat(rowsSeenByAnotherConnection(table)).isEqualTo(1L);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("standalone prepared executeQuery() delete is committed when it returns")
+        void standalonePreparedDeleteIsCommittedOnReturn() {
+            String table = newTableName();
+            String sql = deleteSql(table, 1L);
+            createTable(table);
+            insertCommitted(table, 1L);
+            try (PersistenceConnection writer = engine.openConnection();
+                 PersistenceStatement stmt = writer.prepare(sql);
+                 QueryResult result = stmt.executeQuery()) {
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+                assertThat(remainingRows(result)).isEqualTo(1);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("standalone parameterless executeQuery() delete is committed when it returns")
+        void standaloneParameterlessDeleteIsCommittedOnReturn() {
+            String table = newTableName();
+            String sql = deleteSql(table, 1L);
+            createTable(table);
+            insertCommitted(table, 1L);
+            try (PersistenceConnection writer = engine.openConnection();
+                 QueryResult result = writer.executeQuery(sql)) {
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+                assertThat(remainingRows(result)).isEqualTo(1);
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
         @DisplayName("executeQuery() insert inside a rolled-back transaction is not persisted")
         void insertInRolledBackTransactionIsNotPersisted() {
-            String table = createTable();
+            String table = newTableName();
+            String prepared = insertSql(table, 3L, 1);
+            String parameterless = insertSql(table, 4L, 1);
+            createTable(table);
             try {
                 try (PersistenceConnection writer = engine.openConnection()) {
                     writer.beginTransaction();
-                    try (PersistenceStatement stmt = writer.prepare(rowReturningInsertSql(table, 3L));
+                    try (PersistenceStatement stmt = writer.prepare(prepared);
                          QueryResult result = stmt.executeQuery()) {
                         assertThat(result.next()).isTrue();
                     }
-                    try (QueryResult result = writer.executeQuery(rowReturningInsertSql(table, 4L))) {
+                    try (QueryResult result = writer.executeQuery(parameterless)) {
                         assertThat(result.next()).isTrue();
                     }
                     assertThat(rowsSeenByAnotherConnection(table)).isZero();
@@ -532,18 +684,115 @@ public abstract class AbstractPersistenceEngineTck {
             }
         }
 
-        private String createTable() {
-            String table = "tck_returning_" + System.nanoTime();
-            try (PersistenceConnection conn = engine.openConnection()) {
-                conn.executeUpdate("CREATE TABLE " + table + " (id BIGINT PRIMARY KEY)");
+        @Test
+        @DisplayName("prepared executeQuery() throws when its commit fails")
+        void preparedQueryThrowsWhenTheCommitFails() {
+            String table = newTableName();
+            CommitFailingWrite write = failingWrite(table);
+            execute(write.createTableSql());
+            try (PersistenceConnection writer = engine.openConnection();
+                 PersistenceStatement stmt = writer.prepare(write.rowReturningInsertSql())) {
+                assertThatThrownBy(stmt::executeQuery).isInstanceOf(PersistenceProviderException.class);
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+            } finally {
+                dropTable(table);
             }
-            return table;
+        }
+
+        @Test
+        @DisplayName("parameterless executeQuery() throws when its commit fails")
+        void parameterlessQueryThrowsWhenTheCommitFails() {
+            String table = newTableName();
+            CommitFailingWrite write = failingWrite(table);
+            execute(write.createTableSql());
+            try (PersistenceConnection writer = engine.openConnection()) {
+                assertThatThrownBy(() -> writer.executeQuery(write.rowReturningInsertSql()))
+                        .isInstanceOf(PersistenceProviderException.class);
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("prepared executeUpdate() throws when its commit fails")
+        void preparedUpdateThrowsWhenTheCommitFails() {
+            String table = newTableName();
+            CommitFailingWrite write = failingWrite(table);
+            execute(write.createTableSql());
+            try (PersistenceConnection writer = engine.openConnection();
+                 PersistenceStatement stmt = writer.prepare(write.countedInsertSql())) {
+                assertThatThrownBy(stmt::executeUpdate).isInstanceOf(PersistenceProviderException.class);
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        @Test
+        @DisplayName("parameterless executeUpdate() throws when its commit fails")
+        void parameterlessUpdateThrowsWhenTheCommitFails() {
+            String table = newTableName();
+            CommitFailingWrite write = failingWrite(table);
+            execute(write.createTableSql());
+            try (PersistenceConnection writer = engine.openConnection()) {
+                assertThatThrownBy(() -> writer.executeUpdate(write.countedInsertSql()))
+                        .isInstanceOf(PersistenceProviderException.class);
+                assertThat(rowsSeenByAnotherConnection(table)).isZero();
+            } finally {
+                dropTable(table);
+            }
+        }
+
+        private String insertSql(String table, long firstId, int rowCount) {
+            Optional<String> sql = rowReturningInsertSql(table, firstId, rowCount);
+            assumeTrue(sql.isPresent(), "No row-returning insert on this database; skipping");
+            return sql.orElseThrow();
+        }
+
+        private String deleteSql(String table, long id) {
+            Optional<String> sql = rowReturningDeleteSql(table, id);
+            assumeTrue(sql.isPresent(), "No row-returning delete on this database; skipping");
+            return sql.orElseThrow();
+        }
+
+        private CommitFailingWrite failingWrite(String table) {
+            Optional<CommitFailingWrite> write = commitFailingWrite(table);
+            assumeTrue(write.isPresent(), "No write that fails at commit on this database; skipping");
+            return write.orElseThrow();
+        }
+
+        private String newTableName() {
+            return "tck_standalone_" + System.nanoTime();
+        }
+
+        private void createTable(String table) {
+            execute("CREATE TABLE " + table + " (id BIGINT PRIMARY KEY)");
+        }
+
+        private void insertCommitted(String table, long id) {
+            execute("INSERT INTO " + table + " (id) VALUES (" + id + ")");
+        }
+
+        /** Set-up statements commit explicitly, so they do not depend on the behaviour under test. */
+        private void execute(String sql) {
+            try (PersistenceConnection conn = engine.openConnection()) {
+                conn.beginTransaction();
+                conn.executeUpdate(sql);
+                conn.commit();
+            }
         }
 
         private void dropTable(String table) {
-            try (PersistenceConnection conn = engine.openConnection()) {
-                conn.executeUpdate("DROP TABLE IF EXISTS " + table);
+            execute("DROP TABLE IF EXISTS " + table);
+        }
+
+        private int remainingRows(QueryResult result) {
+            int rows = 0;
+            while (result.next()) {
+                rows++;
             }
+            return rows;
         }
 
         private long rowsSeenByAnotherConnection(String table) {

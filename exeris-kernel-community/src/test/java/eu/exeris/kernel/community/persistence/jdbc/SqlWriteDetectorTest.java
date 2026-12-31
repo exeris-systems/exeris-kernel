@@ -45,7 +45,12 @@ class SqlWriteDetectorTest {
         "E'\\'' ; DELETE FROM t",
         "SELECT /* /* */ */ 1; DELETE FROM t",
         "SELECT 1 -- note\r\n; DELETE FROM t",
-        "SELECT update FROM t"
+        "SELECT update FROM t",
+        "DELETE FROM t",
+        "EXPLAIN ANALYSE DELETE FROM t",
+        "EXPLAIN (ANALYZE, BUFFERS) DELETE FROM t",
+        "WITH x AS (SELECT 1) DELETE FROM t RETURNING *",
+        "SELECT 1, 2; DELETE FROM t"
     })
     @DisplayName("recognises a data modification")
     void recognisesWrites(String sql) {
@@ -76,6 +81,11 @@ class SqlWriteDetectorTest {
         "SELECT call FROM t",
         "SELECT insert FROM t",
         "SELECT delete, into FROM t",
+        "SELECT delete FROM jobs WHERE state = 'new' FOR UPDATE SKIP LOCKED",
+        "SELECT t.delete FROM t",
+        "SELECT id, delete FROM t",
+        "SELECT DISTINCT delete FROM t",
+        "SELECT ALL delete FROM t",
         "SELECT set_config('exeris.tenant_id', $1, false)",
         "SELECT writing_fn()",
         "SELECT '",

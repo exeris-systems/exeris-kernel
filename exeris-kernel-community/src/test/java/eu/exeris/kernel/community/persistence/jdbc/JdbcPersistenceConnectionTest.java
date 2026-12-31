@@ -478,6 +478,20 @@ class JdbcPersistenceConnectionTest {
         }
 
         @Test
+        @DisplayName("prepared: the statement's fetch size is restored after a standalone write")
+        void preparedWriteRestoresTheFetchSize() throws SQLException {
+            stubPrepared(INSERT);
+            when(mockPreparedStmt.getFetchSize()).thenReturn(50);
+
+            connection.prepare(INSERT).executeQuery();
+
+            InOrder order = inOrder(mockPreparedStmt);
+            order.verify(mockPreparedStmt).setFetchSize(0);
+            order.verify(mockPreparedStmt).executeQuery();
+            order.verify(mockPreparedStmt).setFetchSize(50);
+        }
+
+        @Test
         @DisplayName("a read is neither committed nor given another fetch size, on either path")
         void readIsNotCommitted() throws SQLException {
             stubStatement(SELECT);

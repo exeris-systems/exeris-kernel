@@ -267,8 +267,11 @@ public interface TransactionalExecutor {
          * Executes a query operation using the active read-session connection.
          *
          * <p>At {@link TransactionIsolation#READ_COMMITTED} the rule of
-         * {@link TransactionalExecutor#query(Function)} applies to writes. Above it, the session
-         * is read-only.
+         * {@link TransactionalExecutor#query(Function)} applies to writes. Above it, an
+         * implementation that honours the isolation level runs the session in a read-only
+         * transaction, where a write is refused if the driver and database enforce the read-only
+         * flag. The default {@link TransactionalExecutor#inReadSession(TransactionIsolation, Function)}
+         * does not honour the level, so the {@code query} rule applies at every level.
          *
          * @param query query callback; must not be {@code null}. The connection it receives is
          *              borrowed for the call and MUST NOT be closed by it

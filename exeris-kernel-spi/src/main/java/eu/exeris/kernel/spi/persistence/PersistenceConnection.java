@@ -29,6 +29,9 @@ import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
  * function that writes, is not guaranteed to persist outside an explicit transaction and may be
  * rolled back without an error. Run it in one.
  *
+ * <p>A commit, including that of a standalone write, can end the cursor of an earlier result still
+ * open on the same connection and release the row locks it holds.
+ *
  * <p>Use {@link #beginTransaction()},
  * {@link #beginTransaction(TransactionIsolation, boolean)},
  * {@link #commit()}, and {@link #rollback()} for explicit transaction boundaries.

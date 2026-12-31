@@ -10,6 +10,8 @@ import eu.exeris.kernel.tck.contract.persistence.AbstractPersistenceEngineTck;
 import org.junit.jupiter.api.DisplayName;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.StringJoiner;
 
 /**
  * Community concrete TCK for {@link eu.exeris.kernel.spi.persistence.PersistenceEngine}.
@@ -24,10 +26,19 @@ class CommunityPersistenceEngineTckTest extends AbstractPersistenceEngineTck {
         return new CommunityPersistenceProvider().createEngine(testConfig());
     }
 
-    /** H2 has no {@code RETURNING}; its data change delta table returns the inserted rows. */
+    /** H2 has no {@code RETURNING}; its data change delta tables return the affected rows. */
     @Override
-    protected String rowReturningInsertSql(String table, long id) {
-        return "SELECT id FROM FINAL TABLE (INSERT INTO " + table + " (id) VALUES (" + id + "))";
+    protected Optional<String> rowReturningInsertSql(String table, long firstId, int rowCount) {
+        StringJoiner rows = new StringJoiner(", ");
+        for (int index = 0; index < rowCount; index++) {
+            rows.add("(" + (firstId + index) + ")");
+        }
+        return Optional.of("SELECT id FROM FINAL TABLE (INSERT INTO " + table + " (id) VALUES " + rows + ")");
+    }
+
+    @Override
+    protected Optional<String> rowReturningDeleteSql(String table, long id) {
+        return Optional.of("SELECT id FROM OLD TABLE (DELETE FROM " + table + " WHERE id = " + id + ")");
     }
 
     @Override

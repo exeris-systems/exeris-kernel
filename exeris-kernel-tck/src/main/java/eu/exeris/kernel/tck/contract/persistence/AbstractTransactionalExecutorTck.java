@@ -36,7 +36,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <ul>
  *   <li>Managed transactions auto-commit on success</li>
  *   <li>Managed transactions auto-rollback on exception</li>
- *   <li>Read-only queries execute without transaction boundaries</li>
+ *   <li>Queries execute without transaction boundaries: a write made in one stays committed when
+ *       the callback then throws</li>
  *   <li>Executor with retry retries on {@code 40001} (serialization failure)</li>
  *   <li>Executor without retry fails immediately on {@code 40001}</li>
  *   <li>No {@code ThreadLocal} — concurrent VT execution is isolation-safe</li>
@@ -131,16 +132,25 @@ public abstract class AbstractTransactionalExecutorTck {
         engine.close();
     }
 
+    private int sentinelCount() {
+        return executor.query(conn -> {
+            try (QueryResult qr = conn.executeQuery(readSentinelCountSql())) {
+                Assertions.assertThat(qr.next()).isTrue();
+                return qr.row().getInt(0);
+            }
+        });
+    }
+
     // =========================================================================
-    // Query contract (read-only)
+    // Query contract
     // =========================================================================
 
     @Nested
-    @DisplayName("Query (read-only) contract")
+    @DisplayName("Query contract")
     class QueryContract {
 
         /**
-         * Groups the read-only {@code query()} result and connection-release assertions.
+         * Groups the {@code query()} result, connection-release and write-durability assertions.
          */
         QueryContract() {
             // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
@@ -158,6 +168,20 @@ public abstract class AbstractTransactionalExecutorTck {
                 }
             });
             assertThat(result).isNotNull();
+        }
+
+        @Test
+        @DisplayName("a write made in query() stays committed when the callback then throws")
+        @Timeout(value = 5, unit = TimeUnit.SECONDS)
+        void writeInQueryStaysWhenTheCallbackThrows() {
+            int countBefore = sentinelCount();
+
+            assertThatThrownBy(() -> executor.query(conn -> {
+                conn.executeUpdate(writeSentinelSql());
+                throw new TckForcedRollbackException();
+            })).isInstanceOf(TckForcedRollbackException.class);
+
+            assertThat(sentinelCount()).isEqualTo(countBefore + 1);
         }
 
         /**

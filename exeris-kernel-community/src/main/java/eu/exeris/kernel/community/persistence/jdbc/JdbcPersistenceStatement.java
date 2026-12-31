@@ -10,6 +10,7 @@ import eu.exeris.kernel.spi.persistence.PersistenceStatement;
 import eu.exeris.kernel.spi.persistence.QueryResult;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -202,11 +203,8 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
         ensureOpen();
         try {
             boolean commitWrite = !inTransaction.getAsBoolean() && isWrite();
-            if (commitWrite) {
-                // The whole result: the commit destroys the portal a fetch size would open.
-                prepStmt.setFetchSize(0);
-            }
-            JdbcQueryResult result = new JdbcQueryResult(prepStmt.executeQuery(), null);
+            ResultSet resultSet = commitWrite ? executeFetchingAll() : prepStmt.executeQuery();
+            JdbcQueryResult result = new JdbcQueryResult(resultSet, null);
             if (commitWrite) {
                 result.completeWrite(writeCompletion);
             }
@@ -238,6 +236,21 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
             prepStmt.close();
         } catch (SQLException _) {
             // Best-effort — idempotent per SPI contract
+        }
+    }
+
+    /**
+     * Executes with the whole result read at once: a commit destroys the portal a fetch size would
+     * open. The statement's own fetch size is restored, so a later execution inside a transaction
+     * streams as before.
+     */
+    private ResultSet executeFetchingAll() throws SQLException {
+        int fetchSize = prepStmt.getFetchSize();
+        prepStmt.setFetchSize(0);
+        try {
+            return prepStmt.executeQuery();
+        } finally {
+            prepStmt.setFetchSize(fetchSize);
         }
     }
 

@@ -679,12 +679,13 @@ returns normally, whether it returns a count (`executeUpdate`) or rows (`execute
 transaction nothing is committed before `commit()`.
 
 The Community driver tells a write from a read by the statement text: `INSERT INTO`, `MERGE INTO`,
-`DELETE FROM`, `UPDATE` other than a `FOR [NO KEY] UPDATE` locking clause, or a `CALL` that opens a
+`DELETE FROM` (unless `delete` follows `SELECT`, `DISTINCT`, `ALL`, a comma or a period, where it is a
+column), `UPDATE` other than a `FOR [NO KEY] UPDATE` locking clause, or a `CALL` that opens a
 statement. Literals, quoted identifiers and comments are skipped.
 
 | Statement run through `executeQuery`, no transaction | Outcome |
 |:--|:--|
-| A recognised write, also inside a `WITH` clause or `EXPLAIN ANALYZE` | The whole result is read, then committed, at one extra round trip. |
+| A recognised write, also inside a `WITH` clause or `EXPLAIN ANALYZE` | The whole result is read into heap, without a bound, then committed, at one extra round trip. |
 | A plain `SELECT` or `WITH`, `SELECT ... FOR UPDATE` | No commit. The server-side cursor stays. |
 | A write the text does not show, such as `SELECT writing_fn()` | Not committed: closing the connection rolls it back without an error. A later standalone write on the same connection commits it. |
 | An unquoted column named `update` in a `SELECT` | Treated as a write: one extra commit, result read in full. |
