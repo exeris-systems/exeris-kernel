@@ -15,6 +15,7 @@ status: active
 | **Deciders**   | Arkadiusz Przychocki                                           |
 | **Date**       | 2026-03-10                                                     |
 | **Revised**    | 2026-03-13                                                     |
+| **Amended**    | 2026-12-31 — the codec writes and reads header fields as ISO-8859-1 and refuses what it cannot write; `HttpFieldOctets` added, `HpackUtf8` removed (see Amendments) |
 | **Compliance** | [Strategic Pillar: Open-Core Adoption & Glass-Box](../whitepaper.md) |
 
 > **Revision note (2026-03-13)**  
@@ -79,7 +80,6 @@ It does **not** own:
 
 ```
 eu.exeris.kernel.core.http
-  HttpFieldOctets.java              ← Field name and value charset rule, one char per octet
   hpack/
     huffman/
       Huffman.java                  ← RFC 7541 Appendix B encoder/decoder
@@ -88,6 +88,7 @@ eu.exeris.kernel.core.http
     HpackEncoder.java               ← RFC 7541 §6 header block encoder
     HpackDynamicTable.java          ← RFC 7541 §4 FIFO dynamic table
     HpackStaticTable.java           ← RFC 7541 Appendix A, 61 entries
+    HpackUtf8.java                  ← UTF-8 validation helpers
   http2/
     Http2FrameParser.java           ← Wire → FrameHeader (zero-copy)
     Http2FrameEncoder.java          ← FrameHeader → wire
@@ -248,3 +249,23 @@ must be rejected in code review with reference to this ADR.
 Introducing HTTP codec logic outside the `eu.exeris.kernel.core.http` sub-package boundary
 (e.g., mixing codec classes with bootstrap or scheduler classes at the Core root) is a
 sub-package-level Wall breach and must equally be rejected.
+
+## Amendments
+
+### 2026-12-31 — Header field charset
+
+The codec had two rules: HTTP/1.1 fields were ISO-8859-1, and HTTP/2 fields were written as UTF-8. One
+handler response could therefore reach a client as different octets. There is now one rule for both
+protocols, for server and client.
+
+- **Charset.** A field name or value is one octet per `char`, `U+0000`–`U+00FF`, in both directions.
+  Text in another charset is the caller's to encode and to decode.
+- **Refusal.** A field holding a `char` above `U+00FF`, or a control character other than `HTAB`, is
+  refused with `IllegalArgumentException` before any octet is sent. `HttpExchange.respond` releases the
+  body and leaves the exchange unanswered. `HttpClientEngine.send` leaves the body with the caller, and
+  `KernelWebClient` does not consult the retry policy.
+- **Compatibility.** This is a breaking narrowing of the stable `spi.http` behaviour in 1.0: text above
+  `U+00FF` used to be sent as UTF-8 on HTTP/2. No descriptor changes. `MIGRATION.md` carries the steps.
+- **Package layout.** `HttpFieldOctets` in `eu.exeris.kernel.core.http` holds the rule. `HpackUtf8` is
+  removed. The layout above stays as decided in 2026-03.
+- **Conformance.** `AbstractHttpHeaderCharsetTck`.
