@@ -203,8 +203,8 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
         ensureOpen();
         try {
             boolean commitWrite = !inTransaction.getAsBoolean() && isWrite();
-            ResultSet resultSet = commitWrite ? executeFetchingAll() : prepStmt.executeQuery();
-            JdbcQueryResult result = new JdbcQueryResult(resultSet, null);
+            JdbcQueryResult result = new JdbcQueryResult(
+                    commitWrite ? executeFetchingAll() : prepStmt.executeQuery(), null);
             if (commitWrite) {
                 result.completeWrite(writeCompletion);
             }
