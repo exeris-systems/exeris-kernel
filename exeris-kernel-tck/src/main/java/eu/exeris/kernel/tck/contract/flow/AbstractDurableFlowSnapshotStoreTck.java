@@ -31,6 +31,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,6 +57,11 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
     private static final Instant EARLIER = Instant.parse("2026-05-02T10:00:00Z");
     private static final Instant LATER = Instant.parse("2026-05-02T11:00:00Z");
     private static final int PAGE = 100;
+    // Both differ from LEASE, so a store that applies a duration of its own shows up.
+    private static final Duration SHORT_LEASE = Duration.ofMinutes(10);
+    private static final Duration LONG_LEASE = Duration.ofHours(3);
+    private static final Duration MARGIN = Duration.ofMinutes(1);
+    private static final int RACE_ROUNDS = 50;
 
     private final UUID owner = UUID.randomUUID();
     private final UUID other = UUID.randomUUID();
@@ -142,6 +148,57 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
                 from.lastUpdate(), from.timeout(), from.compensationStack(), from.compensationStepNames(),
                 from.stackPointer(), from.opaqueState(), version,
                 from.scope(), from.dueAt(), from.suspendedAt(), from.stepAttempts(), from.traceContext());
+    }
+
+    private static FlowSnapshot ofDefinition(FlowSnapshot from, String definition) {
+        return new FlowSnapshot(
+                from.instanceIdMost(), from.instanceIdLeast(), definition,
+                from.definitionVersion(), from.currentStep(), from.currentStepName(), from.state(),
+                from.lastUpdate(), from.timeout(), from.compensationStack(), from.compensationStepNames(),
+                from.stackPointer(), from.opaqueState(), from.schemaVersion(),
+                from.scope(), from.dueAt(), from.suspendedAt(), from.stepAttempts(), from.traceContext());
+    }
+
+    /** A snapshot with a value in every column. */
+    private static FlowSnapshot full(UUID id, FlowState state, long version) {
+        return durable(id, state, version,
+                ImmutableStorageContext.separatedSchema("tenant-a", "schema_a").withSharedScope("partition-a"));
+    }
+
+    /** A snapshot that differs from {@link #full} in every column but the key. */
+    private static FlowSnapshot rewritten(UUID id, FlowState state, long version) {
+        return new FlowSnapshot(
+                id.getMostSignificantBits(), id.getLeastSignificantBits(), "rewritten-saga", 2, 3,
+                Optional.of("step-3"), state, LATER, LATER.plusSeconds(3600),
+                new int[] {2, 1}, new String[] {"step-2", "step-1"}, 2, new byte[] {8, 9}, version,
+                Optional.of(ImmutableStorageContext.dedicated("tenant-b", "datasource-b")
+                        .withSharedScope("partition-b")),
+                Optional.of(LATER), Optional.of(NOW), 5,
+                Optional.of(new TraceContext(11L, 12L, 13L, 0x01, "vendor=b", 14L, 15L)));
+    }
+
+    /** A snapshot with every optional column empty, under the same key and definition as {@link #full}. */
+    private static FlowSnapshot emptied(UUID id, FlowState state, long version) {
+        return new FlowSnapshot(
+                id.getMostSignificantBits(), id.getLeastSignificantBits(), DEFINITION, 1, 0,
+                Optional.empty(), state, LATER, Instant.MAX,
+                new int[0], new String[0], 0, new byte[0], version,
+                Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.empty());
+    }
+
+    /** A full row leased to {@link #owner}, as stored. */
+    private FlowSnapshot createdFull(UUID id) {
+        assertThat(store.create(full(id, FlowState.RUNNING, FlowSnapshot.SCHEMA_VERSION_INITIAL), owner, LEASE))
+                .isTrue();
+        return load(id).orElseThrow();
+    }
+
+    /** A full parked row claimed by {@link #owner}, as stored. */
+    private FlowSnapshot claimedFullPark(UUID id) {
+        FlowSnapshot running = createdFull(id);
+        assertThat(store.checkpoint(full(id, FlowState.PARKED, running.schemaVersion()), owner))
+                .isEqualTo(FlowWriteResult.ACCEPTED);
+        return claim(id, owner).orElseThrow();
     }
 
     private Optional<FlowSnapshot> load(UUID id) {
@@ -374,6 +431,74 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
         }
 
         @Test
+        @DisplayName("replaces the value of every column of a full row")
+        void replacesEveryColumn() {
+            UUID id = UUID.randomUUID();
+            FlowSnapshot row = createdFull(id);
+            FlowSnapshot write = rewritten(id, FlowState.COMPENSATING, row.schemaVersion());
+
+            assertThat(store.checkpoint(write, owner)).isEqualTo(FlowWriteResult.ACCEPTED);
+
+            assertThat(load(id)).contains(at(write, row.schemaVersion() + 1));
+        }
+
+        @Test
+        @DisplayName("writes an empty value over a column that held one")
+        void emptiesAFullRow() {
+            UUID id = UUID.randomUUID();
+            FlowSnapshot row = createdFull(id);
+            FlowSnapshot write = emptied(id, FlowState.RUNNING, row.schemaVersion());
+
+            assertThat(store.checkpoint(write, owner)).isEqualTo(FlowWriteResult.ACCEPTED);
+
+            assertThat(load(id)).contains(at(write, row.schemaVersion() + 1));
+        }
+
+        @Test
+        @Timeout(value = 60, unit = TimeUnit.SECONDS)
+        @DisplayName("loses no wake to a concurrent park")
+        void aParkRacingAWakeKeepsIt() throws InterruptedException {
+            for (int round = 0; round < RACE_ROUNDS; round++) {
+                UUID id = UUID.randomUUID();
+                FlowSnapshot row = created(id, FlowState.RUNNING);
+                FlowSnapshot park = next(row, FlowState.PARKED, row.schemaVersion());
+                CountDownLatch start = new CountDownLatch(1);
+                AtomicReference<FlowWriteResult> parkResult = new AtomicReference<>();
+                AtomicReference<FlowWakeResult> wakeResult = new AtomicReference<>();
+                List<Thread> racers = List.of(
+                        racer(start, () -> parkResult.set(store.checkpoint(park, owner))),
+                        racer(start, () -> wakeResult.set(wake(id))));
+                start.countDown();
+                for (Thread thread : racers) {
+                    thread.join();
+                }
+
+                assertThat(wakeResult.get()).as("round %d", round).isEqualTo(FlowWakeResult.RECORDED);
+                assertThat(parkResult.get()).as("round %d", round)
+                        .isIn(FlowWriteResult.ACCEPTED, FlowWriteResult.WAKE_PENDING);
+                if (parkResult.get() == FlowWriteResult.ACCEPTED) {
+                    assertThat(claim(id, other)).as("round %d: parked, so the waker claims", round).isPresent();
+                } else {
+                    assertThat(load(id)).as("round %d: nothing written", round).contains(row);
+                    assertThat(store.resume(row, owner)).as("round %d: the wake is recorded", round)
+                            .isEqualTo(FlowWriteResult.ACCEPTED);
+                }
+            }
+        }
+
+        private Thread racer(CountDownLatch start, Runnable action) {
+            return Thread.ofVirtual().start(() -> {
+                try {
+                    start.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                action.run();
+            });
+        }
+
+        @Test
         @DisplayName("frees the lease on a PARKED or terminal state")
         void freesTheLease() {
             for (FlowState state : List.of(FlowState.PARKED, FlowState.COMPLETED, FlowState.FAILED_ROLLEDBACK)) {
@@ -492,6 +617,30 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
             assertThat(store.checkpoint(next(resumed, FlowState.PARKED, resumed.schemaVersion()), owner))
                     .as("two wakes before one resume are consumed together")
                     .isEqualTo(FlowWriteResult.ACCEPTED);
+        }
+
+        @Test
+        @DisplayName("replaces the value of every column of a full row")
+        void replacesEveryColumn() {
+            UUID id = UUID.randomUUID();
+            FlowSnapshot claimed = claimedFullPark(id);
+            FlowSnapshot write = rewritten(id, FlowState.RUNNING, claimed.schemaVersion());
+
+            assertThat(store.resume(write, owner)).isEqualTo(FlowWriteResult.ACCEPTED);
+
+            assertThat(load(id)).contains(at(write, claimed.schemaVersion() + 1));
+        }
+
+        @Test
+        @DisplayName("writes an empty value over a column that held one")
+        void emptiesAFullRow() {
+            UUID id = UUID.randomUUID();
+            FlowSnapshot claimed = claimedFullPark(id);
+            FlowSnapshot write = emptied(id, FlowState.RUNNING, claimed.schemaVersion());
+
+            assertThat(store.resume(write, owner)).isEqualTo(FlowWriteResult.ACCEPTED);
+
+            assertThat(load(id)).contains(at(write, claimed.schemaVersion() + 1));
         }
 
         @Test
@@ -684,6 +833,109 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
     }
 
     @Nested
+    @DisplayName("recorded wake")
+    class RecordedWake {
+
+        private UUID wokenPark() {
+            UUID id = UUID.randomUUID();
+            parked(id, Optional.empty());
+            assertThat(wake(id)).isEqualTo(FlowWakeResult.RECORDED);
+            return id;
+        }
+
+        @Test
+        @DisplayName("survives a claim, so an expired claimant's row is claimable again")
+        void survivesAClaim() {
+            UUID id = wokenPark();
+            assertThat(claim(id, owner)).isPresent();
+            advanceStoreTime(store, LEASE.plusSeconds(1));
+
+            assertThat(claim(id, other)).isPresent();
+        }
+
+        @Test
+        @DisplayName("survives a release, with and without a suspension time")
+        void survivesARelease() {
+            for (Optional<Instant> suspendedAt : List.of(Optional.<Instant>empty(), Optional.of(NOW))) {
+                UUID id = wokenPark();
+                FlowSnapshot claimed = claim(id, owner).orElseThrow();
+                assertThat(release(id, owner, claimed.schemaVersion(), suspendedAt)).isTrue();
+
+                assertThat(claim(id, other)).as("suspendedAt %s", suspendedAt).isPresent();
+            }
+        }
+
+        @Test
+        @DisplayName("survives a renewal")
+        void survivesARenewal() {
+            UUID id = wokenPark();
+            assertThat(claim(id, owner)).isPresent();
+            assertThat(store.renew(owner, LEASE, List.of(id))).containsExactly(id);
+            advanceStoreTime(store, LEASE.plusSeconds(1));
+
+            assertThat(claim(id, other)).isPresent();
+        }
+    }
+
+    @Nested
+    @DisplayName("lease duration")
+    class LeaseDuration {
+
+        /** Asserts that the lease of {@code shorter} runs out first, and each at its own duration. */
+        private void assertExpiries(UUID shorter, UUID longer) {
+            advanceStoreTime(store, SHORT_LEASE.minus(MARGIN));
+            assertThat(claim(shorter, other)).as("short lease, before its end").isEmpty();
+            advanceStoreTime(store, MARGIN.multipliedBy(2));
+            assertThat(claim(shorter, other)).as("short lease, after its end").isPresent();
+            assertThat(claim(longer, other)).as("long lease, at the short end").isEmpty();
+            advanceStoreTime(store, LONG_LEASE.minus(SHORT_LEASE).minus(MARGIN.multipliedBy(2)));
+            assertThat(claim(longer, other)).as("long lease, before its end").isEmpty();
+            advanceStoreTime(store, MARGIN.multipliedBy(2));
+            assertThat(claim(longer, other)).as("long lease, after its end").isPresent();
+        }
+
+        @Test
+        @DisplayName("is the one create was given")
+        void createHonoursIt() {
+            UUID shorter = UUID.randomUUID();
+            UUID longer = UUID.randomUUID();
+            assertThat(store.create(snapshot(shorter, FlowState.RUNNING, 1L), owner, SHORT_LEASE)).isTrue();
+            assertThat(store.create(snapshot(longer, FlowState.RUNNING, 1L), owner, LONG_LEASE)).isTrue();
+
+            assertExpiries(shorter, longer);
+        }
+
+        @Test
+        @DisplayName("is the one claim was given")
+        void claimHonoursIt() {
+            UUID shorter = UUID.randomUUID();
+            UUID longer = UUID.randomUUID();
+            seedRowWithoutDurability(store, snapshot(shorter, FlowState.RUNNING, 1L));
+            seedRowWithoutDurability(store, snapshot(longer, FlowState.RUNNING, 1L));
+            assertThat(store.claim(shorter.getMostSignificantBits(), shorter.getLeastSignificantBits(),
+                    owner, SHORT_LEASE, NOW)).isPresent();
+            assertThat(store.claim(longer.getMostSignificantBits(), longer.getLeastSignificantBits(),
+                    owner, LONG_LEASE, NOW)).isPresent();
+
+            assertExpiries(shorter, longer);
+        }
+
+        @Test
+        @DisplayName("is the one renew was given, counted from the renewal, whether longer or shorter")
+        void renewHonoursIt() {
+            UUID shorter = UUID.randomUUID();
+            UUID longer = UUID.randomUUID();
+            created(shorter, FlowState.RUNNING);
+            created(longer, FlowState.RUNNING);
+            advanceStoreTime(store, MARGIN);
+            assertThat(store.renew(owner, SHORT_LEASE, List.of(shorter))).containsExactly(shorter);
+            assertThat(store.renew(owner, LONG_LEASE, List.of(longer))).containsExactly(longer);
+
+            assertExpiries(shorter, longer);
+        }
+    }
+
+    @Nested
     @DisplayName("signalWake")
     class SignalWake {
 
@@ -731,6 +983,12 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
             UUID waiting = UUID.randomUUID();
             UUID held = UUID.randomUUID();
             UUID done = UUID.randomUUID();
+            UUID createdLater = UUID.randomUUID();
+            UUID compensatingLater = UUID.randomUUID();
+            store.save(snapshot(createdLater, FlowState.CREATED, 1L, Optional.of(LATER)));
+            assertThat(store.create(snapshot(compensatingLater, FlowState.COMPENSATING, 1L, Optional.of(LATER)),
+                    owner, LEASE)).isTrue();
+            assertThat(release(compensatingLater, owner, 2L, Optional.empty())).isTrue();
             seedRowWithoutDurability(store, snapshot(running, FlowState.RUNNING, 1L));
             store.save(snapshot(backingOff, FlowState.RUNNING, 1L, Optional.of(LATER)));
             parked(due, Optional.of(NOW));
@@ -741,7 +999,8 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
             store.save(snapshot(done, FlowState.COMPLETED, 1L));
 
             assertThat(listed(NOW)).containsExactlyInAnyOrder(running, due, woken);
-            assertThat(listed(LATER)).containsExactlyInAnyOrder(running, backingOff, due, woken, waiting);
+            assertThat(listed(LATER)).containsExactlyInAnyOrder(
+                    running, backingOff, due, woken, waiting, createdLater, compensatingLater);
             assertThat(store.listResumable(List.of("another"), LATER, Optional.empty(), PAGE)).isEmpty();
             assertThat(store.listResumable(List.of(), LATER, Optional.empty(), PAGE)).isEmpty();
             advanceStoreTime(store, LEASE.plusSeconds(1));
@@ -749,13 +1008,25 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
         }
 
         @Test
-        @DisplayName("pages in signed key order, after the given key, at most limit rows")
+        @DisplayName("pages the listed rows in signed key order, after the given key, at most limit rows")
         void pagesInKeyOrder() {
             List<UUID> inOrder = List.of(
                     new UUID(-1L, 5L), new UUID(0L, -1L), new UUID(0L, 1L), new UUID(1L, Long.MIN_VALUE),
                     new UUID(1L, 0L));
             for (int i = inOrder.size() - 1; i >= 0; i--) {
                 seedRowWithoutDurability(store, snapshot(inOrder.get(i), FlowState.RUNNING, 1L));
+            }
+            // Rows that are not listed. Two of one kind are adjacent in key order, which is a whole page,
+            // so a store that applies the limit before any one of the three filters ends the walk early.
+            for (UUID held : List.of(new UUID(-1L, 6L), new UUID(-1L, 7L))) {
+                created(held, FlowState.RUNNING);
+            }
+            for (UUID notDue : List.of(new UUID(0L, 2L), new UUID(0L, 3L))) {
+                store.save(snapshot(notDue, FlowState.RUNNING, 1L, Optional.of(LATER)));
+            }
+            for (UUID foreign : List.of(new UUID(1L, -3L), new UUID(1L, -2L))) {
+                seedRowWithoutDurability(store,
+                        ofDefinition(snapshot(foreign, FlowState.RUNNING, 1L), "another"));
             }
 
             List<UUID> seen = new ArrayList<>();
