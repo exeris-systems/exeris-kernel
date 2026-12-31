@@ -306,6 +306,39 @@ them under each tenant context or provisions them per tenant. `DEDICATED` fails 
 
 Guarded: the four traversal methods (`traverseBreadthFirst`, `streamBfsJson`, `traversePath`, `streamPathJson`). Not guarded: writes, `getRootNode`, `findShortestPath`.
 
+### Edge table indexes (SQL/PGQ)
+
+An edge table's primary key is `(source_id, target_id)`, which serves lookups from the source end. `INCOMING`
+and `BOTH` traversal and `deleteNode` look edges up by `target_id`, so Community `registerEdges` also leaves
+each registered edge table with an index led by `target_id`. In Cypher mode it does nothing.
+
+| State of the table | What `registerEdges` does |
+|:---|:---|
+| A valid btree or hash index, not partial, has `target_id` as its first column, under any name | Nothing: no index DDL, so no lock and no ownership requirement |
+| No such index, and the role owns the table | `CREATE INDEX IF NOT EXISTS <name> ON <table> (target_id)` |
+| No such index, and the role does not own the table | Logs one warning with the statement to run, and continues |
+| Such an index exists but is marked invalid | Logs one warning and creates nothing: the index is still being built by `CREATE INDEX CONCURRENTLY`, or that build failed and it has to be dropped |
+| The name is held by another relation | PostgreSQL skips the statement; a warning says so |
+
+Any other failure, a `lock_timeout` or `statement_timeout` during the build included, fails `registerEdges`.
+The table examined is the one the connection's `search_path` resolves, so under `SEPARATED_SCHEMA` it is the
+tenant's.
+
+The name is `<table>_target_id_idx` in lower case. For a table name longer than 48 characters it is the first
+32 characters of the table name, a hash of the name and `_target_id_idx`, 63 characters in all, because
+PostgreSQL cuts a longer identifier silently and two tables could then ask for one name.
+
+**Building the index on a large table.** The build that `registerEdges` runs blocks `INSERT`, `UPDATE` and
+`DELETE` on the table until it finishes; reads continue. To avoid that, build the index beforehand, once per
+schema or database that holds the table, outside a transaction block:
+
+```sql
+CREATE INDEX CONCURRENTLY follows_edges_target_id_idx ON follows_edges (target_id);
+```
+
+`registerEdges` then finds it and issues no index DDL. A concurrent build that fails leaves an invalid index;
+drop it with `DROP INDEX CONCURRENTLY` and build it again.
+
 ---
 
 ## Driver Roadmap and Production Readiness

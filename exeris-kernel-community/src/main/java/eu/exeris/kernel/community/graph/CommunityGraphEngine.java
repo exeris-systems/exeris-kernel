@@ -113,7 +113,13 @@ public final class CommunityGraphEngine implements GraphEngine {
     /**
      * Adds {@code edgeDescriptors} to the registry and, when the dialect is in SQL/PGQ mode
      * and a {@code PersistenceEngine} is bound, issues one edge-table DDL statement per
-     * descriptor via a connection acquired for this call.
+     * descriptor via a connection acquired for this call, then makes sure each of those tables has
+     * an index led by {@code target_id}.
+     *
+     * <p>An existing index of any name counts, and then no index DDL is issued. Creating one blocks
+     * writes on the table while it builds. Where the index is missing and the connection's role does
+     * not own the table, or an index on {@code target_id} is marked invalid, a warning names the
+     * statement to run and registration continues. Any other failure is thrown.
      *
      * @param edgeDescriptors edge descriptors to register
      */
@@ -125,6 +131,7 @@ public final class CommunityGraphEngine implements GraphEngine {
                 for (GraphEdgeDescriptor edge : edgeDescriptors) {
                     conn.executeUpdate(dialect.buildCreateEdgeTable(edge));
                 }
+                CommunityGraphTargetIndex.ensure(conn, dialect, edgeDescriptors);
             }
         }
     }
