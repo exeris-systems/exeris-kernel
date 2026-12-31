@@ -75,6 +75,18 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 
 ---
 
+## 0.13.x → 1.0 — the `DEDICATED` cases have a TCK suite of their own
+
+This is the step for a driver that binds `AbstractPersistenceEngineTck`.
+
+1. **Remove the overrides** of `createEngineWithDedicatedConfig`,
+   `createEngineWithDedicatedRlsEnabledConfig` and `dedicatedKey`; they no longer exist.
+2. **A driver that supports `DEDICATED` binds `AbstractDedicatedRoutingTck`.** Its Javadoc lists what
+   the binding supplies: a shared and two dedicated databases, each seeded with a marker row, two engine
+   factories and a `TransactionalExecutor` factory.
+
+---
+
 ## 0.13.1 → 0.13.2 — Kafka engine: `close()` is terminal and `stop()` waits for the consumer loop
 
 This is the step for an application that uses `exeris-kernel-community-kafka` and stops or closes the

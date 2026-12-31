@@ -21,6 +21,7 @@ status: active
 | **Amended**    | 2026-10-23 — §4c.4/§10: records how the 0.13 implementation of the bypass-role check resolves the points §4c.4 left to it — the check runs when the RLS interceptor is registered, dedicated pools are refused at their first request, a probe that cannot run is refused whatever the key says, and the suite is abstract (see Amendments) |
 | **Amended**    | 2026-10-26 — §4c.3/§9/§10: records how the 0.13 implementation of the raising tenant arm resolves the points §4c.3 left to it — the matrix and the isolation-leak suite carry the absent-tenant cells with direction controls, the matrix gains the template method `tenantlessOwner` with a throwing default, three Community integration tests install `exeris_required_setting`, a tenant-less read of an empty table was measured not to raise, and per-statement evaluation of the function stays unmeasured (see Amendments) |
 | **Amended**    | 2026-10-27 — §4c.2/§4c.3/§10: publishes the `uuid` forms of the reference policy (the tag check on a `uuid` tag column, the unguarded tenant cast) and records that a `uuid`-keyed Community binding passes the matrix (see Amendments) |
+| **Amended**    | 2026-12-31 — §9: the `DEDICATED` cases move to their own suite, `AbstractDedicatedRoutingTck`, whose factories are abstract (see Amendments) |
 | **Driven By**  | ADR-007, performance contract, subsystem contracts security/transport/persistence      |
 | **Compliance** | [Strategic Pillar: Secure Fail-Closed Resource-Server Trust](../whitepaper.md)        |
 
@@ -472,7 +473,7 @@ Limits, stated so the check is not read as more than it is:
 - Enterprise bindings must pass the abstract suites for all resource-server contract scenarios.
 - Contract changes are incomplete until abstract suites and both binding layers validate observable behavior.
 - `AbstractSecurityProviderTck.IsolationStrategyContract` codifies the isolation claim resolution paths: SHARED default (absent claim), explicit SEPARATED_SCHEMA / DEDICATED happy paths, and **terminal deny (`EX-SEC-2002`)** on a missing sub-claim, on an unrecognized strategy value, and on a wrong-typed claim (amended 2026-06-10 — these were previously fail-closed-to-SHARED downgrades; see §4a).
-- `AbstractPersistenceEngineTck.DedicatedRoutingContract` codifies DEDICATED pool routing, EX-PERS-5006 on unknown key, and RLS interceptor bypass for DEDICATED strategy.
+- `AbstractDedicatedRoutingTck` codifies DEDICATED routing: which database each key reaches, `EX-PERS-5006` on an unconfigured or absent key, and no interceptor requirement under `persistence.rlsEnabled` _(Amended 2026-12-31 — see Amendments)_.
 
 ### Shared-scope obligations (amended 2026-07-29, §4b)
 - `AbstractSecurityProviderTck.IsolationStrategyContract` **and** `AbstractIdentityProviderTck` must both
@@ -773,3 +774,20 @@ CREATE POLICY shared_scope_read ON table_name FOR SELECT
 
 The 2026-10-26 entry's statement that no Community test binds a `uuid` tenant column describes the
 repository before this entry. The rulings are unchanged.
+
+### 2026-12-31 — §9: `DEDICATED` routing has a suite of its own
+
+The three `DEDICATED` cases sat in `AbstractPersistenceEngineTck` behind factories that returned `null`
+by default, so a driver that overrode none of them skipped all three and reported green, and the routing
+case asserted only that a connection was open: an engine serving every context from its shared pool
+passed it. `AbstractDedicatedRoutingTck` replaces the nested class. Its factories are abstract, so binding
+it declares `DEDICATED` support; it tells the shared and two dedicated databases apart through the SPI;
+and it asserts routing, write separation, refusal, interceptor invocation, the `TransactionalExecutor`
+path, `connectionAffinity` and `close()`. A driver that does not bind it claims no `DEDICATED` conformance.
+
+It asserts nothing about the session keys on a `DEDICATED` connection: the `ConnectionInterceptor` table
+and `RlsConnectionInterceptor` still disagree there (§11).
+
+The Community engine binds it on H2 and on PostgreSQL. The `persistence` subsystem reads no configuration
+key for `dedicatedDataSources`, so a booted Community kernel has none configured; an engine built directly
+from a `PersistenceConfig` has what that record carries.
