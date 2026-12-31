@@ -1,3 +1,12 @@
+---
+title: "ADR-009: HTTP Codec Placement (Core-Embedded)"
+type: adr
+slug: adr/ADR-009
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-009: HTTP Codec Placement (Core-Embedded)
 
 | Attribute      | Value                                                          |
