@@ -82,9 +82,8 @@ public final class HpackEncoder {
     @SuppressWarnings("PMD.AssignmentInOperand")
     public long encodeHeader(MemorySegment output, long pos, String name, String value,
                              boolean sensitive) {
-        HttpFieldOctets.requireName(name);
-        HttpFieldOctets.requireValue(value);
         if (sensitive) {
+            requireWritable(name, value);
             return encodeLiteralNeverIndexed(output, pos, name, value);
         }
 
@@ -96,6 +95,9 @@ public final class HpackEncoder {
             return encodeIndexed(output, pos, index);
         }
 
+        // A full match needs no check: it equals a static entry or one this method has checked and
+        // inserted, and it writes an index, none of the field's chars.
+        requireWritable(name, value);
         long cursor = pos;
         if (index > 0) {
             cursor = encodeInteger(output, cursor, 0x40, 6, index);
@@ -134,6 +136,11 @@ public final class HpackEncoder {
     // =========================================================================
     // Internal encoding
     // =========================================================================
+
+    private static void requireWritable(String name, String value) {
+        HttpFieldOctets.requireName(name);
+        HttpFieldOctets.requireValue(value);
+    }
 
     private static long encodeIndexed(MemorySegment output, long pos, int index) {
         return encodeInteger(output, pos, 0x80, 7, index);
