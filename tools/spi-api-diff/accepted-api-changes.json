@@ -340,5 +340,17 @@
     "since": "1.0",
     "adr": "ADR-117",
     "justification": "The record gains the components traceSamplingRatio (double) and inboundTracePolicy (InboundTracePolicy), so a record pattern over the five-component shape stops compiling. The five-argument constructor is retained and fills in 1.0 and CONTINUE, so construction stays source- and binary-compatible. The canonical constructor now refuses a ratio that is not a number in [0.0, 1.0] and a null policy; the five-argument one cannot raise either refusal (MIGRATION.md, 0.13.x to 1.0)."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshot",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI record, stable spi.flow: the components scope, dueAt, suspendedAt, stepAttempts and traceContext are added, nineteen in all. The fourteen-parameter constructor is kept as an overload that passes the empty values, so construction links and compiles as before; a record pattern over the fourteen-component shape stops compiling, which no signature gate reports. MIGRATION.md carries the step."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshotStore",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI interface, stable spi.flow: supportsDurableExecution(), create, claim, checkpoint, resume, release, renew, signalWake and listResumable are added as default methods. The capability answers false and the operations throw UnsupportedOperationException, so an existing store links and compiles; one that answers true overrides them all and binds AbstractDurableFlowSnapshotStoreTck. The engine does not call them yet."
   }
 ]
