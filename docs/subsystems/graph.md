@@ -315,8 +315,8 @@ each registered edge table with an index led by `target_id`. In Cypher mode it d
 | State of the table | What `registerEdges` does |
 |:---|:---|
 | A valid btree or hash index, not partial, has `target_id` as its first column, under any name | Nothing: no index DDL, so no lock and no ownership requirement |
-| No such index, and the role owns the table | `CREATE INDEX IF NOT EXISTS <name> ON <table> (target_id)` |
-| No such index, and the role does not own the table | Logs one warning with the statement to run, and continues |
+| No such index, and the role is a member of the table's owning role and has `CREATE` on its schema | `CREATE INDEX IF NOT EXISTS <name> ON <table> (target_id)` |
+| No such index, and the role lacks either of the two | Logs one warning with the statement to run, and continues |
 | Such an index exists but is marked invalid | Logs one warning and creates nothing: the index is still being built by `CREATE INDEX CONCURRENTLY`, or that build failed and it has to be dropped |
 | The name is held by another relation | PostgreSQL skips the statement; a warning says so |
 

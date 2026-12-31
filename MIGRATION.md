@@ -41,8 +41,8 @@ Registration counts any valid btree or hash index, not partial, whose first colu
 its name, and then issues no index DDL. A concurrent build that fails leaves an invalid index, which does not
 count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 
-**A role that does not own the table cannot create it.** Registration logs a warning naming the table and the
-statement, and continues. Run the statement as the table owner.
+**A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
+either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
