@@ -10,9 +10,10 @@ package eu.exeris.kernel.community.persistence.jdbc;
  * <p>A statement run through {@code executeQuery} outside an explicit transaction is committed only
  * when this says so, because rows alone do not tell a write from a read. The answer is read off the
  * text: {@code INSERT INTO}, {@code MERGE INTO}, a {@code DELETE FROM} whose {@code DELETE} is not
- * read as a column name, an {@code UPDATE} that is not a {@code FOR UPDATE} or {@code FOR NO KEY UPDATE} locking clause, or a {@code CALL} that opens a
- * statement. Literals, quoted identifiers and comments are skipped ({@link SqlLexemes}). A write the
- * text does not show, such as a function called from a {@code SELECT}, is not detected.
+ * read as a column name, an {@code UPDATE} that is not a {@code FOR UPDATE} or
+ * {@code FOR NO KEY UPDATE} locking clause, or a {@code CALL} that opens a statement. Literals,
+ * quoted identifiers and comments are skipped ({@link SqlLexemes}). A write the text does not show,
+ * such as a function called from a {@code SELECT}, is not detected.
  *
  * <p>A wrong {@code true} costs one commit and a buffered result, so the rules lean that way where
  * they cannot be exact: an unquoted column named {@code update} counts. {@code delete} is judged by
