@@ -340,5 +340,17 @@
     "since": "1.0",
     "adr": "ADR-117",
     "justification": "The record gains the components traceSamplingRatio (double) and inboundTracePolicy (InboundTracePolicy), so a record pattern over the five-component shape stops compiling. The five-argument constructor is retained and fills in 1.0 and CONTINUE, so construction stays source- and binary-compatible. The canonical constructor now refuses a ratio that is not a number in [0.0, 1.0] and a null policy; the five-argument one cannot raise either refusal (MIGRATION.md, 0.13.x to 1.0)."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.http.HttpExchange#respond(eu.exeris.kernel.spi.http.HttpResponse)",
+    "since": "1.0",
+    "adr": "ADR-009",
+    "justification": "SPI javadoc, stable spi.http: the descriptor is unchanged, the charset of a header field is stated and one behaviour narrows. A field is written as ISO-8859-1, one octet per char, on HTTP/1.1 and HTTP/2; a char above U+00FF or a control character other than HTAB is refused with IllegalArgumentException before anything is sent, the body is released and the exchange stays unanswered. HTTP/2 used to send such text as UTF-8. MIGRATION.md gives the replacements; AbstractHttpHeaderCharsetTck asserts the rule. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.http.HttpClientEngine#send(eu.exeris.kernel.spi.http.HttpRequest)",
+    "since": "1.0",
+    "adr": "ADR-009",
+    "justification": "SPI javadoc, stable spi.http: the descriptor is unchanged. A request whose header field cannot be written under the same rule is refused with IllegalArgumentException, with no octet sent and the body left to the caller; KernelWebClient passes that refusal on without asking the retry policy. Response fields are read one char per octet, so an obs-text octet is no longer replaced by U+FFFD. AbstractHttpHeaderCharsetTck asserts the rule. The SPI compatibility gate diffs signatures only and does not read this entry."
   }
 ]
