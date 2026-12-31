@@ -124,20 +124,21 @@ class CommunityHttpClientResponseDecoderTest {
     }
 
     @Test
-    void aHighBitByteStaysTheReplacementCharacterUsAsciiProduces() {
-        // The subtle half of the rewrite. Decoding is US-ASCII, so a byte with the high bit set
-        // becomes U+FFFD -- which is NOT whitespace and must not be trimmed away. Comparing bytes
-        // SIGNED would make 0x80 read as -128, look like a control character, and eat it.
+    void aHighBitByteDecodesToTheCharOfTheSameValueAndIsNotTrimmed() {
+        // Decoding is ISO-8859-1, one char per octet. 0xA0 and 0x80 are not whitespace: comparing
+        // bytes SIGNED would make them negative, look like control characters, and eat them.
         ByteArrayOutputStream wire = new ByteArrayOutputStream();
         writeAscii(wire, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Odd: ");
         wire.write(0x80);
-        writeAscii(wire, "ab\r\n\r\n");
+        writeAscii(wire, "ab");
+        wire.write(0xA0);
+        writeAscii(wire, "\r\n\r\n");
 
         List<HttpHeader> headers = headersOfBytes(wire.toByteArray());
 
         assertThat(headers).filteredOn(header -> "X-Odd".equals(header.name()))
                 .singleElement()
-                .satisfies(header -> assertThat(header.value()).isEqualTo("�ab"));
+                .satisfies(header -> assertThat(header.value()).isEqualTo("\u0080ab\u00A0"));
     }
 
     @Test
