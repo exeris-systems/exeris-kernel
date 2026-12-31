@@ -207,7 +207,7 @@ class CommunityGraphTargetIndexPostgresIT {
 
     @Test
     @DisplayName("a role that does not own an indexed table registers without a warning")
-    void nonOwnerWithIndex() throws SQLException {
+    void nonOwnerWithIndex() {
         register(owner, FOLLOWS);
 
         register(app, FOLLOWS);

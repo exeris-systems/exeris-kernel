@@ -27,6 +27,7 @@ import java.util.Map;
 final class CommunityGraphTargetIndex {
 
     private static final System.Logger LOG = System.getLogger(CommunityGraphTargetIndex.class.getName());
+    private static final String EDGE_TABLE = "Edge table ";
 
     /*
      * $1 appears once: the JDBC binding turns every occurrence into a parameter of its own.
@@ -97,13 +98,13 @@ final class CommunityGraphTargetIndex {
                 create(conn, dialect, edge);
             } else {
                 LOG.log(System.Logger.Level.WARNING,
-                        "Edge table " + state.table() + " has no index on target_id, and this role does not have "
+                        EDGE_TABLE + state.table() + " has no index on target_id, and this role does not have "
                                 + "the privilege to create it, so incoming and undirected traversal scan the table. "
                                 + "Run as the table owner: " + byHand);
             }
         } else {
             LOG.log(System.Logger.Level.WARNING,
-                    "Edge table " + state.table() + " has no usable index on target_id: " + state.invalidIndex()
+                    EDGE_TABLE + state.table() + " has no usable index on target_id: " + state.invalidIndex()
                             + " is invalid. If no CREATE INDEX CONCURRENTLY is still building it, run: "
                             + "DROP INDEX CONCURRENTLY " + state.invalidIndex() + "; " + byHand);
         }
@@ -130,7 +131,7 @@ final class CommunityGraphTargetIndex {
         if (after != null && !after.indexed()) {
             // IF NOT EXISTS skips on any relation of that name, whatever it is an index of.
             LOG.log(System.Logger.Level.WARNING,
-                    "Edge table " + after.table() + " has no index on target_id: the name "
+                    EDGE_TABLE + after.table() + " has no index on target_id: the name "
                             + CommunityGraphDialect.targetIndexName(edge.tableName())
                             + " is taken by another relation. Create an index on (target_id) under another name.");
         }
