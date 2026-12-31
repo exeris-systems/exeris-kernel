@@ -57,7 +57,7 @@ class FlowSnapshotDurabilityTest {
                             new byte[0], 1L),
                     new FlowSnapshot(1L, 2L, "saga", 0, FlowState.PARKED, AT, AT, new int[0], 0, new byte[0]));
 
-            assertThat(snapshots).allSatisfy(snapshot -> {
+            assertThat(snapshots).isNotEmpty().allSatisfy(snapshot -> {
                 assertThat(snapshot.scope()).isEmpty();
                 assertThat(snapshot.dueAt()).isEmpty();
                 assertThat(snapshot.suspendedAt()).isEmpty();
@@ -78,7 +78,7 @@ class FlowSnapshotDurabilityTest {
                     with(Optional.empty(), Optional.empty(), Optional.empty(), 1, Optional.empty()),
                     with(Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.of(trace)));
 
-            assertThat(different).allSatisfy(snapshot -> {
+            assertThat(different).isNotEmpty().allSatisfy(snapshot -> {
                 assertThat(snapshot).isNotEqualTo(base);
                 assertThat(snapshot.hashCode()).isNotEqualTo(base.hashCode());
             });
@@ -156,7 +156,7 @@ class FlowSnapshotDurabilityTest {
                     () -> store.renew(owner, lease, List.of()),
                     () -> store.signalWake(1L, 2L),
                     () -> store.listResumable(List.of("saga"), AT, Optional.empty(), 1));
-            assertThat(operations).allSatisfy(operation -> assertThatThrownBy(operation::run)
+            assertThat(operations).isNotEmpty().allSatisfy(operation -> assertThatThrownBy(operation::run)
                     .isInstanceOf(UnsupportedOperationException.class)
                     .hasMessageContaining("does not support durable execution"));
         }

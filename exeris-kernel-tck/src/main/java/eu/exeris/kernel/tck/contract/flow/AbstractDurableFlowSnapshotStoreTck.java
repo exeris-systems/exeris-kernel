@@ -1085,7 +1085,8 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
             UUID id = UUID.randomUUID();
             FlowSnapshot row = created(id, FlowState.RUNNING);
 
-            assertThatThrownBy(() -> store.save(snapshot(id, FlowState.PARKED, 1L)))
+            FlowSnapshot stale = snapshot(id, FlowState.PARKED, 1L);
+            assertThatThrownBy(() -> store.save(stale))
                     .isInstanceOf(FlowEngineException.class);
             assertThat(load(id)).contains(row);
         }

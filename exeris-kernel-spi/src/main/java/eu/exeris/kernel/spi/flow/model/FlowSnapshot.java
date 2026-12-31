@@ -237,8 +237,8 @@ public record FlowSnapshot(
     }
 
     /**
-     * Builds a snapshot with no scope, no time state, no failed attempts and no trace context — the
-     * fourteen-component shape of 0.11 to 0.13.
+     * Builds a snapshot from these fourteen components, with no scope, no time state, no failed attempts
+     * and no trace context.
      *
      * @param instanceIdMost        most-significant bits of the 128-bit flow instance UUID
      * @param instanceIdLeast       least-significant bits of the 128-bit flow instance UUID
