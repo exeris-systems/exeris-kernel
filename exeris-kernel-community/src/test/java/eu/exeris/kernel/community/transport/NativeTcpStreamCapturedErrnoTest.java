@@ -30,12 +30,14 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
+import java.nio.channels.ClosedChannelException;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +74,8 @@ class NativeTcpStreamCapturedErrnoTest {
     private SocketChannel clientChannel;
     private SocketChannel peerChannel;
     private NativeTcpStream stream;
+    private long allocatedBeforeStream;
+    private Runnable duringCall = () -> { };
 
     @AfterAll
     static void releaseAllocator() {
@@ -89,6 +93,7 @@ class NativeTcpStreamCapturedErrnoTest {
         clientChannel.connect(listener.getLocalAddress());
         peerChannel = listener.accept();
         clientChannel.configureBlocking(false);
+        allocatedBeforeStream = allocatedBytes();
         stream = seamStream();
     }
 
@@ -145,6 +150,39 @@ class NativeTcpStreamCapturedErrnoTest {
                 .hasMessageContaining("errno=" + ECONNRESET + " ");
     }
 
+    @Test
+    @DisplayName("a close during a recv keeps the capture segment until the recv has been classified")
+    void closeDuringAReceiveKeepsTheCaptureSegment() throws IOException {
+        MemorySegment target = arena.allocate(CHUNK_BYTES);
+        long allocatedByStream = allocatedBytes();
+        AtomicLong allocatedAfterClose = new AtomicLong();
+        duringCall = () -> {
+            stream.close();
+            allocatedAfterClose.set(allocatedBytes());
+        };
+
+        assertThat(stream.readPlainIngress(target, CHUNK_BYTES)).as("nothing to read").isZero();
+
+        assertThat(allocatedByStream).isGreaterThan(allocatedBeforeStream);
+        assertThat(allocatedAfterClose.get()).as("held by the running call").isEqualTo(allocatedByStream);
+        assertThat(allocatedBytes()).as("released when the call ended").isEqualTo(allocatedBeforeStream);
+    }
+
+    @Test
+    @DisplayName("a recv after the teardown is refused as a closed channel")
+    void receiveAfterTheTeardownIsRefused() {
+        MemorySegment target = arena.allocate(CHUNK_BYTES);
+        stream.close();
+
+        assertThat(allocatedBytes()).as("the close released the segments").isEqualTo(allocatedBeforeStream);
+        assertThatThrownBy(() -> stream.readPlainIngress(target, CHUNK_BYTES))
+                .isInstanceOf(ClosedChannelException.class);
+    }
+
+    private static long allocatedBytes() {
+        return ALLOCATOR.stats().allocatedBytes();
+    }
+
     private void resetFromThePeer() throws IOException {
         peerChannel.setOption(StandardSocketOptions.SO_LINGER, 0);
         peerChannel.close();
@@ -160,10 +198,12 @@ class NativeTcpStreamCapturedErrnoTest {
         SyscallHandles real = CoreSyscallLoader.load(arena);
         MethodHandle overwrite = MethodHandles.lookup().findStatic(NativeTcpStreamCapturedErrnoTest.class,
                 "failAnotherCall", MethodType.methodType(long.class, long.class));
+        MethodHandle interrupt = MethodHandles.lookup().bind(this,
+                "runDuringCall", MethodType.methodType(long.class, long.class));
         SyscallHandles handles = new SyscallHandles(
                 real.socket(), real.bind(), real.listen(), real.accept(), real.connect(), real.close(),
                 MethodHandles.filterReturnValue(real.send(), overwrite),
-                MethodHandles.filterReturnValue(real.recv(), overwrite),
+                MethodHandles.filterReturnValue(MethodHandles.filterReturnValue(real.recv(), interrupt), overwrite),
                 real.fcntl(), real.ioctlsocket(), real.socketLastError(), real.wsaCleanup());
         NativeTcpConnection connection = new NativeTcpConnection(1L, "localhost", 80);
         NativeTcpStream created = new NativeTcpStream("test-engine", 1L, clientChannel, connection, ALLOCATOR,
@@ -172,6 +212,13 @@ class NativeTcpStreamCapturedErrnoTest {
         created.markRegistrationReady();
         assertThat(created.plainSocketBackendName()).isEqualTo("core-socket-seam");
         return created;
+    }
+
+    /** Runs before the call returns to the stream: the point another thread's close can overlap. */
+    @SuppressWarnings({"unused", "PMD.UnusedPrivateMethod"})
+    private long runDuringCall(long result) {
+        duringCall.run();
+        return result;
     }
 
     /** Runs between the socket call and its caller, and leaves {@code EBADF} in the thread's errno. */

@@ -9,6 +9,7 @@ import eu.exeris.kernel.core.transport.syscall.SyscallCallState;
 import eu.exeris.kernel.core.transport.syscall.SyscallErrno;
 import eu.exeris.kernel.core.transport.syscall.SyscallHandles;
 import eu.exeris.kernel.spi.crypto.TlsEngine;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
 
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
@@ -57,6 +58,11 @@ final class NativeTcpStreamPlainSocketIo {
             return this == CORE_SOCKET_SEAM;
         }
 
+        /** Returns what a stream on the seam makes its socket calls with, or {@code null} off the seam. */
+        /* default */ CommunityCoreSocket openCoreSocket(SyscallHandles handles, MemoryAllocator allocator) {
+            return usesCoreSocketSeam() ? CommunityCoreSocket.open(handles, allocator) : null;
+        }
+
         /* default */ String configValue() {
             return configValue;
         }
@@ -88,6 +94,7 @@ final class NativeTcpStreamPlainSocketIo {
                                       MemorySegment target,
                                       int maxBytes,
                                       long streamId) throws IOException {
+        coreSocket.beginCall();
         try {
             long result = (long) coreSocket.handles().recv().invokeExact(
                     coreSocket.receiveState(),
@@ -110,6 +117,8 @@ final class NativeTcpStreamPlainSocketIo {
             throw ex;
         } catch (Throwable ex) {
             throw new IOException("Core socket recv() invocation failed for stream " + streamId, ex);
+        } finally {
+            coreSocket.endCall();
         }
     }
 
@@ -130,6 +139,7 @@ final class NativeTcpStreamPlainSocketIo {
                                                       int offset,
                                                       int length,
                                                       long streamId) throws IOException {
+        coreSocket.beginCall();
         try {
             long result = (long) coreSocket.handles().send().invokeExact(
                     coreSocket.sendState(),
@@ -155,6 +165,8 @@ final class NativeTcpStreamPlainSocketIo {
             MemorySegment slice = source.asSlice(offset, length);
             ByteBuffer sourceBuffer = slice.asByteBuffer();
             return channel.write(sourceBuffer);
+        } finally {
+            coreSocket.endCall();
         }
     }
 

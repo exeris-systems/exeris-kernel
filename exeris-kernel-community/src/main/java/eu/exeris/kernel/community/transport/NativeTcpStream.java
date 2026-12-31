@@ -261,7 +261,7 @@ final class NativeTcpStream implements TransportStream {
         this.plainSocketHandle = plainSocketBackend.usesCoreSocketSeam()
                 ? SocketChannelFdAccess.requireFd(channel)
                 : -1;
-        this.coreSocket = plainSocketBackend.usesCoreSocketSeam() ? CommunityCoreSocket.open(socketHandles) : null;
+        this.coreSocket = plainSocketBackend.openCoreSocket(socketHandles, allocator);
         if (tlsEngine != null && !(tlsEngine instanceof CommunityTlsEngine)) {
             throw new IllegalArgumentException(
                     "NativeTcpStream only supports socket-owner TLS engines (CommunityTlsEngine); "
@@ -1414,6 +1414,7 @@ final class NativeTcpStream implements TransportStream {
         wakeAllWaiters();
 
         NativeTcpStreamTeardown.releaseTlsResources(tlsEngine, allocator, tlsCiphertextPlaceholder);
+        NativeTcpStreamTeardown.releaseCoreSocket(coreSocket);
 
         if (!inboundOutlivesAbort.get()) {
             try {

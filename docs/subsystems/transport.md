@@ -427,8 +427,9 @@ The Community carrier transfers bytes from the network socket directly into off-
    the JVM does between the call and the classification can change it. The capture segment is the
    first argument of both handles. A stream on the seam owns two, one per direction, because `recv`
    runs on its reactor while `send` runs on whichever thread holds the outbound side; a socket call
-   allocates nothing. The segments are reclaimed with the stream rather than released by its close,
-   which can overlap a call still writing to them. The other socket handles are used by the bootstrap
+   allocates nothing. Both are slices of one `LoanedBuffer`: the stream's teardown releases it, and
+   every call retains it while it runs, because the teardown can overlap a call that still writes its
+   segment. The other socket handles are used by the bootstrap
    probes, which test the return value and read no error.
 
    The middle condition is the one an operator controls, and it is off by default. Measured on
