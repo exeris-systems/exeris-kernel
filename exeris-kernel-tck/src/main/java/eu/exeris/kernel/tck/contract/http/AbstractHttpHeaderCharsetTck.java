@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * TCK: the charset of HTTP header fields, judged on the wire: one char per octet (ISO-8859-1) in both
@@ -56,7 +57,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       {@code U+00FF}, CR, LF or NUL, leaves the exchange unanswered, and leaves an HTTP/2
  *       connection's compression state usable by the next response;</li>
  *   <li>a client engine sends a request header value one octet per char and reads an obs-text
- *       response header value the same way.</li>
+ *       response header value the same way;</li>
+ *   <li>a client engine refuses, with {@link IllegalArgumentException}, a request holding a header
+ *       name or value it cannot send, and puts no octet of that request on the wire.</li>
  * </ul>
  *
  * <h2>Binding obligations</h2>
@@ -275,6 +278,38 @@ public abstract class AbstractHttpHeaderCharsetTck {
         }
     }
 
+    @Test
+    @DisplayName("Client: an unwritable request header is refused and none of the request is sent")
+    void clientRefusesAnUnwritableRequestHeader() throws Exception {
+        HttpProvider provider = createProvider();
+        AtomicReference<String> firstHead = new AtomicReference<>();
+        List<HttpHeader> unwritable = new ArrayList<>();
+        UNWRITABLE.forEach(value -> unwritable.add(new HttpHeader("x-bad", value)));
+        unwritable.add(new HttpHeader("x-b\u00e9d", "1"));
+        unwritable.add(new HttpHeader("x-b\r\nd", "1"));
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName(loopbackHost()));
+             HttpClientEngine client =
+                     createClientEngine(provider, clientConfig(loopbackHost(), listener.getLocalPort()))) {
+            listener.setSoTimeout(SOCKET_TIMEOUT_MS);
+            Thread peer = Thread.ofPlatform().daemon().start(() -> answerFirstRequest(listener, firstHead));
+            client.start();
+
+            for (HttpHeader field : unwritable) {
+                HttpRequest request = HttpRequest.noBody(HttpMethod.GET, "/refused", HttpVersion.HTTP_1_1,
+                        List.of(new HttpHeader(OBS_HEADER, OBS_VALUE), field));
+
+                assertThatThrownBy(() -> client.send(request)).isInstanceOf(IllegalArgumentException.class);
+            }
+            HttpResponse response = client.send(HttpRequest.noBody(HttpMethod.GET, "/accepted",
+                    HttpVersion.HTTP_1_1, List.of()));
+            try (var _ = response.body()) {
+                assertThat(response.status().code()).isEqualTo(HttpStatus.OK.code());
+            }
+            peer.join(SOCKET_TIMEOUT_MS);
+            assertThat(firstHead.get()).startsWith("GET /accepted ");
+        }
+    }
+
     // ------------------------------------------------------------------ handlers
 
     private static HttpHandler capturing(AtomicReference<String> received) {
@@ -365,16 +400,7 @@ public abstract class AbstractHttpHeaderCharsetTck {
     private static void answerOnce(ServerSocket listener, AtomicReference<String> request) {
         try (Socket socket = listener.accept()) {
             socket.setSoTimeout(SOCKET_TIMEOUT_MS);
-            InputStream in = socket.getInputStream();
-            StringBuilder head = new StringBuilder();
-            while (head.indexOf("\r\n\r\n") < 0) {
-                int next = in.read();
-                if (next < 0) {
-                    break;
-                }
-                head.append((char) next);
-            }
-            request.set(head.toString());
+            request.set(readHead(socket.getInputStream()));
             OutputStream out = socket.getOutputStream();
             out.write(("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n" + OBS_HEADER + ": ")
                     .getBytes(StandardCharsets.US_ASCII));
@@ -384,6 +410,38 @@ public abstract class AbstractHttpHeaderCharsetTck {
         } catch (IOException _) {
             // The case fails on the missing response or request; nothing to add from this thread.
         }
+    }
+
+    /** Answers the first connection that carries any octet, recording what it carried. */
+    private static void answerFirstRequest(ServerSocket listener, AtomicReference<String> head) {
+        while (head.get() == null) {
+            try (Socket socket = listener.accept()) {
+                socket.setSoTimeout(SOCKET_TIMEOUT_MS);
+                String received = readHead(socket.getInputStream());
+                if (!received.isEmpty()) {
+                    head.set(received);
+                    OutputStream out = socket.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+                    out.flush();
+                }
+            } catch (IOException _) {
+                return; // The case fails on the missing response or request.
+            }
+        }
+    }
+
+    /** Reads up to the blank line that ends a message head, or to the end of the stream. */
+    private static String readHead(InputStream in) throws IOException {
+        StringBuilder head = new StringBuilder();
+        while (head.indexOf("\r\n\r\n") < 0) {
+            int next = in.read();
+            if (next < 0) {
+                break;
+            }
+            head.append((char) next);
+        }
+        return head.toString();
     }
 
     /** A cleartext HTTP/2 client with prior knowledge that writes literal, uncoded field blocks. */

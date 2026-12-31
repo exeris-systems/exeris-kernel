@@ -70,6 +70,7 @@ It does **not** own:
 
 ```
 eu.exeris.kernel.core.http
+  HttpFieldOctets.java              ← Field name and value charset rule, one char per octet
   hpack/
     huffman/
       Huffman.java                  ← RFC 7541 Appendix B encoder/decoder
@@ -78,7 +79,6 @@ eu.exeris.kernel.core.http
     HpackEncoder.java               ← RFC 7541 §6 header block encoder
     HpackDynamicTable.java          ← RFC 7541 §4 FIFO dynamic table
     HpackStaticTable.java           ← RFC 7541 Appendix A, 61 entries
-    HpackUtf8.java                  ← UTF-8 validation helpers
   http2/
     Http2FrameParser.java           ← Wire → FrameHeader (zero-copy)
     Http2FrameEncoder.java          ← FrameHeader → wire

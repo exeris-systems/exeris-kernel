@@ -63,7 +63,7 @@ value.
 
 1. **Text outside ISO-8859-1 has to be encoded by you.** A value holding a char above `U+00FF`, such as
    `Ł` or an emoji, was sent as UTF-8 on HTTP/2; `respond` now throws `IllegalArgumentException` on
-   both protocols. Use the encoding the field defines (RFC 8187 `filename*=`, percent-encoding), or,
+   both protocols, and so does `HttpClientEngine.send` for a request field. Use the encoding the field defines (RFC 8187 `filename*=`, percent-encoding), or,
    where the peer expects raw UTF-8 octets, pass
    `new String(text.getBytes(UTF_8), ISO_8859_1)`.
 2. **`U+0080`–`U+00FF` changes on the wire.** On HTTP/2 it was two UTF-8 octets and is now one. A value
