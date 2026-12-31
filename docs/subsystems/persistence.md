@@ -174,7 +174,8 @@ precondition when a connection is opened, not at boot: under this strategy it re
 key is `true` with no `ConnectionInterceptor` registered. The refusal comes before any pool is touched
 and before the request session is consulted, and the cause names the strategy and the key. The request
 session's contextless acquire is refused the same way under an ambient `SEPARATED_SCHEMA` context. An
-engine built directly, outside the subsystem, registers `RlsConnectionInterceptor` itself.
+engine built directly, outside the subsystem, registers `RlsConnectionInterceptor` itself. The refusal
+with the key `false` is an SPI obligation of every engine (`AbstractSeparatedSchemaPreconditionTck`).
 
 The Mechanism column is what each strategy adds, not all it issues. **Every strategy publishes both
 `exeris.tenant_id` and `exeris.shared_scope` on connection acquisition**, in one `set_config` statement,

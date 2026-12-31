@@ -103,15 +103,21 @@ public interface PersistenceEngine extends AutoCloseable {
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5002} when no
      *         connection becomes available within the configured acquisition timeout, or
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} when a
-     *         registered {@link ConnectionInterceptor} fails, or when a
+     *         registered {@link ConnectionInterceptor} fails, when a
      *         {@link StorageContext.IsolationStrategy#DEDICATED} context names a datasource key
-     *         absent from {@link PersistenceConfig#dedicatedDataSources()}
+     *         absent from {@link PersistenceConfig#dedicatedDataSources()}, or when a
+     *         {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context reaches an engine
+     *         whose {@link PersistenceConfig#rlsEnabled()} is {@code false}
      * @implSpec With per-tenant pooling disabled, an implementation MAY delegate to
      *           {@link #openConnection()} and issue a parameterised
      *           {@code SET LOCAL exeris.tenant_id} command using the isolation key from the
      *           context. Whichever route it takes, the session keys named on
      *           {@link ConnectionInterceptor} are published on every strategy, so that a
      *           connection never reaches a caller carrying the previous borrower's scope.
+     *           <p>While {@link PersistenceConfig#rlsEnabled()} is {@code false}, an implementation
+     *           MUST refuse a {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context
+     *           with {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} before
+     *           it hands out a connection, whatever interceptors are registered (since 1.0).
      */
     PersistenceConnection openConnection(StorageContext storageContext);
 
