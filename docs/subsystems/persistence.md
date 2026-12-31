@@ -544,7 +544,7 @@ shed) are covered by the Community admission tests.
 | `EX-PERS-5003` | Query Execution Failure          | `[0] String sqlState, [1] String detail`                          |
 | `EX-PERS-5004` | Authentication Failure           | `[0] String authMechanism, [1] String serverMessage`              |
 | `EX-PERS-5005` | Persistence Transport Failure    | `[0] String transportName, [1] long fd, [2] int errno`            |
-| `EX-PERS-5006` | Interceptor Initialization Error | `[0] String interceptorClass, [1] String isolationKey`            |
+| `EX-PERS-5006` | Interceptor failed, or the engine cannot apply the context's isolation as configured | `[0] String interceptorClass` (failing or required), `[1] String isolationKey` |
 | `EX-PERS-5007` | No Provider on Classpath         | `[0] String message` — **Fatal:** add a persistence provider implementation jar |
 | `EX-PERS-5008` | RowCursor Type Outside Accessor Domain (since 0.12, ADR-080 §2) | `[0] String declaredTypeName, [1] Integer columnIndex, [2] String accessor` |
 | `EX-PERS-5009` | Role Bypasses Row-Level Security (since 0.13, ADR-012 §4c.4) | `[0] String providerName, [1] String roleName, [2] String attribute` |
@@ -553,8 +553,9 @@ shed) are covered by the Community admission tests.
 segment stripped before capture. Emitting raw credentials constitutes a CWE-532 violation. See
 `KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment.
 
-**Lifecycle note for `EX-PERS-5006`:** A connection that triggered this code MUST NOT be returned to the pool.
-The engine must discard it immediately to prevent a poisoned connection from serving future requests.
+**Lifecycle note for `EX-PERS-5006`:** A connection an interceptor failed on MUST NOT be returned to the pool.
+The engine must discard it immediately to prevent a poisoned connection from serving future requests. A refusal
+for configuration, such as `SEPARATED_SCHEMA` while `persistence.rlsEnabled` is `false`, hands out no connection.
 
 ---
 
