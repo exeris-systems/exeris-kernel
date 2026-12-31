@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.flow;
 
+import eu.exeris.kernel.community.persistence.KernelConnections;
 import eu.exeris.kernel.spi.exceptions.flow.FlowEngineException;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.flow.model.FlowSnapshot;
@@ -176,7 +177,8 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      *
      * <p>Runs a row-less {@code SELECT} on a connection from the {@link PersistenceEngine}, so the
      * unqualified table name resolves through the same schema or {@code search_path} as every other
-     * statement of this store, and no DDL or catalog right is needed.
+     * statement of this store, and no DDL or catalog right is needed. The connection is the kernel's
+     * own ({@link KernelConnections#open}), so a host can still register a connection interceptor.
      *
      * @throws FlowEngineException ({@code EX-FLOW-7002}) if the query fails. The message says the
      *         table is not visible only when the database reported an undefined table, which
@@ -186,7 +188,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      * @since 1.0
      */
     public void verifySchema() {
-        try (PersistenceConnection conn = engine.openConnection();
+        try (PersistenceConnection conn = KernelConnections.open(engine);
              PersistenceStatement stmt = conn.prepare(SQL_TABLE_PROBE);
              QueryResult result = stmt.executeQuery()) {
             result.next();
