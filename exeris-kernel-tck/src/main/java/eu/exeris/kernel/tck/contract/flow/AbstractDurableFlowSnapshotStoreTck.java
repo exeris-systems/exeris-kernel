@@ -29,11 +29,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -323,28 +320,36 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
         @Test
         @Timeout(value = 60, unit = TimeUnit.SECONDS)
         @DisplayName("gives one row to exactly one of two concurrent claimers")
-        void exactlyOneClaimerWins() throws InterruptedException, ExecutionException {
-            try (ExecutorService claimers = Executors.newVirtualThreadPerTaskExecutor()) {
-                for (int round = 0; round < 25; round++) {
-                    UUID id = UUID.randomUUID();
-                    seedRowWithoutDurability(store, snapshot(id, FlowState.RUNNING, 1L));
-                    CountDownLatch start = new CountDownLatch(1);
-                    List<Future<Optional<FlowSnapshot>>> results = new ArrayList<>();
-                    for (UUID claimer : List.of(owner, other)) {
-                        results.add(claimers.submit(() -> {
+        void exactlyOneClaimerWins() throws InterruptedException {
+            for (int round = 0; round < 25; round++) {
+                UUID id = UUID.randomUUID();
+                seedRowWithoutDurability(store, snapshot(id, FlowState.RUNNING, 1L));
+                CountDownLatch start = new CountDownLatch(1);
+                AtomicInteger wins = new AtomicInteger();
+                AtomicInteger finished = new AtomicInteger();
+                List<Thread> claimers = new ArrayList<>();
+                for (UUID claimer : List.of(owner, other)) {
+                    claimers.add(Thread.ofVirtual().start(() -> {
+                        try {
                             start.await();
-                            return claim(id, claimer);
-                        }));
-                    }
-                    start.countDown();
-
-                    int wins = 0;
-                    for (Future<Optional<FlowSnapshot>> result : results) {
-                        wins += result.get().isPresent() ? 1 : 0;
-                    }
-                    assertThat(wins).as("round %d", round).isEqualTo(1);
-                    assertThat(load(id).orElseThrow().schemaVersion()).isEqualTo(3L);
+                        } catch (InterruptedException _) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        if (claim(id, claimer).isPresent()) {
+                            wins.incrementAndGet();
+                        }
+                        finished.incrementAndGet();
+                    }));
                 }
+                start.countDown();
+                for (Thread claimer : claimers) {
+                    claimer.join();
+                }
+
+                assertThat(finished.get()).as("round %d: both claims returned", round).isEqualTo(2);
+                assertThat(wins.get()).as("round %d", round).isEqualTo(1);
+                assertThat(load(id).orElseThrow().schemaVersion()).isEqualTo(3L);
             }
         }
     }

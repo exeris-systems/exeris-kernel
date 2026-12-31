@@ -16,7 +16,6 @@ import eu.exeris.kernel.spi.flow.FlowEngineConfig;
 import eu.exeris.kernel.spi.flow.FlowProvider;
 import eu.exeris.kernel.spi.flow.model.FlowSnapshotStore;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
-import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,8 +65,7 @@ final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
             snapshotStore = resolveSnapshotStore(config.engineName());
             // The engine has applied any migrations by now: it does so as it is built.
             if (snapshotStore instanceof JdbcFlowSnapshotStore jdbcStore) {
-                ScopedValue.where(KernelProviders.STORAGE_CONTEXT, ImmutableStorageContext.GLOBAL)
-                        .run(jdbcStore::verifySchema);
+                jdbcStore.verifySchema();
             }
         }
         FlowBootstrap.BootstrapResult bootstrap = FlowBootstrap.loadWithProvider(config);

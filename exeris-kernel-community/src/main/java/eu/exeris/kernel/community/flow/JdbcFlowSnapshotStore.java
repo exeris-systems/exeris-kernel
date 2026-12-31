@@ -68,10 +68,8 @@ import java.util.function.Function;
  * reason — H2 does not support native {@code INT[]} columns.
  *
  * <h2>Thread Safety</h2>
- * <p>This class is thread-safe by virtue of using a fresh SPI connection per call.
- * The contract assumes {@code engine.openConnection()} returns either a fresh
- * physical connection or a request-scoped session-box wrapper; callers MUST NOT
- * share a single physical connection across concurrent invocations.
+ * <p>This class is thread-safe by virtue of using a connection of its own per call: no connection
+ * is shared across invocations.
  *
  * <h2>Hot-path Discipline (ADR-013 §7)</h2>
  * <ul>
@@ -111,8 +109,17 @@ import java.util.function.Function;
 // TooManyMethods retained: JFR-091 added FlowSnapshotSaveFailedEvent + extractSqlState helper,
 // pushing the method count back over the PMD threshold that QA-017 had closed. Acceptable cost
 // for the operator-facing diagnostic surface.
-@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.TooManyMethods"})
+// GodClass, CouplingBetweenObjects: the statements of one table and the transactions over them, one
+// method per operation of the FlowSnapshotStore contract.
+@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.TooManyMethods", "PMD.GodClass",
+        "PMD.CouplingBetweenObjects"})
 public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
+
+    private static final String SNAPSHOT_ARG = "snapshot";
+
+    private static final String OWNER_ARG = "ownerId";
+
+    private static final String SELECT = "SELECT ";
 
     private static final String PAYLOAD_COLUMNS =
             "definition_name, current_step, state, last_update, timeout_at, compensation_stack, "
@@ -164,7 +171,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
             updateSql(", wake_pending = FALSE, lease_owner = NULL, lease_until = CURRENT_TIMESTAMP");
 
     private static final String SQL_SELECT_BY_PK =
-            "SELECT " + SELECT_COLUMNS + " FROM exeris_saga_state" + BY_PK;
+            SELECT + SELECT_COLUMNS + " FROM exeris_saga_state" + BY_PK;
 
     private static final String SQL_LOCK_FOR_WRITE =
             "SELECT state, schema_version, lease_owner, wake_pending FROM exeris_saga_state" + BY_PK
@@ -208,7 +215,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     private static final String SQL_SCHEMA_PROBE = probeSql(String.join(", ", READ_COLUMNS));
 
     private static final String SQL_LIST_PARKED =
-            "SELECT " + SELECT_COLUMNS + " FROM exeris_saga_state "
+            SELECT + SELECT_COLUMNS + " FROM exeris_saga_state "
                     + "WHERE state = '" + /* FlowState.PARKED.name() */ "PARKED" + "'";
 
     // SQLSTATE class 23 covers ANSI integrity-constraint violations (unique, FK, not-null,
@@ -319,7 +326,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     }
 
     private static String probeSql(String columns) {
-        return "SELECT " + columns + " FROM exeris_saga_state WHERE 1 = 0";
+        return SELECT + columns + " FROM exeris_saga_state WHERE 1 = 0";
     }
 
     private static String updateSql(String leaseAssignments) {
@@ -373,7 +380,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     @Override
     @SuppressWarnings("PMD.ExceptionAsFlowControl")
     public void save(FlowSnapshot snapshot) {
-        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
         try (PersistenceConnection conn = openSystemConnection()) {
             conn.beginTransaction();
             try {
@@ -606,8 +613,8 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public boolean create(FlowSnapshot snapshot, UUID ownerId, Duration leaseDuration) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         double leaseSeconds = seconds(leaseDuration);
         try (PersistenceConnection conn = openSystemConnection();
              PersistenceStatement stmt = conn.prepare(SQL_CREATE)) {
@@ -627,7 +634,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     @Override
     public Optional<FlowSnapshot> claim(long instanceIdMost, long instanceIdLeast,
                                         UUID ownerId, Duration leaseDuration, Instant now) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(now, "now");
         double leaseSeconds = seconds(leaseDuration);
         return inTransaction("claim", conn -> {
@@ -655,8 +662,8 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public FlowWriteResult checkpoint(FlowSnapshot snapshot, UUID ownerId) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         return inTransaction("checkpoint", conn -> {
             LockedRow row = lock(conn, snapshot);
             if (row == null) {
@@ -678,8 +685,8 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public FlowWriteResult resume(FlowSnapshot snapshot, UUID ownerId) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         if (snapshot.state() != FlowState.RUNNING && snapshot.state() != FlowState.COMPLETED) {
             throw new IllegalArgumentException(
                     "resume takes a RUNNING or COMPLETED snapshot, got " + snapshot.state());
@@ -703,7 +710,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     @Override
     public boolean release(long instanceIdMost, long instanceIdLeast, UUID ownerId,
                            long schemaVersion, Optional<Instant> suspendedAt) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(suspendedAt, "suspendedAt");
         return inTransaction("release", conn -> {
             String sql = suspendedAt.isPresent() ? SQL_RELEASE_SUSPENDING : SQL_RELEASE;
@@ -726,7 +733,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     // another.
     @Override
     public Set<UUID> renew(UUID ownerId, Duration leaseDuration, Collection<UUID> instanceIds) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(instanceIds, "instanceIds");
         double leaseSeconds = seconds(leaseDuration);
         Set<UUID> renewed = new HashSet<>();
@@ -829,7 +836,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
         String keyPredicate = afterKey
                 ? " AND (instance_id_most > ? OR (instance_id_most = ? AND instance_id_least > ?))"
                 : "";
-        return "SELECT " + SELECT_COLUMNS + ", lease_until FROM exeris_saga_state"
+        return SELECT + SELECT_COLUMNS + ", lease_until FROM exeris_saga_state"
                 + " WHERE definition_name IN (" + placeholders(names) + ')'
                 + " AND " + UNOWNED
                 + " AND ((" + EXECUTING + " AND (due_at IS NULL OR due_at <= ?))"

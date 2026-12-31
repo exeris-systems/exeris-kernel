@@ -84,6 +84,8 @@ import java.util.UUID;
  * @since 0.5
  * @see eu.exeris.kernel.spi.context.KernelProviders#FLOW_SNAPSHOT_STORE
  */
+// TooManyMethods: one method per operation of the ADR-116 store contract.
+@SuppressWarnings("PMD.TooManyMethods")
 public interface FlowSnapshotStore {
 
     /**

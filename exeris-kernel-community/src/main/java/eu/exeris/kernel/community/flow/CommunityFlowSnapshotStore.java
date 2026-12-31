@@ -40,11 +40,16 @@ import java.util.concurrent.atomic.AtomicReference;
  * so it returns the empty list per {@link FlowSnapshotStore}'s default contract for stores that do
  * not survive a restart.
  */
-// TooManyMethods: one method per operation of the FlowSnapshotStore contract.
-@SuppressWarnings("PMD.TooManyMethods")
+// TooManyMethods, CyclomaticComplexity, CouplingBetweenObjects: one method per operation of the
+// FlowSnapshotStore contract, all over one map, with the contract's argument and result types.
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.CyclomaticComplexity", "PMD.CouplingBetweenObjects"})
 public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
 
     private static final String ENGINE_NAME = "Community/HeapSnapshotStore";
+
+    private static final String SNAPSHOT_ARG = "snapshot";
+
+    private static final String OWNER_ARG = "ownerId";
 
     private static final Comparator<UUID> KEY_ORDER =
             Comparator.comparingLong(UUID::getMostSignificantBits)
@@ -84,7 +89,7 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
      */
     @Override
     public void save(FlowSnapshot snapshot) {
-        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
         rows.compute(keyOf(snapshot), (_, row) -> {
             if (row == null) {
                 return new Row(advanced(snapshot), null, null, false);
@@ -138,8 +143,8 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public boolean create(FlowSnapshot snapshot, UUID ownerId, Duration leaseDuration) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         requirePositive(leaseDuration);
         Row created = new Row(advanced(snapshot), ownerId, timeSource.wallTime().plus(leaseDuration), false);
         return rows.putIfAbsent(keyOf(snapshot), created) == null;
@@ -148,7 +153,7 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
     @Override
     public Optional<FlowSnapshot> claim(long instanceIdMost, long instanceIdLeast,
                                         UUID ownerId, Duration leaseDuration, Instant now) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(now, "now");
         requirePositive(leaseDuration);
         AtomicReference<FlowSnapshot> claimed = new AtomicReference<>();
@@ -166,8 +171,8 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public FlowWriteResult checkpoint(FlowSnapshot snapshot, UUID ownerId) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         AtomicReference<FlowWriteResult> result = new AtomicReference<>(FlowWriteResult.CONFLICT);
         rows.computeIfPresent(keyOf(snapshot), (_, row) -> {
             if (row.holdsWrite(snapshot, ownerId)) {
@@ -189,8 +194,8 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public FlowWriteResult resume(FlowSnapshot snapshot, UUID ownerId) {
-        Objects.requireNonNull(snapshot, "snapshot");
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         requireResumeState(snapshot);
         AtomicReference<FlowWriteResult> result = new AtomicReference<>(FlowWriteResult.CONFLICT);
         rows.computeIfPresent(keyOf(snapshot), (_, row) -> {
@@ -210,7 +215,7 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
     @Override
     public boolean release(long instanceIdMost, long instanceIdLeast, UUID ownerId,
                            long schemaVersion, Optional<Instant> suspendedAt) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(suspendedAt, "suspendedAt");
         AtomicReference<Boolean> released = new AtomicReference<>(Boolean.FALSE);
         rows.computeIfPresent(new UUID(instanceIdMost, instanceIdLeast), (_, row) -> {
@@ -229,7 +234,7 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
 
     @Override
     public Set<UUID> renew(UUID ownerId, Duration leaseDuration, Collection<UUID> instanceIds) {
-        Objects.requireNonNull(ownerId, "ownerId");
+        Objects.requireNonNull(ownerId, OWNER_ARG);
         Objects.requireNonNull(instanceIds, "instanceIds");
         requirePositive(leaseDuration);
         Set<UUID> renewed = new HashSet<>();

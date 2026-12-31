@@ -55,8 +55,8 @@ import java.util.Optional;
  * read. Matches {@code RuntimeFlowInstance.fromSnapshot} semantics for
  * "no timeout".
  */
-// TooManyMethods, CouplingBetweenObjects: one bind and one read helper per column group.
-@SuppressWarnings({"PMD.TooManyMethods", "PMD.CouplingBetweenObjects"})
+// CyclomaticComplexity: one bind and one read helper per column group.
+@SuppressWarnings("PMD.CyclomaticComplexity")
 final class JdbcFlowSnapshotCodec {
 
     /** The number of parameters {@link #bindSnapshotPayload} binds. */
