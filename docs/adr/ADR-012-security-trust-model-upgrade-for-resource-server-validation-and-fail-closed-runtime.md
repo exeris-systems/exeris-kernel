@@ -473,7 +473,8 @@ Limits, stated so the check is not read as more than it is:
 - Enterprise bindings must pass the abstract suites for all resource-server contract scenarios.
 - Contract changes are incomplete until abstract suites and both binding layers validate observable behavior.
 - `AbstractSecurityProviderTck.IsolationStrategyContract` codifies the isolation claim resolution paths: SHARED default (absent claim), explicit SEPARATED_SCHEMA / DEDICATED happy paths, and **terminal deny (`EX-SEC-2002`)** on a missing sub-claim, on an unrecognized strategy value, and on a wrong-typed claim (amended 2026-06-10 — these were previously fail-closed-to-SHARED downgrades; see §4a).
-- `AbstractDedicatedRoutingTck` codifies DEDICATED routing: which database each key reaches, `EX-PERS-5006` on an unconfigured or absent key, and no interceptor requirement under `persistence.rlsEnabled` _(Amended 2026-12-31 — see Amendments)_.
+- `AbstractPersistenceEngineTck.DedicatedRoutingContract` codifies DEDICATED pool routing, EX-PERS-5006 on unknown key, and RLS interceptor bypass for DEDICATED strategy.
+- **Amended 2026-12-31, replaces the previous bullet:** `AbstractDedicatedRoutingTck` codifies DEDICATED routing: which database each key reaches, `EX-PERS-5006` on an unconfigured or absent key, and no interceptor requirement under `persistence.rlsEnabled` See Amendments.
 
 ### Shared-scope obligations (amended 2026-07-29, §4b)
 - `AbstractSecurityProviderTck.IsolationStrategyContract` **and** `AbstractIdentityProviderTck` must both
