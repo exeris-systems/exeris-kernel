@@ -114,10 +114,19 @@ segments exclusively through the `MemoryAllocator` SPI. This ensures that graph-
 - **Tracked** by `LeakTracker` and `WatermarkManager` (preventing silent OOM).
 - **Auditable** via JFR Telemetry (`CryptoContextAllocEvent` equivalent for graph slabs).
 
-### 4. Dual-Write Consistency
+### 4. Graph Sync
 
-Built-in `GraphSyncService` orchestration ensures that relational state changes in L1 are atomically reflected
-in L2 graph structure — or rolled back together on failure (`EX-GRPH-5003`).
+`GraphSyncService` applies one node or edge write to the graph in a `GraphSession` it opens for that call.
+A failure of the write or of its commit is reported as `EX-GRPH-5003`; a failure to open the session or to
+begin its transaction propagates as thrown, without that code.
+
+The service does not coordinate with the relational transaction: it does not enlist the caller's L1 write and
+does not roll it back. The `beginTransaction`, `commit` and `rollback` it calls belong to the graph session. On
+Cypher they delimit a transaction on the graph server; on SQL/PGQ they do nothing, so the statement has no
+transaction boundary of its own and takes that of the connection it runs on. That connection can be the
+request's own. If an L1 transaction is open on it, a successful graph write commits or rolls back with that
+transaction, and on PostgreSQL a failed one leaves the transaction able only to roll back: catching the
+exception does not save the L1 write. A caller that needs the two writes to agree must compensate or retry. No kernel code calls the service.
 
 Both the Cypher and SQL/PGQ backends remove the node and its connected edges on `deleteNode`. On
 SQL/PGQ, connected edges in registered edge tables whose descriptor names the deleted node's label on
@@ -140,7 +149,7 @@ fails the call and nothing is deleted.
    bound `GraphDialect` builds for a traversal or shortest-path request, and only tests call it: no
    session or backend instantiates it, and the Community backends call `GraphDialect` methods
    (`buildMatchQuery`, `buildMultiHopQuery`) themselves (see Core Philosophy §1 above).
-2. Manage the `GraphSyncService` for cross-subsystem consistency.
+2. Provide `GraphSyncService`, a single-write helper with failure telemetry.
 3. Execute shortest-path algorithms (Dijkstra, Yen's k-shortest) via the pluggable `PathFinder` SPI.
    BFS traversal (`traverseBreadthFirst`, `streamBfsJson`) is the single-hop case of `traversePath`,
    pushed down as one dialect-generated query per call (see the Cycle Detection section below).
