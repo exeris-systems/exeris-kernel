@@ -164,6 +164,31 @@ class CommunitySeparatedSchemaPreconditionTest {
     }
 
     @Test
+    @DisplayName("flag on, no interceptor: affinity is UNKNOWN for SHARED with a key, not for the system context")
+    void affinityIsUnknownForSharedWithoutInterceptor() {
+        try (CommunityPersistenceEngine engine = engine(true, false)) {
+            assertThat(engine.connectionAffinity(ImmutableStorageContext.shared(TENANT)))
+                    .isEqualTo(ConnectionAffinity.UNKNOWN);
+            assertThat(engine.connectionAffinity(ImmutableStorageContext.GLOBAL))
+                    .isEqualTo(ConnectionAffinity.INDEPENDENT);
+        }
+    }
+
+    @Test
+    @DisplayName("a refused open does not block registering the interceptor; a served one does")
+    void refusedOpenLeavesRegistrationPossible() {
+        try (CommunityPersistenceEngine engine = engine(true, false)) {
+            assertRefused(() -> engine.openConnection(SEPARATED).close(), "ConnectionInterceptor");
+
+            engine.registerInterceptor((connection, context) -> { });
+            engine.openConnection(SEPARATED).close();
+
+            assertThatThrownBy(() -> engine.registerInterceptor((connection, context) -> { }))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
     @DisplayName("flag off: SHARED and DEDICATED open as before")
     void flagOffLeavesOtherStrategiesOpen() {
         try (CommunityPersistenceEngine engine = engine(false, false)) {

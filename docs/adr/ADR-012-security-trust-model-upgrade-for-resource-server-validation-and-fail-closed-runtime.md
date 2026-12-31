@@ -21,6 +21,7 @@ status: active
 | **Amended**    | 2026-10-23 — §4c.4/§10: records how the 0.13 implementation of the bypass-role check resolves the points §4c.4 left to it — the check runs when the RLS interceptor is registered, dedicated pools are refused at their first request, a probe that cannot run is refused whatever the key says, and the suite is abstract (see Amendments) |
 | **Amended**    | 2026-10-26 — §4c.3/§9/§10: records how the 0.13 implementation of the raising tenant arm resolves the points §4c.3 left to it — the matrix and the isolation-leak suite carry the absent-tenant cells with direction controls, the matrix gains the template method `tenantlessOwner` with a throwing default, three Community integration tests install `exeris_required_setting`, a tenant-less read of an empty table was measured not to raise, and per-statement evaluation of the function stays unmeasured (see Amendments) |
 | **Amended**    | 2026-10-27 — §4c.2/§4c.3/§10: publishes the `uuid` forms of the reference policy (the tag check on a `uuid` tag column, the unguarded tenant cast) and records that a `uuid`-keyed Community binding passes the matrix (see Amendments) |
+| **Amended**    | 2026-12-31 — §4a.1/§9/§10: while `persistence.rlsEnabled` is `false`, a persistence engine refuses a `SEPARATED_SCHEMA` context when the connection is opened (see Amendments) |
 | **Driven By**  | ADR-007, performance contract, subsystem contracts security/transport/persistence      |
 | **Compliance** | [Strategic Pillar: Secure Fail-Closed Resource-Server Trust](../whitepaper.md)        |
 
@@ -59,6 +60,21 @@ status: active
   - a wrong-typed `ISOLATION_STRATEGY` claim → **deny**
   - Rationale: producing `SHARED` for a declared-but-broken strategy is **fail-OPEN** — it silently downgrades the tenant to the weakest isolation tier and grants a session on malformed/injected security input. Deny reasons are secret-safe (reason code only, never the claim value). The previous "absent, unrecognized, or missing-sub-claim → SHARED" rule conflated absence (legitimate default) with declared-but-broken (must deny) and is superseded.
 - `StorageContextBridge` in Core is SHARED-only by design and MUST NOT be used when `SEPARATED_SCHEMA` or `DEDICATED` strategy is required; the bridge is a fallback for system/anonymous paths only.
+
+### 4a.1 A declared strategy the persistence engine is not configured to apply (amended 2026-12-31)
+
+The fail-closed rule above denies a declared strategy the kernel cannot honour. The same holds when a
+connection is opened:
+
+- While `persistence.rlsEnabled` is `false`, an engine MUST refuse a `SEPARATED_SCHEMA` context with
+  `EX-PERS-5006` before it hands out a connection, whatever interceptors are registered. The key is the
+  operator's declaration that isolation is enforced per connection.
+- The strategy arrives with each `StorageContext`, so the refusal is at connection open, not at boot.
+- The Community engine sets `search_path` in its row-level-security interceptor. It also refuses the
+  context when the key is `true` and no interceptor is registered, and it refuses the request session's
+  contextless acquire under an ambient `SEPARATED_SCHEMA` context in the same two cases.
+- `connectionAffinity` answers `UNKNOWN` for a refused context.
+- What opening a connection does under `SHARED` and `DEDICATED` does not change.
 
 ## 4b) Shared-Scope Tier — Row Visibility (amended 2026-07-29)
 
@@ -473,6 +489,7 @@ Limits, stated so the check is not read as more than it is:
 - Contract changes are incomplete until abstract suites and both binding layers validate observable behavior.
 - `AbstractSecurityProviderTck.IsolationStrategyContract` codifies the isolation claim resolution paths: SHARED default (absent claim), explicit SEPARATED_SCHEMA / DEDICATED happy paths, and **terminal deny (`EX-SEC-2002`)** on a missing sub-claim, on an unrecognized strategy value, and on a wrong-typed claim (amended 2026-06-10 — these were previously fail-closed-to-SHARED downgrades; see §4a).
 - `AbstractPersistenceEngineTck.DedicatedRoutingContract` codifies DEDICATED pool routing, EX-PERS-5006 on unknown key, and RLS interceptor bypass for DEDICATED strategy.
+- `AbstractSeparatedSchemaPreconditionTck` (amended 2026-12-31, §4a.1): with `rlsEnabled=false` a `SEPARATED_SCHEMA` context is refused with `EX-PERS-5006`, also with a registered interceptor, which is not invoked, and no connection is reported active; `SHARED` and system contexts are still served; `connectionAffinity` answers `UNKNOWN`.
 
 ### Shared-scope obligations (amended 2026-07-29, §4b)
 - `AbstractSecurityProviderTck.IsolationStrategyContract` **and** `AbstractIdentityProviderTck` must both
@@ -534,6 +551,7 @@ Limits, stated so the check is not read as more than it is:
   `exeris_required_setting`, the absent-tenant cells of `AbstractSharedScopeAccessMatrixTck` and
   `PersistenceIsolationLeakTck`, and the Community bindings installing the function (see Amendments); `CommunityPersistenceSharedScopeUuidIT` binds the `uuid` forms of both arms.
   Nothing in §4c is planned any more; the SPI javadoc correction named under §11 stays planned for 0.13.
+- **Implemented now (§4a.1, 1.0):** the Community engine's refusal, with `AbstractSeparatedSchemaPreconditionTck` bound by it on H2. An out-of-repo binding passes the same suite before it claims support (§9).
 - Repository-state disclaimer: this ADR defines target contract semantics even where implementation is currently partial, staged, or temporarily embedded.
 - Planned target state: unified JWT/JWS/JWKS/OIDC resource-server trust pipeline with deterministic deny on uncertainty, fail-closed lifecycle gates, explicit rotation TTL/staleness/outage semantics, and mandatory typed telemetry categories.
 - Anti-drift rule: if code differs from ADR text, update implementation plus TCK or amend ADR before merge.
@@ -773,3 +791,10 @@ CREATE POLICY shared_scope_read ON table_name FOR SELECT
 
 The 2026-10-26 entry's statement that no Community test binds a `uuid` tenant column describes the
 repository before this entry. The rulings are unchanged.
+
+### 2026-12-31 — §4a.1: a separated schema requires `persistence.rlsEnabled`
+
+With the key at its default of `false` the Community `persistence` subsystem registers no
+row-level-security interceptor, so no `search_path` was set and a `SEPARATED_SCHEMA` context resolved
+names in the connection's default schema. §4a.1 makes the key a precondition of the strategy. A
+deployment that uses the strategy sets the key; the steps are in `MIGRATION.md`, 0.13.x to 1.0.

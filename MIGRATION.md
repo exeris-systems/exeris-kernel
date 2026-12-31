@@ -30,11 +30,19 @@ This is the step for a deployment whose tokens, or whose code, produce a `SEPARA
 `StorageContext`. With the key `false`, the default, opening a connection under that strategy now fails
 with `EX-PERS-5006`.
 
-1. **Find out where the rows are, before changing anything.** Without the key no `search_path` was set,
-   so reads and writes of unqualified table names went to the connection's default schema (normally
-   `public`), not to the tenant's schema. Check both for rows of each tenant, and move the ones in the
-   default schema into the tenant's schema; after the next step they are no longer what a tenant request
-   reads.
+1. **Find out where your application's rows are, before changing anything.** It depends on whether
+   `RlsConnectionInterceptor` was registered:
+   - **With the key `false` and nothing registered,** no `search_path` was set, so unqualified table names
+     resolved in the connection's default schema (normally `public`), not in the tenant's.
+   - **With the interceptor registered by hand,** `search_path` was set to `<schema>, public`, so rows are
+     in the tenant's schema where the table existed there, and in `public` where it did not.
+
+   Every application table must exist in each tenant's schema: under `<schema>, public` a table missing
+   there still resolves to `public`, without an error. Move tenant rows of application tables that are in
+   `public` into the tenant's schema. Kernel tables (`exeris_saga_state`, `exeris_outbox`,
+   `exeris_outbox_dlq`, `exeris_event_log`) are not part of the move: the kernel's migrations create them
+   in the connection's default schema, and under a tenant context they are found through `public`, so that
+   default schema has to be `public`.
 2. **Set `persistence.rlsEnabled=true`.** It also publishes the session keys and applies the check on the
    database role: a `SUPERUSER` or `BYPASSRLS` role stops the boot with `EX-PERS-5009` (the step for
    ADR-012 §4c.4 below). A `SHARED` context with an isolation key is then served only with a
@@ -42,6 +50,10 @@ with `EX-PERS-5006`.
 3. **An engine built directly, outside the subsystem,** registers `RlsConnectionInterceptor` itself, with
    `PersistenceEngine.registerInterceptor`. Registering it by hand with the key `false` does not satisfy
    the precondition.
+4. **Authors of a persistence engine outside this repository:** refuse a `SEPARATED_SCHEMA` context with
+   `EX-PERS-5006` while `PersistenceConfig.rlsEnabled()` is `false`, before a connection is handed out,
+   whatever interceptors are registered, and answer `UNKNOWN` from `connectionAffinity` for it. Bind
+   `AbstractSeparatedSchemaPreconditionTck`.
 
 ---
 

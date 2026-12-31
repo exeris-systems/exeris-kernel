@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,8 +31,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * connection and not of booting the engine. No case is skipped by an assumption: every persistence
  * engine accepts a context of this strategy, so every binding has to answer for it.
  *
- * <p>The suite cannot see a pool, so it does not assert how early the refusal happens beyond the
- * caller never receiving a connection.
+ * <p>The suite sees the pool only through {@link PersistenceEngine#stats()}: after a refusal it
+ * asserts that no connection is reported active. It cannot tell whether one was taken and returned,
+ * so it does not assert how early the refusal happens.
  *
  * @since 1.0
  */
@@ -76,6 +79,16 @@ public abstract class AbstractSeparatedSchemaPreconditionTck {
     }
 
     @Test
+    @DisplayName("a registered interceptor does not change the refusal, and is not invoked")
+    void assert_registered_interceptor_does_not_lift_the_refusal() {
+        AtomicInteger invoked = new AtomicInteger();
+        engine.registerInterceptor((connection, context) -> invoked.incrementAndGet());
+
+        assertRefused(() -> engine.openConnection(SEPARATED).close());
+        assertThat(invoked).hasValue(0);
+    }
+
+    @Test
     @DisplayName("an ambient SEPARATED_SCHEMA context is refused by the contextless overload")
     void assert_ambient_separated_schema_is_refused() {
         ScopedValue.where(KernelProviders.STORAGE_CONTEXT, SEPARATED)
@@ -97,10 +110,11 @@ public abstract class AbstractSeparatedSchemaPreconditionTck {
         assertThat(engine.connectionAffinity(SEPARATED)).isEqualTo(ConnectionAffinity.UNKNOWN);
     }
 
-    private static void assertRefused(Runnable open) {
+    private void assertRefused(Runnable open) {
         assertThatThrownBy(open::run)
                 .isInstanceOfSatisfying(PersistenceProviderException.class, refusal ->
                         assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5006));
+        assertThat(engine.stats().activeConnections()).as("a refusal leaves no connection active").isZero();
     }
 
     private void assertServed(StorageContext context) {

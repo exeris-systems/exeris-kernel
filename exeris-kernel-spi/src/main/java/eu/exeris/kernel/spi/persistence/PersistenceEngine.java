@@ -60,7 +60,8 @@ public interface PersistenceEngine extends AutoCloseable {
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5002} when no
      *         connection becomes available within the configured acquisition timeout, or
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} when a
-     *         registered {@link ConnectionInterceptor} fails to configure the connection
+     *         registered {@link ConnectionInterceptor} fails to configure the connection, or when
+     *         {@link #openConnection(StorageContext)} refuses the ambient context
      * @implSpec <b>Isolation obligation (since 0.12).</b> An implementation MUST resolve the
      *           caller's ambient storage context — {@code KernelProviders.storageContextOrSystem()}
      *           — and configure the connection for it exactly as
@@ -117,7 +118,8 @@ public interface PersistenceEngine extends AutoCloseable {
      *           <p>While {@link PersistenceConfig#rlsEnabled()} is {@code false}, an implementation
      *           MUST refuse a {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context
      *           with {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} before
-     *           it hands out a connection, whatever interceptors are registered (since 1.0).
+     *           it hands out a connection, whatever interceptors are registered, because the key is
+     *           the operator's declaration that isolation is enforced per connection (since 1.0).
      */
     PersistenceConnection openConnection(StorageContext storageContext);
 

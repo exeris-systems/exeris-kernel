@@ -172,7 +172,8 @@ Exeris supports three levels of physical isolation, resolved transparently throu
 precondition when a connection is opened, not at boot: under this strategy it refuses with
 `EX-PERS-5006` when the key is `false`, whatever interceptors were registered by hand, and when the
 key is `true` with no `ConnectionInterceptor` registered. The refusal comes before any pool is touched
-and before the request session is consulted, and the cause names the strategy and the key. The request
+and before the request session is consulted, and the cause names the strategy and what is missing, the
+key or a registered interceptor. The request
 session's contextless acquire is refused the same way under an ambient `SEPARATED_SCHEMA` context. An
 engine built directly, outside the subsystem, registers `RlsConnectionInterceptor` itself. The refusal
 with the key `false` is an SPI obligation of every engine (`AbstractSeparatedSchemaPreconditionTck`).
@@ -348,7 +349,7 @@ scope. A host that must suspend a transaction uses it to refuse before any inner
 |:--|:--|
 | `PINNED` | A request session of this engine is bound, and holds no connection yet or holds one under the context's scope key. |
 | `INDEPENDENT` | No request session (no request, or a `LONG_RUNNING` route), another engine's session, or another scope key. |
-| `UNKNOWN` | The open would fail: closed engine, released request session, a `DEDICATED` key with no datasource, or `SEPARATED_SCHEMA` without its precondition. |
+| `UNKNOWN` | The open would fail: closed engine, released request session, a `DEDICATED` key with no datasource, or a context refused for a missing `persistence.rlsEnabled` or interceptor (`SEPARATED_SCHEMA`; `SHARED` with an isolation key while the key is `true`). |
 
 `UNKNOWN` is also the SPI default, so a driver or decorator that does not implement the question is
 never read as `INDEPENDENT`. The answer reports pinning, not whether a transaction is open.
@@ -836,7 +837,7 @@ infinite retry storms.
 - **Pool Exhaustion:** `EX-PERS-5002` is thrown with correct `rawArgs` when all connections are in use.
 - **No Provider:** `EX-PERS-5007` is thrown at bootstrap when no `PersistenceProvider` is on the classpath.
 
-**TCK abstract class set (10 named here):** `AbstractPersistenceEngineTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 15 `*Tck` classes; six are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`.
+**TCK abstract class set (10 named here):** `AbstractPersistenceEngineTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 17 `*Tck` classes; eight are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`, `AbstractNestedTransactionTck`, `AbstractSeparatedSchemaPreconditionTck`.
 
 ---
 

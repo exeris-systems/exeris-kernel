@@ -214,10 +214,12 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         if (closed) {
             throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
         }
-        firstConnectionOpened.set(true);
         String tenantKey = selectTenantKey(storageContext);
+        ensureIsolationEnforceable(storageContext, interceptorSnapshot.get());
+        // Set after the check: a refused open hands out nothing, so the missing interceptor can still
+        // be registered. The list the open runs is read after the flag, so it is not older than it.
+        firstConnectionOpened.set(true);
         List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
-        ensureIsolationEnforceable(storageContext, snapshot);
 
         PersistenceSessionBox requestBox = PersistenceSessionBox.currentOrNull();
         if (requestBox != null && requestBox.belongsTo(this)) {
@@ -240,8 +242,8 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
      * connection yet or holds one under the context's scope key. {@code INDEPENDENT} with no
      * session bound, with another engine's, or under another scope key. {@code UNKNOWN} where the
      * open would fail: a closed engine, a released request session, a {@code DEDICATED} context
-     * naming no configured datasource, or a {@code SEPARATED_SCHEMA} context without
-     * {@code persistence.rlsEnabled} or without a registered interceptor.
+     * naming no configured datasource, or a context {@link #openConnection(StorageContext)} refuses
+     * for want of {@code persistence.rlsEnabled} or of a registered interceptor.
      */
     @Override
     public ConnectionAffinity connectionAffinity(StorageContext storageContext) {
@@ -250,8 +252,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
                 && storageContext.dataSourceKey().filter(config.dedicatedDataSources()::containsKey).isEmpty()) {
             return ConnectionAffinity.UNKNOWN;
         }
-        if (storageContext.strategy() == StorageContext.IsolationStrategy.SEPARATED_SCHEMA
-                && unmetRequirement(storageContext, interceptorSnapshot.get()) != null) {
+        if (unmetRequirement(storageContext, interceptorSnapshot.get()) != null) {
             return ConnectionAffinity.UNKNOWN;
         }
         PersistenceSessionBox requestBox = PersistenceSessionBox.currentOrNull();
