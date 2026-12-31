@@ -117,7 +117,11 @@ final class CoreFlowRuntime { // NOPMD
     // longs, so a stale worker that survives interruptAndJoinRunningThreads' 5s join timeout
     // cannot leave the next generation with a non-zero residual.
     private volatile long nonDurableParkedAtClose;
-    private final FlowParkCheckpoint.Attempt parkAttempt = this::persistParkSnapshot;
+    private final FlowCheckpoint.Attempt parkAttempt = this::persistParkSnapshot;
+    private final FlowCheckpoint.Attempt compensatingAttempt =
+            (instance, stepIndex) -> persistSnapshot(instance, FlowState.COMPENSATING, stepIndex);
+    private final FlowCheckpoint.Attempt rolledBackAttempt =
+            (instance, stepIndex) -> persistSnapshot(instance, FlowState.FAILED_ROLLEDBACK, stepIndex);
     private volatile long parkedFlowsBaseline;
     private volatile long completedFlowsBaseline;
     private volatile long failedFlowsBaseline;
@@ -240,6 +244,11 @@ final class CoreFlowRuntime { // NOPMD
      * Interrupts every running flow's virtual thread and joins each within a bounded per-thread
      * deadline, then clears the in-memory live, parked, terminal-state and lookup-miss indices.
      *
+     * <p>A close is not a failure of the step it interrupts: a step that throws or returns
+     * {@code FAIL} once the close has begun is not compensated, and its row stays as last written. A
+     * rollback already running stops before its next compensation where the row says
+     * {@code COMPENSATING}, so that a restart can finish it.
+     *
      * @implNote A no-op if already closed. Rebaselines {@code parkedFlows}, and sets
      *           {@code activeFlows} and the internal {@code queueDepth} counter to zero outright, but
      *           does <b>not</b> rebaseline {@code completedFlows}, {@code failedFlows},
@@ -248,9 +257,9 @@ final class CoreFlowRuntime { // NOPMD
      *           when {@link #start()} next runs {@link #resetLifecycleTotals}. Setting
      *           {@code shutdownFinalized} before this method returns keeps any straggler thread that
      *           outlives the join from changing these counters or the terminal-state catalog
-     *           afterward, but a terminal finalization (a late {@code FAILED_ROLLEDBACK}, or a
-     *           {@code COMPLETED} snapshot write) is deliberately exempt and may still be
-     *           persisted through the {@link eu.exeris.kernel.spi.flow.model.FlowSnapshotStore} after
+     *           afterward, but a terminal finalization (the {@code FAILED_ROLLEDBACK} of a rollback
+     *           whose last compensation has run, or a {@code COMPLETED} snapshot write) is
+     *           deliberately exempt and may still be persisted through the {@link eu.exeris.kernel.spi.flow.model.FlowSnapshotStore} after
      *           this method returns — which is why {@link #nonDurableParkedFlows()} freezes its own count
      *           as of this call rather than recomputing it afterward.
      */
@@ -263,7 +272,7 @@ final class CoreFlowRuntime { // NOPMD
         interruptAndJoinRunningThreads();
         shutdownFinalized = true;
         runningThreads.removeIf(thread -> !thread.isAlive());
-        nonDurableParkedAtClose = FlowParkCheckpoint.countNonDurable(parkedInstances.values());
+        nonDurableParkedAtClose = FlowCheckpoint.countNonDurable(parkedInstances.values());
         liveInstances.clear();
         parkedInstances.clear();
         terminalStateCatalog.clear();
@@ -420,10 +429,23 @@ final class CoreFlowRuntime { // NOPMD
             return ScheduleOutcome.PARKED;
         }
 
+        shedParkedRegistration(key);
+        try {
+            return launch(instance, startStep) ? ScheduleOutcome.STARTED : ScheduleOutcome.NOT_LAUNCHED;
+        } catch (RuntimeException | Error refused) { //NOPMD AvoidCatchingGenericException — rethrown
+            // The caller holds the refusal and submits again; an entry left here would only leak.
+            // Out of the index first: released while still in it, it could be launched by another
+            // submission and then dropped from the index while it runs.
+            liveInstances.remove(key, instance);
+            instance.markNotScheduled();
+            throw refused;
+        }
+    }
+
+    private void shedParkedRegistration(FlowKey key) {
         if (parkedInstances.remove(key) != null) {
             parkedFlows.decrement();
         }
-        return launch(instance, startStep) ? ScheduleOutcome.STARTED : ScheduleOutcome.NOT_LAUNCHED;
     }
 
     private static ScheduleOutcome heldOutcome(RuntimeFlowInstance instance) {
@@ -482,17 +504,23 @@ final class CoreFlowRuntime { // NOPMD
         FlowKey key = FlowKey.from(context);
         parkedLookupMisses.clearMiss(key);
         RuntimeFlowInstance instance = liveInstances.get(key);
-        if (instance == null || instance.state() == FlowState.PARKED || instance.isTerminal()) {
+        if (instance == null || !canPark(instance)) {
             return;
         }
         synchronized (instance.monitor()) {
-            if (instance.state() == FlowState.PARKED || instance.isTerminal()) {
+            if (!canPark(instance)) {
                 return;
             }
             instance.state(FlowState.PARKED);
             ensureParkedRegistration(instance);
-            FlowParkCheckpoint.persist(instance, instance.currentStep(), parkAttempt);
+            FlowCheckpoint.persist(instance, instance.currentStep(), parkAttempt);
         }
+    }
+
+    /** A rollback is never parked: a PARKED row would be resumed forward. */
+    private static boolean canPark(RuntimeFlowInstance instance) {
+        FlowState state = instance.state();
+        return state != FlowState.PARKED && state != FlowState.COMPENSATING && !state.isTerminal();
     }
 
     private void wake(FlowContext context) {
@@ -530,7 +558,16 @@ final class CoreFlowRuntime { // NOPMD
         if (startStep < 0) {
             return;
         }
-        launch(instance, startStep);
+        // Resolving through the live index leaves the registration in place.
+        shedParkedRegistration(key);
+        try {
+            launch(instance, startStep);
+        } catch (RuntimeException | Error refused) { //NOPMD AvoidCatchingGenericException — rethrown
+            if (restoreParked(instance)) {
+                reportDroppedWake(instance, refused);
+            }
+            throw refused;
+        }
     }
 
     private RuntimeFlowInstance resolveParkedInstance(FlowKey key, FlowState requestedState) {
@@ -815,6 +852,9 @@ final class CoreFlowRuntime { // NOPMD
      * @param instance  the instance to run
      * @param startStep the step the run starts from
      * @return {@code true} when a run was launched, {@code false} when the lifecycle had ended
+     * @throws FlowEngineException if {@code maxConcurrentFlows} runs are already admitted; the
+     *         instance stays live and scheduled, and the caller decides what becomes of it, as it
+     *         does when the thread cannot be started
      */
     private boolean launch(RuntimeFlowInstance instance, int startStep) {
         if (!isActiveLifecycle(instance)) {
@@ -824,8 +864,6 @@ final class CoreFlowRuntime { // NOPMD
         int admitted = activeFlows.incrementAndGet();
         if (admitted > config.maxConcurrentFlows()) {
             activeFlows.decrementAndGet();
-            instance.markNotScheduled();
-            liveInstances.remove(instance.key(), instance);
             throw new FlowEngineException(
                     "Flow scheduling rejected: maxConcurrentFlows limit reached (" + config.maxConcurrentFlows() + ')');
         }
@@ -844,7 +882,6 @@ final class CoreFlowRuntime { // NOPMD
             runningThreads.remove(thread);
             queueDepth.decrementAndGet();
             activeFlows.decrementAndGet();
-            instance.markNotScheduled();
             throw startFailure;
         }
         return true;
@@ -853,6 +890,11 @@ final class CoreFlowRuntime { // NOPMD
     private void runInstance(RuntimeFlowInstance instance, int startStep) {
         try {
             if (!initializeRunState(instance)) {
+                return;
+            }
+            if (instance.state() == FlowState.COMPENSATING) {
+                // A rollback interrupted by a restart: the row owes compensations, never a step.
+                unwind(instance, instance.currentStep());
                 return;
             }
             int stepIndex = Math.max(0, startStep);
@@ -886,50 +928,47 @@ final class CoreFlowRuntime { // NOPMD
      * run, and re-launching would resurrect a reclaimed snapshot row rather than resume anything.
      */
     private void honourDeferredWake(RuntimeFlowInstance instance) {
-        if (!instance.claimPendingWake()) {
-            return;
-        }
         if (instance.isTerminal() || !isActiveLifecycle(instance)) {
             return;
         }
-        int startStep = instance.beginScheduleAfterWake();
+        int startStep = instance.beginScheduleAfterDeferredWake();
         if (startStep < 0) {
             return;
         }
         // The instance is RUNNING again from here, so it must not remain in the parked index. The
         // immediate path sheds that registration inside resolveParkedInstance; the deferred path
-        // reaches launch() without passing through it, so it sheds it here. Conditional on the
-        // remove, exactly as the schedule() path is, so a wake resolved through a branch that never
-        // registered cannot double-decrement.
-        if (parkedInstances.remove(instance.key()) != null) {
-            parkedFlows.decrement();
-        }
+        // reaches launch() without passing through it, so it sheds it here.
+        shedParkedRegistration(instance.key());
         try {
             launch(instance, startStep);
         } catch (RuntimeException | Error failure) { //NOPMD AvoidCatchingGenericException — see below
             // This runs from runInstance()'s finally, so an exception leaving here would replace
-            // whatever the run was already failing with — and destroy the wake either way, since
-            // claimPendingWake() consumed it and beginScheduleAfterWake() flipped the instance to
-            // RUNNING. The saga would sit marked RUNNING with no thread and no wake left to arrive,
-            // indistinguishable from working until someone asks why it never finished.
-            restoreParkedAfterFailedWake(instance, failure);
+            // whatever the run was already failing with. Nobody is told by a throw, so the event is
+            // the only trace of the wake that was not honoured.
+            restoreParked(instance);
+            reportDroppedWake(instance, failure);
         }
     }
 
-    /** Puts back everything the claimed-but-unlaunched wake took, so it stays recoverable. */
-    private void restoreParkedAfterFailedWake(RuntimeFlowInstance instance, Throwable failure) {
-        instance.abandonScheduleAfterWake();
-        if (!instance.isTerminal()) {
-            // Both registries. The commoner failure here is maxConcurrentFlows — a load condition,
-            // not an OOM — and launch() drops the instance from liveInstances before throwing.
-            // Restoring only the parked index leaves it parked but invisible to every liveInstances
-            // lookup, so park() and its neighbours no-op on it; a later wake still recovers it
-            // through resolveParkedInstance, which is why this reads as nothing being wrong.
-            liveInstances.putIfAbsent(instance.key(), instance);
-            if (parkedInstances.putIfAbsent(instance.key(), instance) == null) {
-                parkedFlows.increment();
+    /**
+     * Parks an instance again after a wake whose run was refused. The instance never left the live
+     * index, so no concurrent submission of its key can have started a second one.
+     *
+     * @return {@code true} if a wake another caller had recorded meanwhile was dropped with it
+     */
+    private boolean restoreParked(RuntimeFlowInstance instance) {
+        // One monitor hold: a waker that finds the instance PARKED must also find it registered, or
+        // the registration would appear after its run has started.
+        synchronized (instance.monitor()) {
+            boolean dropped = instance.abandonScheduleAfterWake();
+            if (instance.state() == FlowState.PARKED && isActiveLifecycle(instance)) {
+                ensureParkedRegistration(instance);
             }
+            return dropped;
         }
+    }
+
+    private static void reportDroppedWake(RuntimeFlowInstance instance, Throwable failure) {
         FlowDeferredWakeFailedEvent event = new FlowDeferredWakeFailedEvent();
         event.definitionName = instance.definitionName();
         event.exceptionType = failure.getClass().getName();
@@ -952,6 +991,10 @@ final class CoreFlowRuntime { // NOPMD
             return failOnTimeout(instance, stepIndex, plan.timeoutOverrunNanos);
         }
         FlowOutcome outcome = executeStep(instance, stepIndex, plan.action);
+        if (outcome == FlowOutcome.FAIL) {
+            fail(instance, stepIndex);
+            return EXIT_RUN_LOOP;
+        }
         return finalizeStep(instance, plan.step, stepIndex, outcome);
     }
 
@@ -1069,7 +1112,9 @@ final class CoreFlowRuntime { // NOPMD
                 ensureParkedRegistration(instance);
                 return false;
             }
-            instance.state(FlowState.RUNNING);
+            if (instance.state() != FlowState.COMPENSATING) {
+                instance.state(FlowState.RUNNING);
+            }
         }
         return true;
     }
@@ -1120,7 +1165,7 @@ final class CoreFlowRuntime { // NOPMD
     private void applyParkOutcome(RuntimeFlowInstance instance, int stepIndex) {
         instance.state(FlowState.PARKED);
         ensureParkedRegistration(instance);
-        FlowParkCheckpoint.persist(instance, stepIndex, parkAttempt);
+        FlowCheckpoint.persist(instance, stepIndex, parkAttempt);
     }
 
     // step action is a user-supplied SPI callback; any Exception is a step failure (Errors propagate)
@@ -1128,11 +1173,7 @@ final class CoreFlowRuntime { // NOPMD
     private FlowOutcome executeStep(RuntimeFlowInstance instance, int stepIndex, FlowStepAction action) {
         try {
             stepExecutions.increment();
-            FlowOutcome outcome = action.execute(instance.contextView());
-            if (outcome == FlowOutcome.FAIL) {
-                fail(instance, stepIndex);
-            }
-            return outcome;
+            return action.execute(instance.contextView());
         } catch (Exception cause) {
             FlowStepFailedEvent.emit(
                     instance.definitionName(),
@@ -1140,48 +1181,92 @@ final class CoreFlowRuntime { // NOPMD
                     instance.key().instanceIdMost(),
                     instance.key().instanceIdLeast(),
                     cause);
-            fail(instance, stepIndex);
             return FlowOutcome.FAIL;
         }
     }
 
+    /**
+     * Rolls the instance back, unless the engine is closing.
+     *
+     * <p>A step that fails once the close has begun has most likely failed because of it. The
+     * instance is left as it was last persisted and its step claims are released, so that recovery
+     * runs the interrupted step again instead of skipping it.
+     */
     private void fail(RuntimeFlowInstance instance, int stepIndex) {
-        boolean staleLifecycle = isStaleLifecycle(instance);
-        boolean cleanupOnly = cleanupOnly(instance);
-        transitionToCompensating(instance, stepIndex, cleanupOnly);
-        runCompensations(instance, cleanupOnly);
-        finalizeFailedInstance(instance, stepIndex, cleanupOnly, staleLifecycle);
-    }
-
-    private void transitionToCompensating(RuntimeFlowInstance instance, int stepIndex, boolean cleanupOnly) {
-        instance.currentStep(stepIndex);
-        instance.state(FlowState.COMPENSATING);
-        if (!cleanupOnly) {
-            persistSnapshot(instance, FlowState.COMPENSATING, stepIndex);
-        }
-    }
-
-    private void runCompensations(RuntimeFlowInstance instance, boolean cleanupOnly) {
-        if (!config.compensationEnabled()) {
+        if (!isActiveLifecycle(instance)) {
+            releaseInstanceClaims(instance, isStaleLifecycle(instance));
             return;
         }
-        for (int index = instance.stackPointer() - 1; index >= 0; index--) {
-            runCompensationStep(instance, index, cleanupOnly);
+        synchronized (instance.monitor()) {
+            instance.currentStep(stepIndex);
+            instance.state(FlowState.COMPENSATING);
+        }
+        try {
+            FlowCheckpoint.persist(instance, stepIndex, compensatingAttempt);
+        } finally {
+            // Also when the store throws an Error: the compensations are owed, and it propagates
+            // once they have run.
+            unwind(instance, stepIndex);
         }
     }
 
-    private void runCompensationStep(RuntimeFlowInstance instance, int stackIndex, boolean cleanupOnly) {
+    /** Runs the owed compensations of a {@code COMPENSATING} instance and ends it. */
+    private void unwind(RuntimeFlowInstance instance, int stepIndex) {
+        if (runCompensations(instance)) {
+            finalizeFailedInstance(instance, stepIndex);
+        } else {
+            // The close can also win before the COMPENSATING write: the row then resumes a step.
+            releaseInstanceClaims(instance, isStaleLifecycle(instance));
+        }
+    }
+
+    /**
+     * Runs the live compensation stack from the top.
+     *
+     * @return {@code false} if the rollback is left to a later engine, {@code true} if it is done
+     */
+    private boolean runCompensations(RuntimeFlowInstance instance) {
+        if (!config.compensationEnabled()) {
+            return true;
+        }
+        int top = instance.stackPointer() - 1;
+        for (int index = top; index >= 0; index--) {
+            if (leftToRecovery(instance, index == top)) {
+                return false;
+            }
+            boolean succeeded = runCompensationStep(instance, index);
+            // One that threw under the interrupt has not been compensated: the next owner repeats it.
+            if (!succeeded && leftToRecovery(instance, false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a closing engine stops this rollback here. Once a compensation has run, only a row that
+     * says {@code COMPENSATING} lets a later engine finish it; without one the rest would never run,
+     * so this engine carries on.
+     */
+    private boolean leftToRecovery(RuntimeFlowInstance instance, boolean nothingCompensated) {
+        return !isActiveLifecycle(instance)
+                && (nothingCompensated || (snapshotStore != null && !instance.checkpointDirty()));
+    }
+
+    /** Runs one compensation; {@code false} if it threw. */
+    private boolean runCompensationStep(RuntimeFlowInstance instance, int stackIndex) {
         int compensationStep = instance.compensationStepAt(stackIndex);
         FlowStepDescriptor descriptor = instance.plan().stepAt(compensationStep);
         if (!descriptor.hasCompensation()) {
-            return;
+            return true;
         }
         try {
             instance.currentStep(compensationStep);
-            if (!cleanupOnly) {
+            if (!cleanupOnly(instance)) {
                 compensationsRun.increment();
             }
             descriptor.compensation().execute(instance.contextView());
+            return true;
         // cleanup must continue across all per-step compensation failures (Errors still propagate)
         } catch (Exception compensationCause) { //NOPMD AvoidCatchingGenericException
             FlowStepFailedEvent.emit(
@@ -1190,25 +1275,22 @@ final class CoreFlowRuntime { // NOPMD
                     instance.key().instanceIdMost(),
                     instance.key().instanceIdLeast(),
                     compensationCause);
+            return false;
         }
     }
 
-    private void finalizeFailedInstance(
-            RuntimeFlowInstance instance,
-            int stepIndex,
-            boolean cleanupOnly,
-            boolean staleLifecycle) {
+    private void finalizeFailedInstance(RuntimeFlowInstance instance, int stepIndex) {
+        boolean staleLifecycle = isStaleLifecycle(instance);
+        boolean cleanupOnly = cleanupOnly(instance);
         instance.state(FlowState.FAILED_ROLLEDBACK);
-        if (!staleLifecycle && guard != null) {
-            guard.releaseInstance(instance.key().instanceIdMost(), instance.key().instanceIdLeast());
-        }
+        releaseInstanceClaims(instance, staleLifecycle);
         parkedLookupMisses.clearMiss(instance.key());
         if (!cleanupOnly) {
             failedFlows.increment();
             terminalStateCatalog.recordTerminal(instance.key(), FlowState.FAILED_ROLLEDBACK);
         }
         if (!staleLifecycle) {
-            persistSnapshot(instance, FlowState.FAILED_ROLLEDBACK, stepIndex);
+            FlowCheckpoint.persist(instance, stepIndex, rolledBackAttempt);
         }
         if (!cleanupOnly) {
             progressPublisher.publishProgress(instance, stepIndex, FlowState.FAILED_ROLLEDBACK);
@@ -1278,7 +1360,7 @@ final class CoreFlowRuntime { // NOPMD
     /** Parked sagas the store refused: wakeable now, gone after a restart. */
     /* default */ long nonDurableParkedFlows() {
         return closed ? nonDurableParkedAtClose
-                      : FlowParkCheckpoint.countNonDurable(parkedInstances.values());
+                      : FlowCheckpoint.countNonDurable(parkedInstances.values());
     }
 
     private void persistParkSnapshot(RuntimeFlowInstance instance, int stepIndex) {
@@ -1295,8 +1377,8 @@ final class CoreFlowRuntime { // NOPMD
         // multi-runtime restart model (a new CoreFlowRuntime rebuilt on the same store) the
         // abandoned worker's own generation counter is unchanged by the other runtime's start(), so
         // isStaleLifecycle alone is not enough: the guard must also reject a closed or not-started
-        // runtime (started && !closed). Terminal finalizations are exempt: a late FAIL after
-        // close() must still persist FAILED_ROLLEDBACK on the same runtime (cleanup contract), and
+        // runtime (started && !closed). Terminal finalizations are exempt: work that did finish is
+        // recorded even when close() has begun, or a restart would do it again, and
         // a late FAILED_ROLLEDBACK carries a stale version that a versioned store refuses while an
         // unversioned store keeps a terminal row either way, so no re-execution follows.
         if (!isActiveLifecycle(instance) && !state.isTerminal()) {

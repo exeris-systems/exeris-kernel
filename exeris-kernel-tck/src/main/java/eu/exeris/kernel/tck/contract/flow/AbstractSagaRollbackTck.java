@@ -1,0 +1,716 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.tck.contract.flow;
+
+import eu.exeris.kernel.spi.exceptions.flow.FlowEngineException;
+import eu.exeris.kernel.spi.flow.FlowEngine;
+import eu.exeris.kernel.spi.flow.model.FlowContext;
+import eu.exeris.kernel.spi.flow.model.FlowDefinition;
+import eu.exeris.kernel.spi.flow.model.FlowExecutionPlan;
+import eu.exeris.kernel.spi.flow.model.FlowOutcome;
+import eu.exeris.kernel.spi.flow.model.FlowSnapshot;
+import eu.exeris.kernel.spi.flow.model.FlowSnapshotStore;
+import eu.exeris.kernel.spi.flow.model.FlowState;
+import eu.exeris.kernel.spi.time.TimeKernelProviders;
+import eu.exeris.kernel.spi.time.TimeSource;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * TCK: what a saga keeps when something interrupts it: a refused snapshot write, a restart, a
+ * {@code close()} or a full engine.
+ *
+ * <h2>Contract</h2>
+ * <ol>
+ *   <li><b>Rollback</b> — within one run each owed compensation runs once, in reverse order, whether
+ *       or not the snapshot store accepts a write.</li>
+ *   <li><b>Restart</b> — a saga persisted as {@link FlowState#COMPENSATING} finishes its rollback and
+ *       never executes a step again.</li>
+ *   <li><b>Close</b> — {@link FlowEngine#close()} leaves a saga as it was last persisted.</li>
+ *   <li><b>Capacity</b> — a wake refused at {@code maxConcurrentFlows} leaves the saga parked and
+ *       wakeable, and one wake passes one park.</li>
+ * </ol>
+ *
+ * @since 1.0
+ * @see AbstractSagaRecoveryTck
+ */
+@DisplayName("Saga Rollback TCK")
+public abstract class AbstractSagaRollbackTck {
+
+    private static final int MAX_CONCURRENT = 64;
+    private static final long JOIN_SECONDS = 5L;
+
+    /**
+     * Creates an unstarted engine over {@code store}, or with snapshot persistence off when
+     * {@code store} is {@code null}. Compensation is enabled, and the engine reads the
+     * {@link TimeSource} bound while it starts. The TCK calls {@code start()} and {@code close()}.
+     *
+     * @param store              the store the engine must use, or {@code null}
+     * @param maxConcurrentFlows the admission limit
+     * @return a new, unstarted engine
+     */
+    protected abstract FlowEngine createEngine(FlowSnapshotStore store, int maxConcurrentFlows);
+
+    /**
+     * Returns the store that outlives an engine: two engines created over it are the same deployment
+     * before and after a restart.
+     *
+     * @return the same store on every call within one test
+     */
+    protected abstract FlowSnapshotStore snapshotStore();
+
+    private FlowEngine engine;
+
+    /** Creates the contract; each test creates and starts its own engine. */
+    public AbstractSagaRollbackTck() {
+        // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
+        super();
+    }
+
+    @BeforeEach
+    final void setUp() {
+        engine = newEngine();
+        engine.start();
+    }
+
+    @AfterEach
+    final void tearDown() {
+        if (engine != null) {
+            engine.close();
+        }
+    }
+
+    private boolean snapshotExists(FlowContext ctx) {
+        return snapshotStore().exists(ctx.instanceIdMost(), ctx.instanceIdLeast());
+    }
+
+    private Optional<FlowSnapshot> loadSnapshot(FlowContext ctx) {
+        return snapshotStore().load(ctx.instanceIdMost(), ctx.instanceIdLeast());
+    }
+
+    private static boolean awaitCondition(BooleanSupplier condition, int timeoutSeconds) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        while (System.nanoTime() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            LockSupport.parkNanos(1_000_000L);
+        }
+        return false;
+    }
+
+    private final List<FlowEngine> extraEngines = new ArrayList<>();
+
+    @AfterEach
+    final void closeExtraEngines() {
+        extraEngines.forEach(FlowEngine::close);
+        extraEngines.clear();
+    }
+
+    private FlowEngine newEngine() {
+        return createEngine(snapshotStore(), MAX_CONCURRENT);
+    }
+
+    private FlowEngine started(FlowSnapshotStore store, int maxConcurrentFlows) {
+        FlowEngine created = createEngine(store, maxConcurrentFlows);
+        extraEngines.add(created);
+        created.start();
+        return created;
+    }
+
+    /** Records every thread that ran an action, so a case can join them all. */
+    private static final class Workers {
+
+        private final Set<Thread> seen = ConcurrentHashMap.newKeySet();
+
+        void record() {
+            seen.add(Thread.currentThread());
+        }
+
+        void join() {
+            for (Thread thread : seen) {
+                try {
+                    assertThat(thread.join(Duration.ofSeconds(JOIN_SECONDS)))
+                            .as("flow worker ended").isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(20, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("latch not released");
+            }
+        } catch (InterruptedException e) {
+            throw new IllegalStateException("interrupted", e);
+        }
+    }
+
+    private static FlowContext newContext(String definition) {
+        return TestFlowContexts.create(UUID.randomUUID().toString(), definition);
+    }
+
+    /** How the forward path of a rolled-back saga fails. */
+    enum Trigger { FAIL_OUTCOME, THROWING_STEP, TIMEOUT }
+
+    /** A rollback runs each owed compensation once, whatever the snapshot store does. */
+    @Nested
+    @DisplayName("Snapshot write failure during a rollback")
+    class SnapshotWriteFailureDuringRollback {
+
+        @ParameterizedTest(name = "{0}, {2} refused write(s) of {1}")
+        @CsvSource({
+                "FAIL_OUTCOME,  COMPENSATING,      0",
+                "THROWING_STEP, COMPENSATING,      0",
+                "TIMEOUT,       COMPENSATING,      0",
+                "FAIL_OUTCOME,  COMPENSATING,      1",
+                "THROWING_STEP, COMPENSATING,      1",
+                "TIMEOUT,       COMPENSATING,      1",
+                "FAIL_OUTCOME,  COMPENSATING,      100",
+                "THROWING_STEP, COMPENSATING,      100",
+                "TIMEOUT,       COMPENSATING,      100",
+                "FAIL_OUTCOME,  FAILED_ROLLEDBACK, 1",
+                "THROWING_STEP, FAILED_ROLLEDBACK, 1",
+                "TIMEOUT,       FAILED_ROLLEDBACK, 1",
+                "FAIL_OUTCOME,  FAILED_ROLLEDBACK, 100",
+                "THROWING_STEP, FAILED_ROLLEDBACK, 100",
+                "TIMEOUT,       FAILED_ROLLEDBACK, 100"
+        })
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("each owed compensation runs exactly once")
+        void compensationRunsExactlyOnce(Trigger trigger, FlowState failingState, int failures) {
+            AtomicLongClock clock = new AtomicLongClock();
+            FaultInjectingFlowSnapshotStore store =
+                    new FaultInjectingFlowSnapshotStore(snapshotStore(), failingState, failures);
+            FlowEngine faulty = createEngine(store, MAX_CONCURRENT);
+            extraEngines.add(faulty);
+            ScopedValue.where(TimeKernelProviders.TIME_SOURCE, clock).run(faulty::start);
+
+            Workers workers = new Workers();
+            List<String> compensations = new CopyOnWriteArrayList<>();
+            FlowContext ctx = newContext("rollback-fault-saga");
+            FlowDefinition def = faulty.plans().newDefinition("rollback-fault-saga")
+                    .step("a", _ -> { workers.record(); return FlowOutcome.CONTINUE; },
+                            _ -> { compensations.add("a"); return FlowOutcome.CONTINUE; })
+                    .step("b", _ -> {
+                        if (trigger == Trigger.TIMEOUT) {
+                            clock.advance(Duration.ofHours(1));
+                        }
+                        return FlowOutcome.CONTINUE;
+                    }, _ -> { compensations.add("b"); return FlowOutcome.CONTINUE; })
+                    .step("boom", _ -> {
+                        if (trigger == Trigger.THROWING_STEP) {
+                            throw new IllegalStateException("step failure");
+                        }
+                        return FlowOutcome.FAIL;
+                    }, null)
+                    .build();
+            faulty.scheduler().schedule(faulty.plans().compile(def), ctx);
+            assertThat(awaitCondition(() -> !workers.seen.isEmpty(), 5)).isTrue();
+            workers.join();
+
+            String observed = "trigger=" + trigger + " failingState=" + failingState
+                    + " refusedWrites=" + store.refusedWrites() + " compensations=" + compensations
+                    + " failedFlows=" + faulty.stats().failedFlows()
+                    + " compensationsRun=" + faulty.stats().compensationsRun()
+                    + " activeFlows=" + faulty.stats().activeFlows();
+            assertThat(compensations).as(observed).containsExactly("b", "a");
+            assertThat(faulty.stats().failedFlows()).as(observed).isEqualTo(1);
+            if (failingState == FlowState.COMPENSATING || failures <= 1) {
+                assertThat(loadSnapshot(ctx).map(FlowSnapshot::state)).as("row: " + observed)
+                        .contains(FlowState.FAILED_ROLLEDBACK);
+            }
+        }
+    }
+
+    /** A clock the case advances, starting at the system clock. */
+    private static final class AtomicLongClock implements TimeSource {
+
+        private final AtomicLong offset = new AtomicLong();
+
+        void advance(Duration by) {
+            offset.addAndGet(by.toNanos());
+        }
+
+        @Override
+        public long nanoTime() {
+            return System.nanoTime() + offset.get();
+        }
+
+        @Override
+        public Instant wallTime() {
+            return Instant.now().plusNanos(offset.get());
+        }
+    }
+
+    /** A saga persisted mid-rollback never resumes forward execution. */
+    @Nested
+    @DisplayName("Restart in the middle of a rollback")
+    class RestartMidRollback {
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("scheduling a COMPENSATING row again runs no forward step and finishes the rollback")
+        void scheduleOnCompensatingRowNeverResumesForward() {
+            Rollback rollback = crashMidRollback();
+            FlowEngine rebuilt = newEngine();
+            extraEngines.add(rebuilt);
+            rebuilt.start();
+
+            rebuilt.scheduler().schedule(rebuilt.plans().compile(rollback.definition(rebuilt)), rollback.ctx);
+            assertThat(awaitCondition(() -> snapshotStore()
+                    .load(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast())
+                    .map(row -> row.state().isTerminal()).orElse(false), 5)).as("terminal row").isTrue();
+            rollback.workers.seen.removeIf(t -> t == rollback.crashed.get());
+            rollback.workers.join();
+
+            FlowState end = loadSnapshot(rollback.ctx).orElseThrow().state();
+            String observed = "failingStepRuns=" + rollback.failingStepRuns.get()
+                    + " laterStepRuns=" + rollback.laterStepRuns.get()
+                    + " compensationStarts=" + rollback.compensationStarts.get() + " endState=" + end;
+            assertThat(rollback.laterStepRuns.get()).as(observed).isZero();
+            assertThat(rollback.failingStepRuns.get()).as(observed).isEqualTo(1);
+            assertThat(end).as(observed).isEqualTo(FlowState.FAILED_ROLLEDBACK);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("the parked-recovery path never runs a COMPENSATING row forward")
+        void parkedRecoveryNeverRunsForward() {
+            Rollback rollback = crashMidRollback();
+            FlowEngine rebuilt = newEngine();
+            extraEngines.add(rebuilt);
+            rebuilt.start();
+            rebuilt.plans().compile(rollback.definition(rebuilt));
+
+            boolean looked = rebuilt.scheduler()
+                    .lookupParked(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast()).isPresent();
+            Throwable refusal = Assertions.catchThrowable(() -> rebuilt.scheduler()
+                    .wake(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast()));
+            boolean listed = snapshotStore().listParked().stream()
+                    .anyMatch(row -> row.instanceIdMost() == rollback.ctx.instanceIdMost());
+            String observed = "lookupParked=" + looked + " wake=" + refusal + " listed=" + listed
+                    + " row=" + loadSnapshot(rollback.ctx).orElseThrow().state();
+            assertThat(rollback.laterStepRuns.get()).as(observed).isZero();
+            assertThat(rollback.failingStepRuns.get()).as(observed).isEqualTo(1);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("a park or a wake of an instance that is rolling back neither re-parks it nor runs it forward")
+        void parkAndWakeDuringRollbackAreNotHonoured() {
+            Rollback rollback = crashMidRollback();
+
+            engine.scheduler().park(rollback.ctx);
+            FlowState afterPark = loadSnapshot(rollback.ctx).orElseThrow().state();
+            // Refused or absorbed, both are allowed; what counts is that nothing runs forward.
+            Assertions.catchThrowable(() -> engine.scheduler()
+                    .wake(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast()));
+            rollback.release.countDown();
+            rollback.workers.join();
+
+            assertThat(afterPark).isEqualTo(FlowState.COMPENSATING);
+            assertThat(loadSnapshot(rollback.ctx).orElseThrow().state()).isEqualTo(FlowState.FAILED_ROLLEDBACK);
+            assertThat(rollback.laterStepRuns.get()).as("steps run forward").isZero();
+            assertThat(rollback.compensationStarts.get()).as("compensations").isEqualTo(1);
+        }
+
+        private final class Rollback {
+
+            private final FlowContext ctx = newContext("mid-rollback-saga");
+            private final Workers workers = new Workers();
+            private final AtomicReference<Thread> crashed = new AtomicReference<>();
+            private final AtomicInteger failingStepRuns = new AtomicInteger();
+            private final AtomicInteger laterStepRuns = new AtomicInteger();
+            private final AtomicInteger compensationStarts = new AtomicInteger();
+            private final CountDownLatch inCompensation = new CountDownLatch(1);
+            private final CountDownLatch release = new CountDownLatch(1);
+
+            private FlowDefinition definition(FlowEngine target) {
+                return target.plans().newDefinition("mid-rollback-saga")
+                        .step("reserve", _ -> FlowOutcome.CONTINUE, _ -> {
+                            workers.record();
+                            if (compensationStarts.incrementAndGet() == 1) {
+                                crashed.set(Thread.currentThread());
+                                inCompensation.countDown();
+                                awaitLatch(release);
+                            }
+                            return FlowOutcome.CONTINUE;
+                        })
+                        .step("charge", _ -> {
+                            workers.record();
+                            return failingStepRuns.incrementAndGet() == 1 ? FlowOutcome.FAIL : FlowOutcome.CONTINUE;
+                        }, null)
+                        .step("ship", _ -> {
+                            workers.record();
+                            laterStepRuns.incrementAndGet();
+                            return FlowOutcome.CONTINUE;
+                        }, null)
+                        .build();
+            }
+        }
+
+        /** Leaves the first engine stuck inside a compensation: the row says COMPENSATING. */
+        private Rollback crashMidRollback() {
+            Rollback rollback = new Rollback();
+            engine.scheduler().schedule(engine.plans().compile(rollback.definition(engine)), rollback.ctx);
+            awaitLatch(rollback.inCompensation);
+            assertThat(loadSnapshot(rollback.ctx).orElseThrow().state()).isEqualTo(FlowState.COMPENSATING);
+            return rollback;
+        }
+    }
+
+    /** A parked checkpoint survives a close that interrupts the step running after it. */
+    @Nested
+    @DisplayName("close() while a resumed step is running")
+    class CloseDuringRunningStep {
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("control: a step that handles the interrupt leaves the PARKED row")
+        void stepThatHandlesInterruptKeepsRow() {
+            run(false);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("a step that throws when interrupted leaves the PARKED row and runs no compensation")
+        void stepThatThrowsOnInterruptKeepsRow() {
+            run(true);
+        }
+
+        private void run(boolean throwsOnInterrupt) {
+            FlowContext ctx = newContext("close-saga");
+            Workers workers = new Workers();
+            CountDownLatch entered = new CountDownLatch(1);
+            AtomicInteger compensated = new AtomicInteger();
+            FlowDefinition def = engine.plans().newDefinition("close-saga")
+                    .step("reserve", _ -> { workers.record(); return FlowOutcome.CONTINUE; },
+                            _ -> { compensated.incrementAndGet(); return FlowOutcome.CONTINUE; })
+                    .step("await-payment", _ -> FlowOutcome.PARK, null)
+                    .step("ship", _ -> {
+                        workers.record();
+                        entered.countDown();
+                        try {
+                            new CountDownLatch(1).await();
+                        } catch (InterruptedException e) {
+                            if (throwsOnInterrupt) {
+                                throw new IllegalStateException("interrupted", e);
+                            }
+                        }
+                        return FlowOutcome.PARK;
+                    }, null)
+                    .build();
+            engine.scheduler().schedule(engine.plans().compile(def), ctx);
+            assertThat(awaitCondition(() -> snapshotExists(ctx), 5)).isTrue();
+            workers.join();
+            engine.scheduler().wake(ctx);
+            awaitLatch(entered);
+
+            engine.close();
+            engine = null;
+            workers.join();
+
+            FlowState row = loadSnapshot(ctx).orElseThrow().state();
+            String observed = "throwsOnInterrupt=" + throwsOnInterrupt + " row=" + row
+                    + " compensations=" + compensated.get();
+            assertThat(row).as(observed).isEqualTo(FlowState.PARKED);
+            assertThat(compensated.get()).as(observed).isZero();
+        }
+    }
+
+    /** A close in the middle of a rollback leaves the row COMPENSATING, and a restart finishes it. */
+    @Nested
+    @DisplayName("close() while a rollback is running")
+    class CloseDuringRollback {
+
+        @ParameterizedTest(name = "blocked in the compensation of {0}, throws on interrupt: {1}")
+        @CsvSource({
+                "book,    true,  COMPENSATING",
+                "book,    false, COMPENSATING",
+                "reserve, true,  COMPENSATING",
+                "reserve, false, FAILED_ROLLEDBACK"
+        })
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("no further compensation starts, and the rebuilt engine runs those still owed")
+        void rollbackContinuesAfterRestart(String blockedIn, boolean throwsOnInterrupt, FlowState afterClose) {
+            FlowContext ctx = newContext("close-rollback-saga");
+            Workers workers = new Workers();
+            CountDownLatch blocked = new CountDownLatch(1);
+            AtomicInteger forward = new AtomicInteger();
+            List<String> finished = new CopyOnWriteArrayList<>();
+            FlowDefinition def = engine.plans().newDefinition("close-rollback-saga")
+                    .step("reserve", _ -> { forward.incrementAndGet(); return FlowOutcome.CONTINUE; },
+                            _ -> compensate("reserve", blockedIn, throwsOnInterrupt, blocked, workers, finished))
+                    .step("book", _ -> { forward.incrementAndGet(); return FlowOutcome.CONTINUE; },
+                            _ -> compensate("book", blockedIn, throwsOnInterrupt, blocked, workers, finished))
+                    .step("boom", _ -> { forward.incrementAndGet(); return FlowOutcome.FAIL; }, null)
+                    .step("ship", _ -> { forward.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
+                    .build();
+            engine.scheduler().schedule(engine.plans().compile(def), ctx);
+            awaitLatch(blocked);
+
+            engine.close();
+            engine = null;
+            workers.join();
+
+            assertThat(loadSnapshot(ctx).orElseThrow().state()).as("row after close").isEqualTo(afterClose);
+            if ("book".equals(blockedIn)) {
+                assertThat(finished).as("the next compensation did not start").doesNotContain("reserve");
+            }
+
+            finished.clear();
+            FlowEngine rebuilt = newEngine();
+            extraEngines.add(rebuilt);
+            rebuilt.start();
+            rebuilt.scheduler().schedule(rebuilt.plans().compile(def), ctx);
+            assertThat(awaitCondition(() -> loadSnapshot(ctx).orElseThrow().state()
+                    == FlowState.FAILED_ROLLEDBACK, 5)).as("the rollback ends").isTrue();
+            workers.join();
+
+            assertThat(finished).as("compensations run by the rebuilt engine")
+                    .isEqualTo(afterClose == FlowState.COMPENSATING ? List.of("book", "reserve") : List.of());
+            assertThat(forward.get()).as("steps run, none after the restart").isEqualTo(3);
+        }
+
+        private static FlowOutcome compensate(String name, String blockedIn, boolean throwsOnInterrupt,
+                                              CountDownLatch blocked, Workers workers, List<String> finished) {
+            workers.record();
+            if (name.equals(blockedIn) && blocked.getCount() > 0) {
+                blocked.countDown();
+                try {
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    if (throwsOnInterrupt) {
+                        throw new IllegalStateException("interrupted", e);
+                    }
+                }
+            }
+            finished.add(name);
+            return FlowOutcome.CONTINUE;
+        }
+    }
+
+    /** A wake refused for capacity loses nothing: it can be repeated once a slot is free. */
+    @Nested
+    @DisplayName("Wake at maxConcurrentFlows")
+    class WakeAtCapacity {
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("control: with a free slot a parked saga without a durable row wakes")
+        void freeSlotNoRow() {
+            directWake(null, false);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake refused at capacity, durable row: the saga can be woken later")
+        void refusedDirectWakeWithRow() {
+            directWake(snapshotStore(), true);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake refused at capacity, persistence off: the saga can be woken later")
+        void refusedDirectWakeWithoutRow() {
+            directWake(null, true);
+        }
+
+        @Test
+        @Timeout(value = 30, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake refused at capacity, PARK write refused: the saga can be woken later")
+        void refusedDirectWakeWithRefusedParkWrite() {
+            directWake(new FaultInjectingFlowSnapshotStore(snapshotStore(), FlowState.PARKED, 100), true);
+        }
+
+        private void directWake(FlowSnapshotStore store, boolean full) {
+            FlowEngine small = started(store, 1);
+            Workers parked = new Workers();
+            Workers blockerWorkers = new Workers();
+            Workers resumed = new Workers();
+            AtomicInteger post = new AtomicInteger();
+            CountDownLatch blockerIn = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            FlowDefinition def = small.plans().newDefinition("capacity-saga")
+                    .step("await", _ -> { parked.record(); return FlowOutcome.PARK; }, null)
+                    .step("post", _ -> { resumed.record(); post.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
+                    .build();
+            FlowDefinition blocker = small.plans().newDefinition("blocker")
+                    .step("hold", _ -> {
+                        blockerWorkers.record();
+                        blockerIn.countDown();
+                        awaitLatch(release);
+                        return FlowOutcome.CONTINUE;
+                    }, null)
+                    .build();
+            FlowExecutionPlan plan = small.plans().compile(def);
+            FlowExecutionPlan blockerPlan = small.plans().compile(blocker);
+            FlowContext ctx = newContext("capacity-saga");
+            small.scheduler().schedule(plan, ctx);
+            assertThat(awaitCondition(() -> !parked.seen.isEmpty(), 5)).isTrue();
+            parked.join();
+
+            Throwable refusal = null;
+            if (full) {
+                small.scheduler().schedule(blockerPlan, newContext("blocker"));
+                awaitLatch(blockerIn);
+                refusal = Assertions.catchThrowable(() -> small.scheduler().wake(ctx));
+                assertThat(refusal).as("wake at capacity is refused").isNotNull();
+                release.countDown();
+                blockerWorkers.join();
+            }
+            Throwable second = Assertions.catchThrowable(() -> small.scheduler().wake(ctx));
+            if (second == null) {
+                assertThat(awaitCondition(() -> post.get() == 1, 5)).isTrue();
+                resumed.join();
+            }
+            String observed = "first=" + (refusal == null ? null : refusal.getMessage())
+                    + " second=" + (second == null ? "accepted" : second.getMessage()) + " post=" + post.get()
+                    + " parkedFlows=" + small.stats().parkedFlows();
+            assertThat(second).as(observed).isNull();
+            assertThat(post.get()).as(observed).isEqualTo(1);
+        }
+
+        /**
+         * The deferred refusal is a race between the draining run's re-launch and another schedule,
+         * so it is repeated until the other schedule wins at least once.
+         */
+        @Test
+        @Timeout(value = 60, unit = TimeUnit.SECONDS)
+        @DisplayName("deferred wake refused at capacity, persistence off: the saga is kept, and one wake resumes it once")
+        void refusedDeferredWakeWithoutRow() {
+            deferred(null);
+        }
+
+        @Test
+        @Timeout(value = 60, unit = TimeUnit.SECONDS)
+        @DisplayName("deferred wake refused at capacity, durable row: the saga is kept, and one wake resumes it once")
+        void refusedDeferredWakeWithRow() {
+            deferred(snapshotStore());
+        }
+
+        private void deferred(FlowSnapshotStore store) {
+            FlowEngine small = started(store, 1);
+            int refusals = 0;
+            int lost = 0;
+            int spurious = 0;
+            int iterations = 0;
+            for (; iterations < 400 && refusals < 5; iterations++) {
+                Workers first = new Workers();
+                Workers again = new Workers();
+                Workers other = new Workers();
+                CountDownLatch inStep = new CountDownLatch(1);
+                CountDownLatch leave = new CountDownLatch(1);
+                CountDownLatch release = new CountDownLatch(1);
+                AtomicInteger reachedSecondPark = new AtomicInteger();
+                AtomicInteger post = new AtomicInteger();
+                FlowDefinition def = small.plans().newDefinition("deferred-saga-" + iterations)
+                        .step("await-1", _ -> {
+                            first.record();
+                            inStep.countDown();
+                            awaitLatch(leave);
+                            return FlowOutcome.PARK;
+                        }, null)
+                        .step("await-2", _ -> {
+                            again.record();
+                            reachedSecondPark.incrementAndGet();
+                            return FlowOutcome.PARK;
+                        }, null)
+                        .step("post", _ -> { again.record(); post.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
+                        .build();
+                FlowDefinition blocker = small.plans().newDefinition("blocker-" + iterations)
+                        .step("hold", _ -> { other.record(); awaitLatch(release); return FlowOutcome.CONTINUE; }, null)
+                        .build();
+                FlowExecutionPlan plan = small.plans().compile(def);
+                FlowExecutionPlan blockerPlan = small.plans().compile(blocker);
+                FlowContext ctx = newContext("deferred-saga-" + iterations);
+                assertThat(awaitCondition(() -> small.stats().activeFlows() == 0, 5)).isTrue();
+                small.scheduler().schedule(plan, ctx);
+                awaitLatch(inStep);
+                small.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
+
+                CountDownLatch spinning = new CountDownLatch(1);
+                Thread spinner = Thread.ofPlatform().start(() -> {
+                    FlowContext blockerCtx = newContext("blocker");
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    while (System.nanoTime() < deadline) {
+                        try {
+                            small.scheduler().schedule(blockerPlan, blockerCtx);
+                            return;
+                        } catch (FlowEngineException full) {
+                            spinning.countDown();
+                        }
+                    }
+                });
+                awaitLatch(spinning);
+                leave.countDown();
+                first.join();
+                boolean refused = small.scheduler()
+                        .lookupParked(ctx.instanceIdMost(), ctx.instanceIdLeast()).isPresent()
+                        && reachedSecondPark.get() == 0;
+                release.countDown();
+                assertThat(awaitCondition(() -> !spinner.isAlive(), 10)).isTrue();
+                other.join();
+                if (!refused) {
+                    // The deferred run won: it parks at await-2 and stays there.
+                    assertThat(awaitCondition(() -> reachedSecondPark.get() == 1, 5)).isTrue();
+                    again.join();
+                    continue;
+                }
+                refusals++;
+                assertThat(awaitCondition(() -> small.stats().activeFlows() == 0, 5)).isTrue();
+                if (Assertions.catchThrowable(
+                        () -> small.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast())) != null) {
+                    lost++;
+                    continue;
+                }
+                assertThat(awaitCondition(() -> reachedSecondPark.get() == 1, 5)).isTrue();
+                again.join();
+                // One wake was sent after the refusal; the saga must now wait at await-2 for another.
+                if (small.scheduler().lookupParked(ctx.instanceIdMost(), ctx.instanceIdLeast()).isEmpty()) {
+                    spurious++;
+                    assertThat(awaitCondition(() -> post.get() == 1, 5)).isTrue();
+                    again.join();
+                }
+            }
+            String observed = "iterations=" + iterations + " deferredRefusals=" + refusals
+                    + " lost=" + lost + " resumedPastNextParkWithoutWake=" + spurious;
+            assertThat(refusals).as("the refusal was provoked: " + observed).isPositive();
+            assertThat(lost).as(observed).isZero();
+            assertThat(spurious).as(observed).isZero();
+        }
+    }
+}

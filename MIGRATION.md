@@ -75,6 +75,31 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 
 ---
 
+## 0.13.x → 1.0 — a saga interrupted by a close or mid-rollback is recovered, not undone or run forward
+
+This is the step for an application that runs flows with compensations.
+
+1. **Resume interrupted sagas after a restart.** Closing the engine used to roll back a saga whose step
+   threw under the interrupt. Its row now stays as last persisted, so a `PARKED` saga waits for a wake
+   after the restart and its later steps run again. If you relied on the close to undo it, wake it or
+   schedule it again.
+2. **A saga without a row is no longer compensated at close**, with persistence off or before its first
+   park. Nothing recovers it: schedule it again after the restart, and it runs from its first step.
+3. **Finish interrupted rollbacks at startup.** A `COMPENSATING` row is finished by scheduling its
+   instance under the definition version it names; it used to run forward. Nothing lists such rows
+   through the SPI. `docs/subsystems/flow.md`, *Compensation Failure Handling*, has the query for
+   `JdbcFlowSnapshotStore`. **Rows left `COMPENSATING` by 0.13:** 0.13 may have run some or all of the
+   compensations on the stack, and scheduling the row runs all of them. Where they are not idempotent,
+   check each row by hand first.
+4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack.
+5. **Send a refused wake again.** A `wake` refused at `maxConcurrentFlows` leaves the saga parked. A wake
+   that was accepted while a run held the instance and then found no slot is dropped with
+   `eu.exeris.kernel.flow.DeferredWakeFailed`; the next wake resumes the saga by one park, not two.
+6. **Bind `AbstractSagaRollbackTck`** if you maintain a flow engine or a snapshot store of your own. Its
+   two methods are abstract; `AbstractSagaRecoveryTck` asks for nothing new.
+
+---
+
 ## 0.13.1 → 0.13.2 — Kafka engine: `close()` is terminal and `stop()` waits for the consumer loop
 
 This is the step for an application that uses `exeris-kernel-community-kafka` and stops or closes the

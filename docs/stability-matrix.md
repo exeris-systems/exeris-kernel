@@ -68,7 +68,7 @@ this is informational and **not** a dependency of the open-core surface.
 |---|---|---|---|---|---|
 | `…spi.diagnostics` | **stable** | 0.9.0 | ADR-033 | `AbstractKernelDiagnosticsTck` (+ JSON schema fixture) | `KernelDiagnosticsProvider` priority=100 (follow-up) |
 | `…spi.persistence` | **stable** | 0.5.0 | ADR-012, ADR-022, ADR-080 [^rowcursor] [^scopetag] [^tenantless] | `AbstractPersistenceProviderTck`, `…EngineTck`, `…OutboxGuaranteeTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, +7 | yes (slab/FFM tier) |
-| `…spi.flow` | **stable** | 0.5.0 | ADR-013 [^flowterminal] | `AbstractFlowEngineTck`, `…SagaRecoveryTck`, `…IdempotencyGuardTck`, +4 | v0.11 record-component note below |
+| `…spi.flow` | **stable** | 0.5.0 | ADR-013 [^flowterminal] | `AbstractFlowEngineTck`, `…SagaRecoveryTck`, `…IdempotencyGuardTck`, +5 | v0.11 record-component note below |
 
 > **`spi.flow` in v0.11 — `FlowSnapshot` gains three record components.** `currentStepName` (ADR-062), `definitionVersion` (ADR-064) and `compensationStepNames` (ADR-064 amendment A5) move the canonical constructor from eleven parameters to fourteen. The 0.10.0 constructor descriptor is **restored as an overload**, so code compiled against 0.10.0 still constructs snapshots — and all three new components default to their fail-closed sentinels (`Optional.empty()`, `VERSION_ABSENT`, an empty identity array), so the bridge buys compilation and never a bypass of the resume guards those decisions added (`AbstractFlowDefinitionVersioningTck$StabilityCompatibility` asserts both halves). The intermediate twelve- and thirteen-parameter descriptors never shipped in a release, so no further bridge is owed — one overload covers the whole step from 0.10.0.
 >
@@ -357,7 +357,8 @@ maturity change here.
     throws so the bounded cases fail rather than skip, and must satisfy
     `CompletedInstanceAcrossRestart`; `RestartUnderLoad` expects the `COMPLETED` row. No signature
     changes, so the API-diff gate reports nothing; the note is here because the stricter reading of
-    `save`/`load` is a change in behaviour that no diff reports.
+    `save`/`load` is a change in behaviour that no diff reports. **1.0:** `AbstractSagaRollbackTck`
+    adds the rollback, close and capacity contract; a flow binding has to bind it.
 
 [^graphpath]: **Contract widening and source-incompatible change, 0.13 (ADR-102).** `GraphHop`,
     `GraphPathSpec`, `GraphSession.traversePath`/`streamPathJson` and `GraphDialect.buildPathQuery` are
