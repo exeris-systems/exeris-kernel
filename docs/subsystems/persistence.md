@@ -196,6 +196,15 @@ credentials, so it is probed before it is first used and refused at its first re
 remembered. A probe that cannot run is refused with `EX-PERS-5001`, even with the consent. Not detected:
 a later `SET ROLE`, and the table-owner exemption of a table that is not `FORCE`'d.
 
+**A dedicated pool is built on first use, once per datasource key.** Requests that arrive during the
+build wait for it and share its pool or its failure. Other datasource keys, tenant pools, the shared
+pool and `close()` do not wait for it, and a build that ends after the engine has closed closes its
+pool and throws `IllegalStateException`. A failed build is not remembered, so the next request tries
+again. The wait is bounded by the JDBC driver, not by `connectionTimeoutMs`: a database that accepts
+the connection and then stays silent holds the build, and every request for that key, until the
+driver gives up, so set the driver's `loginTimeout` or `socketTimeout` on such a datasource. The pool
+is named `exeris-community-dedicated-<key>`.
+
 ### Writes pin the scope tag (ADR-012 §4c.2, since 0.13)
 
 The reference owner policy pins the shared-scope tag of a written row as well as its owner, so a row's

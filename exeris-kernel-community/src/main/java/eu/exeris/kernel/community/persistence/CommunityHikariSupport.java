@@ -74,13 +74,26 @@ final class CommunityHikariSupport {
         }
     }
 
+    /** Builds the shared pool ({@code tenantKey == null}) or a tenant's pool. */
     /* default */ static HikariDataSource buildPool(PersistenceConfig config, String tenantKey) {
+        String poolName = tenantKey == null
+                ? "exeris-community-shared"
+                : "exeris-community-tenant-" + tenantKey;
+        return buildPool(config, poolName, resolveMinIdle(config, tenantKey));
+    }
+
+    /** Builds the pool of a dedicated datasource, sized by that datasource's own configuration. */
+    /* default */ static HikariDataSource buildDedicatedPool(PersistenceConfig config, String dataSourceKey) {
+        return buildPool(config, "exeris-community-dedicated-" + dataSourceKey, config.minIdleConnections());
+    }
+
+    private static HikariDataSource buildPool(PersistenceConfig config, String poolName, int minIdle) {
         HikariConfig hikariConfig = new HikariConfig();
         hikariConfig.setJdbcUrl(config.connectionUrl());
         hikariConfig.setUsername(config.username());
         hikariConfig.setPassword(config.password());
         hikariConfig.setMaximumPoolSize(config.maxPoolSize());
-        hikariConfig.setMinimumIdle(resolveMinIdle(config, tenantKey));
+        hikariConfig.setMinimumIdle(minIdle);
         
         hikariConfig.setConnectionTimeout(config.connectionTimeoutMs());
         hikariConfig.setIdleTimeout(config.idleTimeoutMs());
@@ -88,9 +101,7 @@ final class CommunityHikariSupport {
         hikariConfig.setKeepaliveTime(30_000L);
         hikariConfig.setValidationTimeout(5_000L);
         hikariConfig.setAutoCommit(false);
-        hikariConfig.setPoolName(tenantKey == null
-                ? "exeris-community-shared"
-                : "exeris-community-tenant-" + tenantKey);
+        hikariConfig.setPoolName(poolName);
         hikariConfig.setRegisterMbeans(false);
         applyDataSourceProperties(hikariConfig, config);
         return new HikariDataSource(hikariConfig);

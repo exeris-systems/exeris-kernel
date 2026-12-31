@@ -17,9 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * Owns the Community engine's per-tenant and dedicated HikariCP pools: lazy creation up to
@@ -31,7 +33,7 @@ import java.util.function.IntSupplier;
  * the {@code SHARED} strategy and whenever per-tenant pooling is disabled; this registry only
  * manages the tenant and dedicated pools it creates itself.
  */
-@SuppressWarnings("PMD.CyclomaticComplexity")
+@SuppressWarnings({"PMD.CyclomaticComplexity", "PMD.TooManyMethods"})
 final class CommunityTenantPoolRegistry {
 
     private static final long MIN_RECLAIM_CADENCE_MS = 250L;
@@ -44,6 +46,7 @@ final class CommunityTenantPoolRegistry {
     private final HikariDataSource sharedPool;
     private final ConcurrentMap<String, TenantPoolState> tenantPools = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, HikariDataSource> dedicatedPools = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, DedicatedBuild> dedicatedBuilds = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, RlsRoleCheck.RoleAttributes> refusedDedicated = new ConcurrentHashMap<>();
     private final BooleanSupplier roleCheckArmed;
     private final boolean allowBypassRole;
@@ -86,8 +89,8 @@ final class CommunityTenantPoolRegistry {
                                           IntSupplier activeConnectionsSupplier) {
         if (tenantKey.startsWith(CommunityPersistenceConstants.DEDICATED_KEY_PREFIX)) {
             return getOrBuildDedicatedPool(
-                    tenantKey.substring(
-                            CommunityPersistenceConstants.DEDICATED_KEY_PREFIX.length()));
+                    tenantKey.substring(CommunityPersistenceConstants.DEDICATED_KEY_PREFIX.length()),
+                    ensureOpenUnderLock);
         }
         if (!config.perTenantPooling() || CommunityPersistenceConstants.SHARED_TENANT.equals(tenantKey)) {
             return sharedPool;
@@ -210,6 +213,12 @@ final class CommunityTenantPoolRegistry {
     /**
      * Returns the dedicated pool for {@code dataSourceKey}, building it on first use.
      *
+     * <p>One build runs per key at a time. A request that arrives while it runs waits for it and
+     * gets the pool it publishes, or the failure it threw. A build holds no lock that another key,
+     * a tenant pool, the shared pool or {@code close()} takes, so an unreachable database delays
+     * only the requests routed to it. A failed build is not remembered: the next request builds
+     * again. A pool whose build ends after the engine has closed is closed, not published.
+     *
      * <p>When the engine's row-level-security role check is armed, a candidate pool is probed before
      * it is published, so a pool whose role bypasses row-level security is never reachable by a
      * request. Dedicated pools are built lazily, possibly with their own credentials, so the refusal
@@ -219,18 +228,31 @@ final class CommunityTenantPoolRegistry {
      * credentials, so the shared probe covers them; a tenant pool that ever gets its own credentials
      * must be probed here as well.
      */
-    @SuppressWarnings("PMD.UseTryWithResources")
-    private HikariDataSource getOrBuildDedicatedPool(String dataSourceKey) {
+    private HikariDataSource getOrBuildDedicatedPool(String dataSourceKey, Runnable ensureOpenUnderLock) {
         HikariDataSource existing = dedicatedPools.get(dataSourceKey);
         if (existing != null) {
             return existing;
+        }
+        return new DedicatedBuild().buildOrJoin(dedicatedBuilds, dataSourceKey,
+                () -> buildAndInstallDedicatedPool(dataSourceKey, ensureOpenUnderLock));
+    }
+
+    @SuppressWarnings("PMD.UseTryWithResources")
+    private HikariDataSource buildAndInstallDedicatedPool(String dataSourceKey, Runnable ensureOpenUnderLock) {
+        synchronized (lifecycleLock) {
+            ensureOpenUnderLock.run();
+        }
+        // Read again by the owner of the build: an earlier one may have ended since the caller looked.
+        HikariDataSource published = dedicatedPools.get(dataSourceKey);
+        if (published != null) {
+            return published;
         }
         RlsRoleCheck.RoleAttributes refused = refusedDedicated.get(dataSourceKey);
         if (refused != null) {
             throw RlsRoleCheck.refusal(refused, providerId);
         }
         PersistenceConfig dedicatedConfig = config.dedicatedDataSources().get(dataSourceKey);
-        HikariDataSource candidate = CommunityHikariSupport.buildPool(dedicatedConfig, null);
+        HikariDataSource candidate = CommunityHikariSupport.buildDedicatedPool(dedicatedConfig, dataSourceKey);
         boolean installed = false;
         try {
             Optional<RlsRoleCheck.RoleAttributes> bypass = roleCheckArmed.getAsBoolean()
@@ -238,14 +260,14 @@ final class CommunityTenantPoolRegistry {
                             .filter(RlsRoleCheck.RoleAttributes::bypasses)
                     : Optional.empty();
             if (bypass.isPresent() && !allowBypassRole) {
-                refusedDedicated.putIfAbsent(dataSourceKey, bypass.get());
+                refusedDedicated.put(dataSourceKey, bypass.get());
                 throw RlsRoleCheck.refusal(bypass.get(), providerId);
             }
-            HikariDataSource prior = dedicatedPools.putIfAbsent(dataSourceKey, candidate);
-            if (prior != null) {
-                return prior;
+            synchronized (lifecycleLock) {
+                ensureOpenUnderLock.run();
+                dedicatedPools.put(dataSourceKey, candidate);
+                installed = true;
             }
-            installed = true;
             bypass.ifPresent(attributes -> RlsRoleCheck.reportDowngrade(attributes, providerId));
             return candidate;
         } finally {
@@ -273,6 +295,65 @@ final class CommunityTenantPoolRegistry {
 
     /** The pools to close, captured under {@link #lifecycleLock} and closed outside it. */
     /* default */ record PoolShutdownPlan(List<HikariDataSource> tenantPools, List<HikariDataSource> dedicatedPools) {
+    }
+
+    /**
+     * One dedicated-pool build in progress. The building request holds {@code running} from before
+     * the build is visible to others until its outcome is set, and that lock is what publishes
+     * {@code pool} and {@code failure} to the requests waiting on it.
+     */
+    private static final class DedicatedBuild {
+        private final ReentrantLock running = new ReentrantLock();
+        private HikariDataSource pool;
+        private Throwable failure;
+
+        /** Runs {@code build} unless one is in flight for {@code key}, whose outcome is taken instead. */
+        private HikariDataSource buildOrJoin(ConcurrentMap<String, DedicatedBuild> builds,
+                                             String key,
+                                             Supplier<HikariDataSource> build) {
+            // Locked before it is visible, so a request that finds it blocks until the outcome is set.
+            running.lock();
+            try {
+                DedicatedBuild inFlight = builds.putIfAbsent(key, this);
+                if (inFlight != null) {
+                    return inFlight.await();
+                }
+                return run(builds, key, build);
+            } finally {
+                running.unlock();
+            }
+        }
+
+        // The waiting requests must get whatever the build threw, so every unchecked throwable is kept.
+        @SuppressWarnings("PMD.AvoidCatchingGenericException")
+        private HikariDataSource run(ConcurrentMap<String, DedicatedBuild> builds,
+                                     String key,
+                                     Supplier<HikariDataSource> build) {
+            try {
+                pool = build.get();
+                return pool;
+            } catch (RuntimeException | Error thrown) {
+                failure = thrown;
+                throw thrown;
+            } finally {
+                builds.remove(key, this);
+            }
+        }
+
+        private HikariDataSource await() {
+            running.lock();
+            try {
+                if (failure instanceof Error error) {
+                    throw error;
+                }
+                if (failure != null) {
+                    throw (RuntimeException) failure;
+                }
+                return pool;
+            } finally {
+                running.unlock();
+            }
+        }
     }
 
     private static final class TenantPoolState {
