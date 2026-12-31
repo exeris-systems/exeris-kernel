@@ -102,7 +102,7 @@ public interface PersistenceConnection extends AutoCloseable {
      * @return query result; caller MUST close via try-with-resources
      * @throws PersistenceProviderException
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} on a SQL,
-     *         protocol or I/O failure
+     *         protocol or I/O failure, or if the commit of a standalone write fails
      * @apiNote Use {@link #prepare(String)} for anything parameterised; interpolating values into
      *          {@code sql} is both an injection risk and a cache miss on every call.
      * @implNote The Enterprise result iterates directly over off-heap buffers and creates no heap
@@ -118,7 +118,7 @@ public interface PersistenceConnection extends AutoCloseable {
      * @return number of rows affected
      * @throws PersistenceProviderException
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} on a SQL,
-     *         protocol or I/O failure
+     *         protocol or I/O failure, or if the commit of a standalone write fails
      * @apiNote Use {@link #prepare(String)} for parameterised DML.
      */
     long executeUpdate(String sql);

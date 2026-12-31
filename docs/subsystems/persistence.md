@@ -320,6 +320,32 @@ search_path`: a setting a strategy never writes is not a setting it is free to i
 
 ---
 
+## What a Standalone Statement Commits (since 1.0)
+
+Outside an explicit transaction, a data-modifying statement is committed when its execute method
+returns normally, whether it returns a count (`executeUpdate`) or rows (`executeQuery`, such as
+`INSERT ... RETURNING`). If the commit fails, the method throws and returns no result. Inside a
+transaction nothing is committed before `commit()`.
+
+The Community driver tells a write from a read by the statement text: `INSERT INTO`, `MERGE INTO`,
+`DELETE FROM` (unless `delete` follows `SELECT`, `DISTINCT`, `ALL`, a comma or a period, where it is a
+column), `UPDATE` other than a `FOR [NO KEY] UPDATE` locking clause, or a `CALL` that opens a
+statement. Literals, quoted identifiers and comments are skipped.
+
+| Statement run through `executeQuery`, no transaction | Outcome |
+|:--|:--|
+| A recognised write, also inside a `WITH` clause or `EXPLAIN ANALYZE` | The whole result is read into heap, without a bound, then committed, at one extra round trip. |
+| A plain `SELECT` or `WITH`, `SELECT ... FOR UPDATE` | No commit. The server-side cursor stays. |
+| A write the text does not show, such as `SELECT writing_fn()` | Not committed: closing the connection rolls it back without an error. A later standalone write on the same connection commits it. |
+| An unquoted column named `update` in a `SELECT` | Treated as a write: one extra commit, result read in full. |
+
+- **`query()` is not read-only.** Each recognised write commits on its own and stays committed if the
+  callback throws afterwards. Use `executeManaged` for atomicity and for functions that write.
+- **A commit ends earlier cursors.** A standalone result still open on the same connection fails at
+  its next fetch from the server, after a commit by `executeQuery` or `executeUpdate`.
+
+---
+
 ## Request Session and the Scope Key
 
 One HTTP request is one connection — **on a route that returns promptly**. `CommunityHttpRequestDispatcher`
@@ -670,30 +696,6 @@ A refusal happens before the nested callback runs and leaves the transaction as 
 
 Cost on a call that is not nested: one `ScopedValue` lookup, one scope object and one scope binding
 per attempt.
-
-### 7. What a Standalone Statement Commits (since 1.0)
-
-Outside an explicit transaction, a data-modifying statement is committed when its execute method
-returns normally, whether it returns a count (`executeUpdate`) or rows (`executeQuery`, such as
-`INSERT ... RETURNING`). If the commit fails, the method throws and returns no result. Inside a
-transaction nothing is committed before `commit()`.
-
-The Community driver tells a write from a read by the statement text: `INSERT INTO`, `MERGE INTO`,
-`DELETE FROM` (unless `delete` follows `SELECT`, `DISTINCT`, `ALL`, a comma or a period, where it is a
-column), `UPDATE` other than a `FOR [NO KEY] UPDATE` locking clause, or a `CALL` that opens a
-statement. Literals, quoted identifiers and comments are skipped.
-
-| Statement run through `executeQuery`, no transaction | Outcome |
-|:--|:--|
-| A recognised write, also inside a `WITH` clause or `EXPLAIN ANALYZE` | The whole result is read into heap, without a bound, then committed, at one extra round trip. |
-| A plain `SELECT` or `WITH`, `SELECT ... FOR UPDATE` | No commit. The server-side cursor stays. |
-| A write the text does not show, such as `SELECT writing_fn()` | Not committed: closing the connection rolls it back without an error. A later standalone write on the same connection commits it. |
-| An unquoted column named `update` in a `SELECT` | Treated as a write: one extra commit, result read in full. |
-
-- **`query()` is not read-only.** Each recognised write commits on its own and stays committed if the
-  callback throws afterwards. Use `executeManaged` for atomicity and for functions that write.
-- **A commit ends earlier cursors.** A standalone result still open on the same connection fails at
-  its next fetch from the server, after a commit by `executeQuery` or `executeUpdate`.
 
 ---
 
