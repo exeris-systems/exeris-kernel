@@ -25,6 +25,12 @@ import java.util.Optional;
  * Scalarises via C2 JIT Escape Analysis when used transiently within a handler scope.
  * Will migrate to {@code value record} (JEP 401) once mainline GA is reached.
  *
+ * <h2>Header Charset</h2>
+ * <p>The header fields of a request a kernel engine read from the wire, over HTTP/1.1 or HTTP/2,
+ * hold one char per octet as received (ISO-8859-1), and so does every value
+ * {@link #firstHeader(String)} returns. The fields of an outbound request are written one octet per
+ * char, under the rule {@link HttpHeader} states.
+ *
  * <h2>Naming the Peer (ADR-074)</h2>
  * <p>{@link #authority()} is the RFC 3986 authority of the peer an <em>outbound</em> request is
  * addressed to — the DIAL address, deliberately distinct from {@code HttpConfig.bindHost}, which is

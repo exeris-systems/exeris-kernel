@@ -110,6 +110,15 @@ JFR Events (Core):
 
 ---
 
+## Header field charset (since 1.0)
+
+One rule for HTTP/1.1 and HTTP/2, in both directions: a header field is one char per octet (ISO-8859-1).
+
+- **Received.** Both server parsers and the client response decoder materialise one char per octet, so `value.getBytes(ISO_8859_1)` returns the octets on the wire.
+- **Sent.** `HttpFieldOctets` (Core) is what `Http1ResponseEncoder` (server responses, the client request, the HTTP/1.1 stream head) and `HpackEncoder` (HTTP/2) write under. A name holds printable ASCII. A value holds `HTAB`, `U+0020`–`U+007E` and `U+0080`–`U+00FF`; CR, LF, NUL, other control characters and chars above `U+00FF` are refused with `IllegalArgumentException`.
+- **Where a response refusal surfaces.** `HttpExchange.respond` throws before anything is sent, releases the body and leaves the exchange unanswered. A handler that lets the exception escape is answered `500`. The HTTP/2 writer checks a whole field section before the first field reaches the HPACK encoder, so a refused block adds nothing to the dynamic table.
+- **Outside the rule.** The request line of the client encoder, the HTTP/1.1 reason phrase of a response and the WebSocket handshake response are written by their own code; the WebSocket one encodes as US-ASCII and does not check `Sec-WebSocket-Protocol`.
+
 ## TCK Scope (exeris-kernel-tck)
 
 HTTP abstract TCK suites present:
@@ -120,6 +129,7 @@ HTTP abstract TCK suites present:
 - `AbstractHttpHandlerTck`
 - `AbstractHttpExchangeTck`
 - `AbstractHttpProviderLoopbackTck` — verifies real transport round-trip and that the server closes a connection it answered with `Connection: close`; bound at Community tier (`CommunityHttpProviderLoopbackTckTest`)
+- `AbstractHttpHeaderCharsetTck` (since 1.0) — the header field charset on the wire, over HTTP/1.1 and cleartext HTTP/2 against raw sockets: an obs-text request value reaches the handler one char per octet, an echo puts the same octets back, an unwritable value is refused with the exchange still answerable (and, on HTTP/2, the HPACK state still usable), and a client engine sends and reads such a value the same way. Bound at Community tier (`CommunityHttpHeaderCharsetTckTest`).
 - `AbstractHttp2HeaderLimitTck` (since 0.13.0, [ADR-071](../adr/ADR-071-operational-limit-configuration-path.md)) — the three HTTP/2 header keys of `HttpConfig`, judged on the wire over cleartext HTTP/2 with prior knowledge: a header block (`maxHeaderBlockSize`, compressed, HEADERS plus CONTINUATION), a decoded field section (`maxHeaderListSize`, sized per RFC 9113 §6.5.2) and a single decoded name or value (`maxStringLiteralSize`) equal to its limit is served, and one octet over is refused without reaching the handler — by `431` on the stream, `RST_STREAM`, or `GOAWAY` naming the stream unprocessed (`400` is not a refusal of a field section that is too large); `maxHeaderListSize` is the value advertised as `SETTINGS_MAX_HEADER_LIST_SIZE`. A refusal that keeps the connection open must also keep the HPACK dynamic table in step with the client (RFC 9113 §4.3): the suite sends an over-limit block whose later fields use literal-with-incremental-indexing, then a request that references those entries by dynamic index, and requires it to be served with exactly the fields the client sent. Bound at Community tier (`CommunityHttp2HeaderLimitTckTest`), where an oversized header block draws `GOAWAY(PROTOCOL_ERROR)`, an oversized field section or literal a `431` on the stream after the block has been read to its end (every insertion and table-size update applied, the fields discarded), and a block that fails to decode any other way `GOAWAY(COMPRESSION_ERROR)`. Obs-text octets in a value count one each, both against `maxHeaderListSize` and in the dynamic table, where a request referencing an entry older than an obs-text insertion must be served.
 - `AbstractHealthEndpointTck` (since 0.7.0) — pins the readiness/liveness endpoint contract for any `HttpHandler` binding that surfaces a `HealthProbe`. Bound at Community tier (`CommunityHealthEndpointTckTest`).
 - `AbstractHttpClientTlsPeerVerificationTck` (since 0.12.0, [ADR-074](../adr/ADR-074-http-client-peer-addressing.md) Amendment A1) — the TLS clause of `HttpClientEngine#send`, a suite apart from `AbstractHttpClientEngineTck`; bound at Community tier (`CommunityHttpClientTlsPeerVerificationTckTest`), not by the Core fixture client, which speaks no TLS, nor by Enterprise. See *Client TLS* below.
