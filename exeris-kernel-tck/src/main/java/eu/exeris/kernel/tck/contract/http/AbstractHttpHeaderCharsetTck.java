@@ -46,7 +46,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>The peer of the engine under test is a raw socket, so the octets sent and received are the
  * suite's own and no codec of the driver stands on both sides. The obs-text value used holds octets
  * that are not valid UTF-8 next to a UTF-8 sequence, so a field decoded or encoded as US-ASCII or
- * UTF-8 does not compare equal.
+ * UTF-8 does not compare equal. It also holds an {@code HTAB}, the one control character a value may
+ * carry, so every case that sends or reads it requires the {@code HTAB} to pass.
  *
  * <p>The cases require that:
  * <ul>
@@ -54,12 +55,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *       the octets sent, on each protocol;</li>
  *   <li>a handler echoing that value puts the same octets on the wire, on each protocol;</li>
  *   <li>{@code respond} refuses, with {@link IllegalArgumentException}, a value holding a char above
- *       {@code U+00FF}, CR, LF or NUL, leaves the exchange unanswered, and leaves an HTTP/2
- *       connection's compression state usable by the next response;</li>
+ *       {@code U+00FF}, CR, LF, NUL, {@code U+0001} or {@code U+007F}, and a name holding a non-ASCII
+ *       char or CR and LF, on each protocol; it releases the refused response's body exactly once,
+ *       leaves the exchange unanswered, and leaves an HTTP/2 connection's compression state usable by
+ *       the next response;</li>
  *   <li>a client engine sends a request header value one octet per char and reads an obs-text
  *       response header value the same way;</li>
  *   <li>a client engine refuses, with {@link IllegalArgumentException}, a request holding a header
- *       name or value it cannot send, and puts no octet of that request on the wire.</li>
+ *       name or value it cannot send, puts no octet of that request on the wire, and neither closes
+ *       nor retains the request body.</li>
  * </ul>
  *
  * <h2>Binding obligations</h2>
@@ -68,17 +72,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * @since 1.0
  */
+// CouplingBetweenObjects: the wire suite names both engine halves, their carriers and its own raw peers.
+@SuppressWarnings("PMD.CouplingBetweenObjects")
 @Timeout(value = 60, unit = TimeUnit.SECONDS)
 public abstract class AbstractHttpHeaderCharsetTck {
 
     private static final String OBS_HEADER = "x-obs";
-    /** {@code a}, a lone {@code 0xE9}, {@code 0x80}, the UTF-8 form of U+00E9, {@code 0xFF}, {@code z}. */
+    /**
+     * {@code a}, a lone {@code 0xE9}, {@code 0x80}, the UTF-8 form of U+00E9, {@code HTAB},
+     * {@code 0xFF}, {@code z}.
+     */
     private static final byte[] OBS_OCTETS = {
-        'a', (byte) 0xE9, (byte) 0x80, (byte) 0xC3, (byte) 0xA9, (byte) 0xFF, 'z'
+        'a', (byte) 0xE9, (byte) 0x80, (byte) 0xC3, (byte) 0xA9, '\t', (byte) 0xFF, 'z'
     };
     private static final String OBS_VALUE = new String(OBS_OCTETS, StandardCharsets.ISO_8859_1);
-    private static final List<String> UNWRITABLE =
-            List.of("a\u0100b", "a\uD83D\uDE00", "a\rb", "a\nb", "a\u0000b");
+    /** Fields that cannot be sent: first by their value, then by their name. */
+    private static final List<HttpHeader> UNWRITABLE = List.of(
+            new HttpHeader("x-bad", "a\u0100b"),
+            new HttpHeader("x-bad", "a\uD83D\uDE00"),
+            new HttpHeader("x-bad", "a\rb"),
+            new HttpHeader("x-bad", "a\nb"),
+            new HttpHeader("x-bad", "a\u0000b"),
+            new HttpHeader("x-bad", "a\u0001b"),
+            new HttpHeader("x-bad", "a\u007Fb"),
+            new HttpHeader("x-b\u00e9d", "1"),
+            new HttpHeader("x-b\r\nd", "1"));
+    private static final byte[] BODY = "refused".getBytes(StandardCharsets.US_ASCII);
 
     private static final byte[] CLIENT_PREFACE =
             "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
@@ -223,23 +242,26 @@ public abstract class AbstractHttpHeaderCharsetTck {
     }
 
     @Test
-    @DisplayName("HTTP/1.1: an unwritable value is refused and the exchange can still be answered")
-    void http1RefusesAnUnwritableValue() throws IOException {
-        List<String> accepted = new CopyOnWriteArrayList<>();
-        try (Server server = start(refusing(accepted))) {
+    @DisplayName("HTTP/1.1: an unwritable field is refused, its body released, the exchange still open")
+    void http1RefusesAnUnwritableField() throws IOException {
+        List<HttpHeader> accepted = new CopyOnWriteArrayList<>();
+        List<CountingRequestBody> bodies = new CopyOnWriteArrayList<>();
+        try (Server server = start(refusing(accepted, bodies))) {
             String response = http1Exchange(server.port(), OBS_OCTETS);
 
             assertThat(accepted).isEmpty();
             assertThat(response).startsWith("HTTP/1.1 200").doesNotContain("x-new: 0");
             assertThat(http1Value(response)).isEqualTo(OBS_VALUE);
         }
+        assertReleasedOnce(bodies, UNWRITABLE.size());
     }
 
     @Test
-    @DisplayName("HTTP/2: an unwritable value is refused and the connection's HPACK state stays usable")
-    void http2RefusesAnUnwritableValue() throws IOException {
-        List<String> accepted = new CopyOnWriteArrayList<>();
-        try (Server server = start(refusing(accepted));
+    @DisplayName("HTTP/2: an unwritable field is refused, its body released, the HPACK state still usable")
+    void http2RefusesAnUnwritableField() throws IOException {
+        List<HttpHeader> accepted = new CopyOnWriteArrayList<>();
+        List<CountingRequestBody> bodies = new CopyOnWriteArrayList<>();
+        try (Server server = start(refusing(accepted, bodies));
              H2Client client = new H2Client(loopbackHost(), server.port())) {
             for (int streamId = 1; streamId <= 3; streamId += 2) {
                 List<HpackFieldReader.Field> fields = client.get(streamId, OBS_OCTETS);
@@ -250,6 +272,7 @@ public abstract class AbstractHttpHeaderCharsetTck {
             }
             assertThat(accepted).isEmpty();
         }
+        assertReleasedOnce(bodies, 2 * UNWRITABLE.size());
     }
 
     @Test
@@ -279,14 +302,10 @@ public abstract class AbstractHttpHeaderCharsetTck {
     }
 
     @Test
-    @DisplayName("Client: an unwritable request header is refused and none of the request is sent")
+    @DisplayName("Client: an unwritable request header is refused, nothing sent, the body still the caller's")
     void clientRefusesAnUnwritableRequestHeader() throws Exception {
         HttpProvider provider = createProvider();
         AtomicReference<String> firstHead = new AtomicReference<>();
-        List<HttpHeader> unwritable = new ArrayList<>();
-        UNWRITABLE.forEach(value -> unwritable.add(new HttpHeader("x-bad", value)));
-        unwritable.add(new HttpHeader("x-b\u00e9d", "1"));
-        unwritable.add(new HttpHeader("x-b\r\nd", "1"));
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName(loopbackHost()));
              HttpClientEngine client =
                      createClientEngine(provider, clientConfig(loopbackHost(), listener.getLocalPort()))) {
@@ -294,11 +313,14 @@ public abstract class AbstractHttpHeaderCharsetTck {
             Thread peer = Thread.ofPlatform().daemon().start(() -> answerFirstRequest(listener, firstHead));
             client.start();
 
-            for (HttpHeader field : unwritable) {
-                HttpRequest request = HttpRequest.noBody(HttpMethod.GET, "/refused", HttpVersion.HTTP_1_1,
-                        List.of(new HttpHeader(OBS_HEADER, OBS_VALUE), field));
+            for (HttpHeader field : UNWRITABLE) {
+                try (CountingRequestBody body = CountingRequestBody.of(BODY)) {
+                    HttpRequest request = new HttpRequest(HttpMethod.POST, "/refused", HttpVersion.HTTP_1_1,
+                            List.of(new HttpHeader(OBS_HEADER, OBS_VALUE), field), body);
 
-                assertThatThrownBy(() -> client.send(request)).isInstanceOf(IllegalArgumentException.class);
+                    assertThatThrownBy(() -> client.send(request)).isInstanceOf(IllegalArgumentException.class);
+                    body.assertStillOwnedByCaller(BODY, "throws");
+                }
             }
             HttpResponse response = client.send(HttpRequest.noBody(HttpMethod.GET, "/accepted",
                     HttpVersion.HTTP_1_1, List.of()));
@@ -325,15 +347,19 @@ public abstract class AbstractHttpHeaderCharsetTck {
     }
 
     /**
-     * Offers every unwritable value behind a writable field, recording any that {@code respond} did not
-     * refuse, then answers with the writable field and the echoed value.
+     * Offers every unwritable field behind a writable one, each in a response with a body of its own,
+     * recording any that {@code respond} did not refuse, then answers with the writable field and the
+     * echoed value.
      */
-    private static HttpHandler refusing(List<String> accepted) {
+    private static HttpHandler refusing(List<HttpHeader> accepted, List<CountingRequestBody> bodies) {
         return exchange -> {
-            for (String value : UNWRITABLE) {
+            for (HttpHeader field : UNWRITABLE) {
+                CountingRequestBody body = CountingRequestBody.of(BODY);
+                bodies.add(body);
                 try {
-                    answer(exchange, List.of(new HttpHeader("x-new", "0"), new HttpHeader("x-bad", value)));
-                    accepted.add(value);
+                    exchange.respond(new HttpResponse(HttpStatus.OK, exchange.request().version(),
+                            List.of(new HttpHeader("x-new", "0"), field), body));
+                    accepted.add(field);
                     return;
                 } catch (IllegalArgumentException _) {
                     // the refusal under test; the next attempt needs the exchange still unanswered
@@ -342,6 +368,14 @@ public abstract class AbstractHttpHeaderCharsetTck {
             answer(exchange, List.of(new HttpHeader("x-new", "1"),
                     new HttpHeader(OBS_HEADER, exchange.request().firstHeader(OBS_HEADER).orElse(""))));
         };
+    }
+
+    /** A refused response is not the engine's to send, so its body is released, and only once. */
+    private static void assertReleasedOnce(List<CountingRequestBody> bodies, int expected) {
+        assertThat(bodies).hasSize(expected).allSatisfy(body -> {
+            assertThat(body.closeCalls()).as("close() calls on a refused response's body").isEqualTo(1);
+            assertThat(body.isAlive()).as("a refused response's body is still held").isFalse();
+        });
     }
 
     private static void answer(HttpExchange exchange, List<HttpHeader> headers) {
