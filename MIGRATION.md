@@ -37,19 +37,16 @@ the store can write them, while the engine saves and restores instances as befor
    `db/migration/V1.0.0__add_saga_durability.sql` from the `exeris-kernel-community` jar yourself.
    Without it the boot fails, naming the missing columns. Existing rows are not rewritten by hand:
    they read as having no scope, trace context, timer, attempts or lease.
-3. **Check where tenant-routed rows are.** The JDBC store now reads and writes `exeris_saga_state`
-   through a system-scope connection only. A row 0.13 wrote under a tenant-routed connection
-   (`SEPARATED_SCHEMA` or `DEDICATED`) is in that tenant's schema or database, and 1.0 does not read
-   it there. The table has to exist where the system scope resolves it.
-4. **Check row-level security, if you added any to this table.** The kernel puts none on it. A policy
-   of your own must let the system scope read and write every row.
-5. **Allow one more pooled connection** where `FlowScheduler` is called from a request handler: the
-   store no longer shares the request's connection.
-6. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
+3. **Migrate tenant-routed tables too.** `JdbcFlowSnapshotStore` opens its connections under the
+   context bound on the calling thread, so with `SEPARATED_SCHEMA` or `DEDICATED` isolation
+   `exeris_saga_state` can also live in a tenant's schema or database. Apply the same script there:
+   `persistence.runMigrations` and the boot check reach only the table that a connection opened
+   without a tenant context resolves.
+4. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
    `suspendedAt`, `stepAttempts`, `traceContext`. Construction needs no change. A store of your own
    needs none either; it inherits `supportsDurableExecution() == false`. If it wraps another store it
    inherits `false` until it delegates the new methods.
-7. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
+5. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
    `schemaVersion` the second time, or gets `EX-FLOW-7002`.
 
 ---

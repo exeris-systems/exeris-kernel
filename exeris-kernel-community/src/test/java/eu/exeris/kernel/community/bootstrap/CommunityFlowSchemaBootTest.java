@@ -8,7 +8,6 @@ import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
-import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -103,7 +102,7 @@ class CommunityFlowSchemaBootTest {
     @DisplayName("a connection failure fails the subsystem without reporting a missing table")
     void connectionFailureIsNotReportedAsMissingTable() {
         PersistenceEngine engine = Mockito.mock(PersistenceEngine.class);
-        Mockito.when(engine.openConnection(ImmutableStorageContext.GLOBAL)).thenThrow(PersistenceProviderException.bootstrapFailure(
+        Mockito.when(engine.openConnection()).thenThrow(PersistenceProviderException.bootstrapFailure(
                 "test", "jdbc:h2:mem:unreachable", new SQLException("connection refused", "08001")));
         ConfigProvider config = Mockito.mock(ConfigProvider.class);
         Mockito.when(config.getBoolean("flow.persistenceEnabled")).thenReturn(Optional.of(true));

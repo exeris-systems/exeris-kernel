@@ -544,6 +544,26 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
         }
 
         @Test
+        @DisplayName("is refused for a COMPENSATING row with a recorded wake, which stays recorded")
+        void refusesACompensatingRowWithAWake() {
+            UUID id = UUID.randomUUID();
+            FlowSnapshot row = created(id, FlowState.RUNNING);
+            assertThat(wake(id)).isEqualTo(FlowWakeResult.RECORDED);
+            assertThat(store.checkpoint(next(row, FlowState.COMPENSATING, row.schemaVersion()), owner))
+                    .isEqualTo(FlowWriteResult.ACCEPTED);
+            FlowSnapshot compensating = load(id).orElseThrow();
+
+            assertThat(store.resume(next(compensating, FlowState.RUNNING, compensating.schemaVersion()), owner))
+                    .isEqualTo(FlowWriteResult.CONFLICT);
+
+            assertThat(load(id)).contains(compensating);
+            // A park is the one write that shows a recorded wake, and it writes nothing when it does.
+            assertThat(store.checkpoint(
+                    next(compensating, FlowState.PARKED, compensating.schemaVersion()), owner))
+                    .isEqualTo(FlowWriteResult.WAKE_PENDING);
+        }
+
+        @Test
         @DisplayName("takes only a RUNNING or COMPLETED snapshot")
         void refusesOtherStates() {
             UUID id = UUID.randomUUID();

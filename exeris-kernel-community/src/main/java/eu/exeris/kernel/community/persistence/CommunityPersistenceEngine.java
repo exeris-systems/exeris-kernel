@@ -60,8 +60,7 @@ import java.util.concurrent.atomic.AtomicReference;
 // façade role seen as imports: each PersistenceEngine member brings its SPI type with it.
 @SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.CyclomaticComplexity", "PMD.GodClass",
         "PMD.TooManyMethods"})
-final class CommunityPersistenceEngine
-        implements PersistenceEngine, PhysicalConnectionSource, CommunityDetachedConnectionSource {
+final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalConnectionSource {
 
     /**
      * The migrations run at bootstrap, in order. Hand-maintained rather than discovered: adding a file
@@ -191,7 +190,10 @@ final class CommunityPersistenceEngine
 
     @Override
     public PersistenceConnection openConnection(StorageContext storageContext) {
-        requireOpenForAcquire();
+        if (closed) {
+            throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
+        }
+        firstConnectionOpened.set(true);
         String tenantKey = selectTenantKey(storageContext);
         List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
         ensureSharedInterceptorPresent(storageContext, snapshot);
@@ -208,23 +210,6 @@ final class CommunityPersistenceEngine
         }
 
         return openPhysicalConnection(storageContext, tenantKey, snapshot);
-    }
-
-    @Override
-    public PersistenceConnection openDetached(StorageContext storageContext) {
-        requireOpenForAcquire();
-        String tenantKey = selectTenantKey(storageContext);
-        List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
-        ensureSharedInterceptorPresent(storageContext, snapshot);
-        return openPhysicalConnection(storageContext, tenantKey, snapshot);
-    }
-
-    // Also closes the window for interceptor registration.
-    private void requireOpenForAcquire() {
-        if (closed) {
-            throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
-        }
-        firstConnectionOpened.set(true);
     }
 
     /**

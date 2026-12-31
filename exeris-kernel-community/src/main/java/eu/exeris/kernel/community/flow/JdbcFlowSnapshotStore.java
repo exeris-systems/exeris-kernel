@@ -4,7 +4,6 @@
  */
 package eu.exeris.kernel.community.flow;
 
-import eu.exeris.kernel.community.persistence.CommunityDetachedConnectionSource;
 import eu.exeris.kernel.spi.exceptions.flow.FlowEngineException;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.flow.model.FlowResumableInstance;
@@ -17,7 +16,6 @@ import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
 import eu.exeris.kernel.spi.persistence.PersistenceStatement;
 import eu.exeris.kernel.spi.persistence.QueryResult;
-import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 
 import java.sql.SQLException;
 import java.time.Duration;
@@ -36,14 +34,21 @@ import java.util.function.Function;
  * Durable JDBC implementation of {@link FlowSnapshotStore} backed by the
  * {@code exeris_saga_state} table (see ADR-013, FLOW-103).
  *
- * <h2>SPI-Routed Connection Acquisition (ADR-022, ADR-116)</h2>
- * <p>This implementation acquires connections through a {@link PersistenceEngine} rather than a raw
- * {@code javax.sql.DataSource}. Every operation takes a connection of its own, configured for the
- * system scope ({@link ImmutableStorageContext#GLOBAL}): {@code exeris_saga_state} is one table for
- * all tenants, so a call made while a tenant context or a request-scoped persistence session is bound
- * neither routes to the tenant's schema or database nor joins the request's transaction. With the
- * Community engine that connection comes from {@link CommunityDetachedConnectionSource}; any other
- * engine is asked for {@code openConnection(GLOBAL)}.
+ * <h2>SPI-Routed Connection Acquisition (ADR-022)</h2>
+ * <p>This implementation acquires connections through the {@link PersistenceEngine}
+ * SPI rather than a raw {@code javax.sql.DataSource}. The engine owns request-scoped
+ * session reuse, RLS interceptors, and tenant-pool resolution; the snapshot store
+ * itself is a pure SPI consumer. Every operation calls {@link PersistenceEngine#openConnection()},
+ * so it follows the context bound on the calling thread and, inside a request, uses the request's
+ * connection.
+ *
+ * <h2>Transactions</h2>
+ * <p>{@code save}, {@code claim}, {@code checkpoint}, {@code resume}, {@code release} and
+ * {@code signalWake} run in a transaction the store begins and ends. On a connection that already
+ * carries one, beginning it is refused ({@code 25001}) before any statement runs, and that
+ * transaction is neither committed nor rolled back. The other operations issue their statements on
+ * the connection as it is: inside a caller's transaction they commit or roll back with it, and a
+ * {@code create} that finds the row present leaves a PostgreSQL transaction aborted.
  *
  * <h2>Durable execution (ADR-116)</h2>
  * <p>Implements every lease operation of {@link FlowSnapshotStore}. Leases are written and compared
@@ -68,8 +73,10 @@ import java.util.function.Function;
  * reason — H2 does not support native {@code INT[]} columns.
  *
  * <h2>Thread Safety</h2>
- * <p>This class is thread-safe by virtue of using a connection of its own per call: no connection
- * is shared across invocations.
+ * <p>This class is thread-safe by virtue of using a fresh SPI connection per call.
+ * The contract assumes {@code engine.openConnection()} returns either a fresh
+ * physical connection or a request-scoped session-box wrapper; callers MUST NOT
+ * share a single physical connection across concurrent invocations.
  *
  * <h2>Hot-path Discipline (ADR-013 §7)</h2>
  * <ul>
@@ -263,11 +270,10 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     /**
      * Verifies that {@code exeris_saga_state} can be queried with every column this store reads.
      *
-     * <p>Runs a row-less {@code SELECT} on a system-scope connection from the
-     * {@link PersistenceEngine}, so the unqualified table name resolves through the same schema or
-     * {@code search_path} as every other statement of this store, and no DDL or catalog right is
-     * needed. Only when that fails for an undefined column is each column asked for on its own, to
-     * name the missing ones.
+     * <p>Runs a row-less {@code SELECT} on a connection from the {@link PersistenceEngine}, so the
+     * unqualified table name resolves through the connection's schema or {@code search_path} as the
+     * store's statements do, and no DDL or catalog right is needed. Only when that fails for an
+     * undefined column is each column asked for on its own, to name the missing ones.
      *
      * @throws FlowEngineException ({@code EX-FLOW-7002}) if the query fails. The message says the
      *         table is not visible only when the database reported an undefined table, which
@@ -302,7 +308,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     }
 
     private void probe(String sql) {
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(sql);
              QueryResult result = stmt.executeQuery()) {
             result.next();
@@ -340,13 +346,6 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
         return "?" + ", ?".repeat(count - 1);
     }
 
-    private PersistenceConnection openSystemConnection() {
-        if (engine instanceof CommunityDetachedConnectionSource source) {
-            return source.openDetached(ImmutableStorageContext.GLOBAL);
-        }
-        return engine.openConnection(ImmutableStorageContext.GLOBAL);
-    }
-
     // The two-step UPSERT (UPDATE-CAS → distinguish absent vs stale → INSERT) plus
     // commit/rollback ladder yields ~7 decision points; splitting further fragments
     // the transactional boundary that ADR-013 §5 hangs the OCC contract on. The class-level
@@ -381,7 +380,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     @SuppressWarnings("PMD.ExceptionAsFlowControl")
     public void save(FlowSnapshot snapshot) {
         Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
-        try (PersistenceConnection conn = openSystemConnection()) {
+        try (PersistenceConnection conn = engine.openConnection()) {
             conn.beginTransaction();
             try {
                 long affected = tryOptimisticUpdate(conn, snapshot);
@@ -486,7 +485,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      */
     @Override
     public Optional<FlowSnapshot> load(long instanceIdMost, long instanceIdLeast) {
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(SQL_SELECT_BY_PK)) {
             stmt.bindLong(0, instanceIdMost);
             stmt.bindLong(1, instanceIdLeast);
@@ -510,7 +509,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      */
     @Override
     public void delete(long instanceIdMost, long instanceIdLeast) {
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(SQL_DELETE)) {
             stmt.bindLong(0, instanceIdMost);
             stmt.bindLong(1, instanceIdLeast);
@@ -530,7 +529,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      */
     @Override
     public boolean exists(long instanceIdMost, long instanceIdLeast) {
-        try (PersistenceConnection conn = openSystemConnection()) {
+        try (PersistenceConnection conn = engine.openConnection()) {
             return existsInTransaction(conn, instanceIdMost, instanceIdLeast);
         } catch (PersistenceProviderException ppe) {
             throw new FlowEngineException("Failed to query snapshot existence", ppe);
@@ -546,7 +545,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
      */
     @Override
     public List<FlowSnapshot> listParked() {
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(SQL_LIST_PARKED);
              QueryResult result = stmt.executeQuery()) {
             List<FlowSnapshot> parked = new ArrayList<>();
@@ -616,7 +615,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
         Objects.requireNonNull(snapshot, SNAPSHOT_ARG);
         Objects.requireNonNull(ownerId, OWNER_ARG);
         double leaseSeconds = seconds(leaseDuration);
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(SQL_CREATE)) {
             int next = bindRow(stmt, snapshot);
             stmt.bindString(next, ownerId.toString());
@@ -730,7 +729,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
     }
 
     // One transaction per row (autocommit), so a batch never holds one row lock while waiting on
-    // another.
+    // another. A caller that already holds a transaction on the connection gets one for the batch.
     @Override
     public Set<UUID> renew(UUID ownerId, Duration leaseDuration, Collection<UUID> instanceIds) {
         Objects.requireNonNull(ownerId, OWNER_ARG);
@@ -740,7 +739,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
         if (instanceIds.isEmpty()) {
             return Set.of();
         }
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(SQL_RENEW)) {
             for (UUID instanceId : instanceIds) {
                 stmt.bindDouble(0, leaseSeconds);
@@ -800,7 +799,7 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
             return List.of();
         }
         String sql = listResumableSql(names.size(), after.isPresent());
-        try (PersistenceConnection conn = openSystemConnection();
+        try (PersistenceConnection conn = engine.openConnection();
              PersistenceStatement stmt = conn.prepare(sql)) {
             int next = 0;
             for (String name : names) {
@@ -845,8 +844,10 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
                 + " ORDER BY instance_id_most, instance_id_least LIMIT ?";
     }
 
+    // beginTransaction stays outside the inner try: where it is refused, the transaction on the
+    // connection belongs to the caller and the rollback below must not reach it.
     private <T> T inTransaction(String operation, Function<PersistenceConnection, T> work) {
-        try (PersistenceConnection conn = openSystemConnection()) {
+        try (PersistenceConnection conn = engine.openConnection()) {
             conn.beginTransaction();
             boolean committed = false;
             try {
