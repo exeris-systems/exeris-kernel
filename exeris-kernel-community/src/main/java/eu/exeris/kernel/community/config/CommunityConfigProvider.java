@@ -5,6 +5,7 @@
 package eu.exeris.kernel.community.config;
 
 import eu.exeris.kernel.spi.config.ConfigProvider;
+import eu.exeris.kernel.spi.config.InboundTracePolicy;
 import eu.exeris.kernel.spi.config.KernelProfile;
 
 import java.util.Locale;
@@ -33,6 +34,13 @@ import java.util.function.Supplier;
  * <h2>Zero External Dependencies</h2>
  * <p>L0 mandate: no SLF4J, no Jackson, no external libraries. Uses only JDK APIs.
  * Logging is via {@link System.Logger} (JEP 264).
+ *
+ * <h2>Invalid Values</h2>
+ * <p>An unparseable integer or long is logged and replaced by the compiled default.
+ * {@code telemetry.traceSamplingRatio} and {@code telemetry.inboundTracePolicy} have no such
+ * fallback: a value they cannot take makes {@link #kernelSettings()} throw
+ * {@link ConfigProvider.ConfigProviderException}, which fails the boot. A blank value counts as
+ * unset for every key.
  *
  * <h2>Hot-Reload</h2>
  * <p>Community tier: {@link #watch(String, String, Consumer)} is a no-op.
@@ -68,6 +76,10 @@ public final class CommunityConfigProvider implements ConfigProvider {
      *
      * <p>Returns an {@link AtomicReference}-backed supplier that computes
      * {@link KernelSettings} exactly once via CAS.
+     *
+     * <p>The supplier throws {@link ConfigProvider.ConfigProviderException} with
+     * {@code EX-CFG-1002} for a sampling ratio that is not a number in {@code [0.0, 1.0]} and for
+     * an unknown inbound trace policy.
      */
     @Override
     public Supplier<KernelSettings> kernelSettings() {
@@ -285,6 +297,12 @@ public final class CommunityConfigProvider implements ConfigProvider {
                         defaults.telemetry().nodeId()));
         String region   = resolveRaw("telemetry.region")
                 .orElse(defaults.telemetry().region());
+        double samplingRatio = resolveRaw(CommunityTraceSettings.SAMPLING_RATIO_KEY)
+                .map(CommunityTraceSettings::samplingRatio)
+                .orElse(defaults.telemetry().traceSamplingRatio());
+        InboundTracePolicy inboundPolicy = resolveRaw(CommunityTraceSettings.INBOUND_POLICY_KEY)
+                .map(CommunityTraceSettings::inboundPolicy)
+                .orElse(defaults.telemetry().inboundTracePolicy());
 
         // Persistence — use defaults (no DB URL required at compile time)
         String jdbcUrl  = resolveRaw("persistence.jdbcUrl")
@@ -305,7 +323,7 @@ public final class CommunityConfigProvider implements ConfigProvider {
                 memoryMb,
                 new NetworkSettings(port, bufferSize, nativeTransportPreferred, reactors, quic),
                 new PersistenceSettings(jdbcUrl, user, pass, maxPool, migrate),
-                new TelemetrySettings(jfr, metrics, tracing, nodeId, region)
+                new TelemetrySettings(jfr, metrics, tracing, nodeId, region, samplingRatio, inboundPolicy)
         );
     }
 

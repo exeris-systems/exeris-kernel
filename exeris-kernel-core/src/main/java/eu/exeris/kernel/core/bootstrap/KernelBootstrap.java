@@ -176,8 +176,8 @@ public final class KernelBootstrap {
      *
      * @param kernelMain the top-level kernel runnable (your application entry point)
      * @throws IllegalStateException if this instance is already booting
-     * @throws BootstrapException if config resolution or subsystem boot fails, or the JVM is already
-     *                            shutting down
+     * @throws BootstrapException if no {@link ConfigProvider} is found, subsystem boot fails, or the JVM
+     *                            is already shutting down
      * @throws ContractBreachException if the Phase 0 contract gate refuses the boot, before any subsystem
      *                                 is initialized,
      *                                 with {@code EX-LIC-0001} (a manifest that cannot be read or fails the
@@ -187,7 +187,9 @@ public final class KernelBootstrap {
      *                                 environment breach), {@code EX-LIC-0005} (a production class with a
      *                                 declared requirement and no manifest) or {@code EX-LIC-0008} (an
      *                                 {@code EntitlementRequirement} that breaks its contract)
-     * @throws ConfigProvider.ConfigProviderException with {@code EX-CFG-1002} if the {@code environment}
+     * @throws ConfigProvider.ConfigProviderException unwrapped, before any subsystem is initialized: the
+     *                                 {@code ConfigProvider} refuses a setting while resolving its
+     *                                 settings, or, with {@code EX-CFG-1002}, the {@code environment}
      *                                 configuration key names none of the six environment classes
      */
     public void boot(Runnable kernelMain) throws BootstrapException {
@@ -210,7 +212,9 @@ public final class KernelBootstrap {
      * are unbound inside {@code inspector}.
      *
      * @param inspector the read-only introspection runnable
-     * @throws BootstrapException if config resolution or topology resolution fails
+     * @throws BootstrapException if no {@link ConfigProvider} is found or topology resolution fails
+     * @throws ConfigProvider.ConfigProviderException unwrapped, if the {@code ConfigProvider} refuses a
+     *                                 setting while resolving its settings
      */
     public void inspect(Runnable inspector) throws BootstrapException {
         runKernel(false, inspector);

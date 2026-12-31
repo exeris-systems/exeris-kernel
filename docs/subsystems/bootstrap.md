@@ -432,7 +432,10 @@ wrapping `SubsystemOrchestrator.BootstrapException` (a `VirtualMachineError` rea
 `KernelBootstrap.BootstrapException` whose message cites `EX-CFG-0001`. A refusal by the contract gate
 reaches it unwrapped, as `ContractBreachException` with an `EX-LIC-` code (see
 [exceptions.md](exceptions.md)), and is raised before the orchestrator exists: no subsystem was initialized,
-so none is stopped, and no health state is recorded. The kernel never exits the JVM; the launcher decides
+so none is stopped, and no health state is recorded. A setting the `ConfigProvider` refuses while resolving its
+settings (`EX-CFG-1002` for `telemetry.traceSamplingRatio` or `telemetry.inboundTracePolicy`, see
+[config.md](config.md)) also reaches the caller unwrapped, as `ConfigProvider.ConfigProviderException`, from
+both `boot()` and `inspect()`, before the orchestrator exists. The kernel never exits the JVM; the launcher decides
 what a refused boot does to the process.
 
 ---

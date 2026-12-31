@@ -57,11 +57,12 @@ It initializes before any other subsystem (including Memory) and provides:
   slab allocations based on detected CPU cache line widths (L1/L2), eliminating false sharing without
   manual tuning.~~ **Not implemented.** No CPU cache-line-width detection and no config-driven slab
   sizing on that basis exists anywhere in `exeris-kernel-spi`, `-core` or `-community`.
-- **Deterministic T-Minus 0 — wired for one key only:** `ConfigProviderException`
+- **Deterministic T-Minus 0 — wired for three keys only:** `ConfigProviderException`
   ships typed factories for exactly this (`missingProperty()` → `EX-CFG-1001`, `typeMismatch()` →
   `EX-CFG-1002`), and `Dynamic.required()` is declared on every `@Dynamic` field for the same intent.
-  Only `typeMismatch()` has a live call site: `ContractBootstrapStep` raises `EX-CFG-1002` when the
-  `environment` key names none of the six environment classes. Grepping the whole repository for
+  `EX-CFG-1002` is raised for three keys: by `ContractBootstrapStep` when the `environment` key names
+  none of the six environment classes, and by `CommunityConfigProvider` when
+  `telemetry.traceSamplingRatio` or `telemetry.inboundTracePolicy` holds a value it cannot take. Grepping the whole repository for
   `missingProperty(` and `EX_CFG_1001` turns up no call site outside `ConfigProvider.java` itself (and
   the error-code / mapper-registry tests, which exercise the codes generically, not through a real
   missing-key path); `.required()` is never read anywhere. Nothing aborts bootstrap through this
@@ -76,8 +77,9 @@ It initializes before any other subsystem (including Memory) and provides:
   redacted or truncated by the caller before emission. Raw secrets, credentials, or tokens must never reach the
   binary telemetry dump. See `KernelErrorCodes.EX_CFG_1002` for the canonical enforcement comment — this
   redaction logic (a private `sanitizeConfigValue` helper inside `ConfigProviderException`) is real and
-  runs whenever `typeMismatch(...)` is called; its only live caller is the `environment` check named in the
-  point above.
+  runs whenever `typeMismatch(...)` is called, which the three checks named in the point above all do for
+  their `rawArgs`. The exception message of the two `telemetry.*` checks also names the value as written;
+  neither key holds a secret.
 
 ---
 
@@ -123,7 +125,7 @@ A file change triggers an atomic state reload in Core without a JVM restart — 
 > `super(errorCode, message, cause, rawArgs)` call with no statements ahead of it, and no class in
 > the config subsystem performs pre-`super()` validation of any kind. Combined with the
 > "Deterministic T-Minus 0" finding above (nothing throws `EX-CFG-1001`, and `EX-CFG-1002` is thrown
-> only for a malformed `environment`), this whole subsection describes an intended validation strategy that
+> for three keys only), this whole subsection describes an intended validation strategy that
 > was never built, not a delivered mechanism. Left here as a record of intent rather than deleted
 > outright — a future implementation of the required-key check above is the natural place to either
 > build this or drop the idea.
@@ -160,7 +162,7 @@ A file change triggers an atomic state reload in Core without a JVM restart — 
 | Code          | Meaning                | Action                             | Security Contract                                               |
 |:--------------|:-----------------------|:-----------------------------------|:----------------------------------------------------------------|
 | `EX-CFG-1001` | Missing Property       | Fatal halt (`FAIL_FAST`) at T‑0    | Log missing key name only — value cannot exist                  |
-| `EX-CFG-1002` | Type Mismatch          | Fatal halt (`FAIL_FAST`) at T‑0    | ⚠️ **REDACTED** — `actualValue` never enters logs (CWE-532)     |
+| `EX-CFG-1002` | Type Mismatch          | Fatal halt (`FAIL_FAST`) at T‑0    | ⚠️ **REDACTED** — `rawArgs` holds a sanitized `actualValue` (CWE-532) |
 | `EX-CFG-1003` | Hot-Reload Read Error  | Warn; keep last known stable state | Trace OS file-lock contention — no value in scope               |
 | `EX-CFG-1004` | Immutable Reload Refused | Refuse; keep sealed boot value; audit | Log file + key name only — value never enters telemetry      |
 
@@ -169,10 +171,11 @@ A file change triggers an atomic state reload in Core without a JVM restart — 
 it is a strict caller contract. See `KernelErrorCodes.EX_CFG_1002` Javadoc for the canonical CWE-532 enforcement
 comment.
 
-> **`EX-CFG-1001` is defined and ready, not yet thrown; `EX-CFG-1002` is thrown for one key.** As detailed
+> **`EX-CFG-1001` is defined and ready, not yet thrown; `EX-CFG-1002` is thrown for three keys.** As detailed
 > under "Deterministic T-Minus 0" above, no call site in this repository constructs a
-> `ConfigProviderException` with `EX-CFG-1001`, and the only one that constructs it with `EX-CFG-1002` is
-> `ContractBootstrapStep`, for the `environment` key. The "Fatal halt at T-0" rows describe the contract a
+> `ConfigProviderException` with `EX-CFG-1001`, and those that construct it with `EX-CFG-1002` are
+> `ContractBootstrapStep`, for the `environment` key, and `CommunityConfigProvider`, for
+> `telemetry.traceSamplingRatio` and `telemetry.inboundTracePolicy`. The "Fatal halt at T-0" rows describe the contract a
 > caller gets by using the typed factory, not something this kernel does on its own for any other key.
 > `EX-CFG-1003` and `EX-CFG-1004` are real: both are emitted by `DynamicConfigFileWatcher`.
 
@@ -339,6 +342,8 @@ not listed here.
 | `telemetry.tracingEnabled`                         | `boolean` | `false`             | ❌ IMMUTABLE | ✅ WIRED    | Enable distributed tracing / OTEL (`TelemetrySettings.tracingEnabled`) |
 | `telemetry.nodeId`                                 | `string`  | `local`             | ❌ IMMUTABLE | ✅ WIRED    | Unique kernel instance identifier (`TelemetrySettings.nodeId`) |
 | `telemetry.region`                                 | `string`  | `default`           | ❌ IMMUTABLE | ✅ WIRED    | Deployment region for distributed tracing (`TelemetrySettings.region`) |
+| `telemetry.traceSamplingRatio`                     | `double`  | `1.0`               | ❌ IMMUTABLE | ✅ WIRED    | Share of locally made trace sampling decisions that come out "sampled", `0.0` to `1.0` (`TelemetrySettings.traceSamplingRatio`). A value that is not a number in that range fails the boot with `EX-CFG-1002` |
+| `telemetry.inboundTracePolicy`                     | `enum`    | `CONTINUE`          | ❌ IMMUTABLE | ✅ WIRED    | What is trusted of an inbound caller's trace context: `CONTINUE`, `TRUSTED` or `RESTART`, in any case (`TelemetrySettings.inboundTracePolicy`, ADR-117). Any other value fails the boot with `EX-CFG-1002` |
 | `bootstrap.healthPort`                             | `int`     | `9090`              | ❌ IMMUTABLE | 🔲 planned  | HTTP health probe port — not yet in `KernelSettings`     |
 | `bootstrap.failFast`                               | `boolean` | `true`              | ❌ IMMUTABLE | 🔲 planned  | FAIL_FAST vs DEGRADE on subsystem init failure           |
 | `network.idleTimeoutMillis`                        | `long`    | `30000`             | ✅ DYNAMIC   | 🔲 planned  | Legacy name; nothing reads it. The wired key is `transport.idleTimeoutMillis` |
@@ -530,9 +535,10 @@ the old or new value itself. In regulated environments, this event stream is the
   mismatch detection (`EX-CFG-1002`) with redacted `actualValue` — verified that raw value is NOT
   present.~~ **No test exercises either factory directly.** A repository-wide grep for `missingProperty(`
   and `typeMismatch(` in test sources turns up no call: nothing asserts the `rawArgs` layout of either
-  code or the redaction in `sanitizeConfigValue`. The one test that reaches `typeMismatch(` is
-  `ContractBootstrapStepTest`, which asserts that an `environment` value naming no environment class
-  fails with `EX-CFG-1002`. The missing `EX-CFG-1001` coverage is the same gap as the missing call site
+  code or the redaction in `sanitizeConfigValue`. The tests that reach `typeMismatch(` do so through its
+  callers: `ContractBootstrapStepTest` asserts that an `environment` value naming no environment class
+  fails with `EX-CFG-1002`, and `CommunityConfigProviderTest` asserts the same code for the two
+  `telemetry.*` trace keys. The missing `EX-CFG-1001` coverage is the same gap as the missing call site
   noted above; the two are one finding, not two.
 
 ### Integration Tests
@@ -553,8 +559,8 @@ the old or new value itself. In regulated environments, this event stream is the
 > banned parsers, the raw `watch()` no-op contract on the per-tier provider in isolation).
 > `AbstractDynamicConfigRegistryTck` (bound by `CoreDynamicConfigRegistryTckTest`) separately covers
 > `KernelConfigRegistry`'s register/fireReload/seal dispatch contract. Neither exercises EX-CFG-1001 or
-> EX-CFG-1002; the only live-path coverage of EX-CFG-1001/1002 is `ContractBootstrapStepTest`
-> (`EX-CFG-1002` for `environment`). `DynamicConfigFileWatcherTest` drives a real file change and asserts the
+> EX-CFG-1002; the live-path coverage of EX-CFG-1002 is `ContractBootstrapStepTest` (`environment`) and
+> `CommunityConfigProviderTest` (the two `telemetry.*` trace keys), and EX-CFG-1001 has none. `DynamicConfigFileWatcherTest` drives a real file change and asserts the
 > EX-CFG-1004 refusal event. Full end-to-end TCK coverage (a bound provider driving a real file change through `KernelBootstrap`) is still pending.
 
 ---

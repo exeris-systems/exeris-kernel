@@ -56,6 +56,25 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
+
+This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a
+`ConfigProvider` implementation that wants to honour the two new keys.
+
+1. **Add the two components to record patterns.** A pattern over `TelemetrySettings` names seven
+   components: `jfrEnabled`, `metricsEnabled`, `tracingEnabled`, `nodeId`, `region`,
+   `traceSamplingRatio`, `inboundTracePolicy`.
+2. **Construction needs no change.** `new TelemetrySettings(jfr, metrics, tracing, nodeId, region)`
+   samples every locally decided trace (`1.0`) under `InboundTracePolicy.CONTINUE`. A provider of its
+   own that reads `telemetry.traceSamplingRatio` and `telemetry.inboundTracePolicy` passes both to the
+   seven-argument constructor, which refuses a ratio outside `[0.0, 1.0]` and a `null` policy.
+3. **Check an existing deployment for the two key names.** With `CommunityConfigProvider`, a set
+   `telemetry.traceSamplingRatio` that is not a number in `[0.0, 1.0]`, or a set
+   `telemetry.inboundTracePolicy` other than `CONTINUE`, `TRUSTED` or `RESTART`, fails the boot with
+   `EX-CFG-1002`.
+
+---
+
 ## 0.13.1 → 0.13.2 — Kafka engine: `close()` is terminal and `stop()` waits for the consumer loop
 
 This is the step for an application that uses `exeris-kernel-community-kafka` and stops or closes the

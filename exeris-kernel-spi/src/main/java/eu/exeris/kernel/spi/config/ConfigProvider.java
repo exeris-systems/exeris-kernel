@@ -11,6 +11,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -533,10 +534,14 @@ public interface ConfigProvider {
      *
      * <p><b>Reserved knobs.</b> {@code tracingEnabled} and {@code region} are <em>dormant</em>:
      * they are parsed and carried in config, but the kernel has no distributed-tracing /
-     * OTLP emission path yet — there is no {@code TraceContext} carrier, no OTLP sink, and no
-     * span emission in SPI/Core/Community. They are forward placeholders for the kernel tracing
+     * OTLP emission path yet — there is no OTLP sink and no span emission in
+     * SPI/Core/Community. They are forward placeholders for the kernel tracing
      * milestone tracked in {@code docs/ROADMAP.md} §"Telemetry: OTLP Metrics Export and
      * Distributed Tracing". The only telemetry export implemented is the Prometheus pull sink.
+     *
+     * <p>{@code traceSamplingRatio} and {@code inboundTracePolicy} configure how a kernel samples
+     * traces and what it takes from an inbound caller. Both are validated and carried whether or not
+     * anything reads them.
      *
      * @param jfrEnabled     whether JFR recording is active
      * @param metricsEnabled whether the Prometheus metrics endpoint is active
@@ -545,6 +550,10 @@ public interface ConfigProvider {
      * @param nodeId         unique identifier for this kernel instance
      * @param region         reserved — deployment region intended for distributed tracing labels
      *                       (dormant until the tracing milestone; see the reserved-knobs note above)
+     * @param traceSamplingRatio share of locally made sampling decisions that come out "sampled",
+     *                       from {@code 0.0} (none) to {@code 1.0} (all), both included
+     * @param inboundTracePolicy what is trusted of an inbound caller's trace context; never
+     *                       {@code null}
      */
     @ValueCandidate
     record TelemetrySettings(
@@ -552,12 +561,46 @@ public interface ConfigProvider {
             boolean metricsEnabled,
             boolean tracingEnabled,
             String nodeId,
-            String region
+            String region,
+            double traceSamplingRatio,
+            InboundTracePolicy inboundTracePolicy
     ) {
         /**
+         * Refuses a sampling ratio outside its range and a missing inbound policy.
+         *
+         * @throws IllegalArgumentException if {@code traceSamplingRatio} is not a number or lies
+         *                                  outside {@code [0.0, 1.0]}
+         * @throws NullPointerException     if {@code inboundTracePolicy} is {@code null}
+         */
+        public TelemetrySettings {
+            if (!(traceSamplingRatio >= 0.0d && traceSamplingRatio <= 1.0d)) {
+                throw new IllegalArgumentException(
+                        "traceSamplingRatio must lie in [0.0, 1.0], got " + traceSamplingRatio);
+            }
+            Objects.requireNonNull(inboundTracePolicy, "inboundTracePolicy");
+        }
+
+        /**
+         * Creates a section that samples every locally decided trace
+         * ({@code traceSamplingRatio} {@code 1.0}) under {@link InboundTracePolicy#CONTINUE}.
+         *
+         * @param jfrEnabled     whether JFR recording is active
+         * @param metricsEnabled whether the Prometheus metrics endpoint is active
+         * @param tracingEnabled reserved — see the record's notes
+         * @param nodeId         unique identifier for this kernel instance
+         * @param region         reserved — see the record's notes
+         */
+        public TelemetrySettings(boolean jfrEnabled, boolean metricsEnabled, boolean tracingEnabled,
+                                 String nodeId, String region) {
+            this(jfrEnabled, metricsEnabled, tracingEnabled, nodeId, region,
+                    1.0d, InboundTracePolicy.CONTINUE);
+        }
+
+        /**
          * Creates the compiled fallback section: JFR recording and the Prometheus endpoint on,
-         * the dormant tracing knob off, and placeholder {@code "local"} / {@code "default"}
-         * identifiers.
+         * the dormant tracing knob off, placeholder {@code "local"} / {@code "default"}
+         * identifiers, a sampling ratio of {@code 1.0} and
+         * {@link InboundTracePolicy#CONTINUE}.
          *
          * @return the compiled telemetry defaults; a deployment that runs more than one kernel
          *         instance sets {@code telemetry.nodeId} itself, since the placeholder cannot

@@ -4,7 +4,11 @@
  */
 package eu.exeris.kernel.community.config;
 
+import eu.exeris.kernel.core.bootstrap.KernelBootstrap;
 import eu.exeris.kernel.spi.config.ConfigProvider;
+import eu.exeris.kernel.spi.config.InboundTracePolicy;
+import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +57,8 @@ class CommunityConfigProviderTest {
         System.clearProperty(SYS_PREFIX + "test.long.key");
         System.clearProperty(SYS_PREFIX + "test.long.bad");
         System.clearProperty(SYS_PREFIX + "test.bool.key");
+        System.clearProperty(SYS_PREFIX + "telemetry.traceSamplingRatio");
+        System.clearProperty(SYS_PREFIX + "telemetry.inboundTracePolicy");
     }
 
     // =========================================================================
@@ -244,6 +250,61 @@ class CommunityConfigProviderTest {
                 .doesNotThrowAnyException();
         assertThatThrownBy(() -> provider.watch("/some/path", null, null))
             .isInstanceOf(NullPointerException.class);
+    }
+
+    // =========================================================================
+    // Trace sampling and inbound trust
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Trace settings")
+    class TraceSettings {
+
+        private static final String RATIO = "telemetry.traceSamplingRatio";
+        private static final String POLICY = "telemetry.inboundTracePolicy";
+
+        @Test
+        @DisplayName("set keys reach TelemetrySettings, with padding and any case accepted")
+        void keysAreRead() {
+            System.setProperty(SYS_PREFIX + RATIO, " 0.25 ");
+            System.setProperty(SYS_PREFIX + POLICY, " restart ");
+
+            ConfigProvider.TelemetrySettings telemetry = provider.kernelSettings().get().telemetry();
+
+            assertThat(telemetry.traceSamplingRatio()).isEqualTo(0.25d);
+            assertThat(telemetry.inboundTracePolicy()).isEqualTo(InboundTracePolicy.RESTART);
+        }
+
+        @Test
+        @DisplayName("a ratio or policy that cannot be taken fails bootstrap, naming key and value")
+        void unparseableRatioOrPolicyFailsBootstrap() {
+            assertBootFails(RATIO, "half");
+            assertBootFails(RATIO, "1.5");
+            assertBootFails(RATIO, "-0.1");
+            assertBootFails(RATIO, "NaN");
+            assertBootFails(POLICY, "TRUST_ALL");
+        }
+
+        private static void assertBootFails(String key, String value) {
+            System.setProperty(SYS_PREFIX + key, value);
+            try {
+                KernelBootstrap bootstrap = KernelBootstrap.builder().registerShutdownHook(false).build();
+                assertRefused(() -> bootstrap.inspect(() -> { }), key, value);
+                assertRefused(() -> bootstrap.boot(() -> { }), key, value);
+            } finally {
+                System.clearProperty(SYS_PREFIX + key);
+            }
+        }
+
+        private static void assertRefused(ThrowingCallable start, String key, String value) {
+            assertThatThrownBy(start)
+                    .as("%s=%s", key, value)
+                    .isInstanceOfSatisfying(ConfigProvider.ConfigProviderException.class, ex -> {
+                        assertThat(ex.errorCode()).isEqualTo(KernelErrorCodes.EX_CFG_1002);
+                        assertThat(ex.getMessage()).contains("'" + key + "'", "'" + value + "'");
+                        assertThat(ex.rawArgs()).contains(key, value);
+                    });
+        }
     }
 
     // =========================================================================
