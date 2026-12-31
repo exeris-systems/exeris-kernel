@@ -8,6 +8,7 @@ import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -69,6 +70,25 @@ class CommunityFlowSchemaBootTest {
     }
 
     @Test
+    @DisplayName("table without the later columns: the boot fails, naming them and persistence.runMigrations")
+    void failsWhenColumnsAreMissing() throws Exception {
+        String url = h2Url("flow_old_columns");
+        FlowSchemaBoot.boot(url + ";MODE=PostgreSQL", "sa", "",
+                Map.of("exeris.flow.persistenceEnabled", "true",
+                        "exeris.persistence.runMigrations", "true"), () -> { });
+        try (Connection connection = DriverManager.getConnection(url + ";MODE=PostgreSQL", "sa", "");
+             Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE exeris_saga_state DROP COLUMN trace_state");
+            statement.execute("ALTER TABLE exeris_saga_state DROP COLUMN wake_pending");
+        }
+
+        assertThatThrownBy(() -> FlowSchemaBoot.boot(url + ";MODE=PostgreSQL", "sa", "",
+                FLOW_PERSISTENCE_ON, () -> { }))
+                .hasStackTraceContaining("lacks the column(s) trace_state, wake_pending")
+                .hasStackTraceContaining("persistence.runMigrations");
+    }
+
+    @Test
     @DisplayName("flow persistence off: an empty database boots")
     void bootsWithoutTheTableWhenFlowPersistenceIsOff() {
         AtomicBoolean booted = new AtomicBoolean();
@@ -83,7 +103,7 @@ class CommunityFlowSchemaBootTest {
     @DisplayName("a connection failure fails the subsystem without reporting a missing table")
     void connectionFailureIsNotReportedAsMissingTable() {
         PersistenceEngine engine = Mockito.mock(PersistenceEngine.class);
-        Mockito.when(engine.openConnection()).thenThrow(PersistenceProviderException.bootstrapFailure(
+        Mockito.when(engine.openConnection(ImmutableStorageContext.GLOBAL)).thenThrow(PersistenceProviderException.bootstrapFailure(
                 "test", "jdbc:h2:mem:unreachable", new SQLException("connection refused", "08001")));
         ConfigProvider config = Mockito.mock(ConfigProvider.class);
         Mockito.when(config.getBoolean("flow.persistenceEnabled")).thenReturn(Optional.of(true));

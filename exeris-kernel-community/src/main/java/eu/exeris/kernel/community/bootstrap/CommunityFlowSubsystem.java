@@ -16,6 +16,7 @@ import eu.exeris.kernel.spi.flow.FlowEngineConfig;
 import eu.exeris.kernel.spi.flow.FlowProvider;
 import eu.exeris.kernel.spi.flow.model.FlowSnapshotStore;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +33,8 @@ import java.util.function.UnaryOperator;
  * {@code KernelProviders.PERSISTENCE_ENGINE} visible, runs only after every subsystem's own
  * {@code initialize()} has already returned (ADR-022 §4). With no engine bound, snapshotting falls
  * back to the heap-resident {@link CommunityFlowSnapshotStore} instead of failing the boot. With an
- * engine bound, {@code initialize()} fails when the snapshot table cannot be queried.
+ * engine bound, {@code initialize()} fails when the snapshot table cannot be queried, or lacks a
+ * column the store reads.
  */
 final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
 
@@ -64,7 +66,8 @@ final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
             snapshotStore = resolveSnapshotStore(config.engineName());
             // The engine has applied any migrations by now: it does so as it is built.
             if (snapshotStore instanceof JdbcFlowSnapshotStore jdbcStore) {
-                jdbcStore.verifySchema();
+                ScopedValue.where(KernelProviders.STORAGE_CONTEXT, ImmutableStorageContext.GLOBAL)
+                        .run(jdbcStore::verifySchema);
             }
         }
         FlowBootstrap.BootstrapResult bootstrap = FlowBootstrap.loadWithProvider(config);

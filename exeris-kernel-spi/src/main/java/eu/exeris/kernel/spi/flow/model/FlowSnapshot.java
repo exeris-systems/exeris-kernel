@@ -4,14 +4,20 @@
  */
 package eu.exeris.kernel.spi.flow.model;
 
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
+import eu.exeris.kernel.spi.security.StorageContext;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
+
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Everything {@link FlowSnapshotStore} needs to reconstruct one flow instance — its identity, where
- * it stopped, and what a rollback would still owe.
+ * it stopped, and what a rollback would still owe, together with the scope, trace and time state
+ * a resumed instance runs under.
  *
  * <p>A snapshot is written on the PARK transition, at the start of compensation, at a terminal
  * transition and at a version migration, and read back to resume an
@@ -58,6 +64,15 @@ import java.util.Optional;
  * @param opaqueState       raw byte payload for implementation-specific state (max 916 bytes)
  * @param schemaVersion     monotonic version for optimistic concurrency control on durable
  *                          stores; {@code >= 1L}; new snapshots use {@link #SCHEMA_VERSION_INITIAL}
+ * @param scope             the isolation scope the instance runs under (ADR-116), or empty when it has
+ *                          none. A context carries a scope when its {@code isolationKey} is non-empty,
+ *                          its strategy is not {@code SHARED}, or it has a {@code sharedScopeKey}; one
+ *                          that carries none is held as empty, and {@code attributes} are dropped
+ * @param dueAt             the wall-clock time before which a parked or retrying instance is not due,
+ *                          or empty when no time is set
+ * @param suspendedAt       when the instance was suspended, or empty when it is not
+ * @param stepAttempts      how many executions of {@code currentStep} have failed so far; {@code >= 0}
+ * @param traceContext      the trace context the instance runs under (ADR-117), or empty
  *
  * @implSpec {@code schemaVersion} is the optimistic-locking discriminator on UPSERT. A durable,
  *           distributed {@link FlowSnapshotStore} MUST advance the on-disk value by one on every
@@ -73,6 +88,8 @@ import java.util.Optional;
  *           identity operations.
  * @since 0.5
  */
+// ExcessiveParameterList: the component list is the persisted shape of one flow instance.
+@SuppressWarnings("PMD.ExcessiveParameterList")
 public record FlowSnapshot(
         long      instanceIdMost,
         long      instanceIdLeast,
@@ -87,7 +104,12 @@ public record FlowSnapshot(
         String[]  compensationStepNames,
         int       stackPointer,
         byte[]    opaqueState,
-        long      schemaVersion
+        long      schemaVersion,
+        Optional<ImmutableStorageContext> scope,
+        Optional<Instant> dueAt,
+        Optional<Instant> suspendedAt,
+        int       stepAttempts,
+        Optional<TraceContext> traceContext
 ) {
 
     /**
@@ -122,8 +144,9 @@ public record FlowSnapshot(
      *
      * @throws NullPointerException     if {@code definitionName}, {@code currentStepName},
      *                                  {@code state}, {@code lastUpdate}, {@code timeout},
-     *                                  {@code compensationStack}, {@code compensationStepNames} or
-     *                                  {@code opaqueState} is {@code null}
+     *                                  {@code compensationStack}, {@code compensationStepNames},
+     *                                  {@code opaqueState}, {@code scope}, {@code dueAt},
+     *                                  {@code suspendedAt} or {@code traceContext} is {@code null}
      * @throws IllegalArgumentException if {@code definitionName} is blank; if
      *                                  {@code definitionVersion} is below {@link #VERSION_ABSENT};
      *                                  if {@code currentStep} is negative; if
@@ -134,7 +157,8 @@ public record FlowSnapshot(
      *                                  the live stack, or carries a {@code null} or blank name below
      *                                  {@code stackPointer}; if {@code opaqueState.length} exceeds
      *                                  {@link #MAX_OPAQUE_STATE_BYTES}; or if {@code schemaVersion}
-     *                                  is below {@link #SCHEMA_VERSION_INITIAL}
+     *                                  is below {@link #SCHEMA_VERSION_INITIAL}; or if
+     *                                  {@code stepAttempts} is negative
      * @apiNote Absence is expressed with empty arrays ({@code new int[0]}, {@code new String[0]},
      *          {@code new byte[0]}) and {@link Optional#empty()}, never with {@code null}. A blank
      *          step name is rejected rather than treated as absent, because it would compare unequal
@@ -199,9 +223,61 @@ public record FlowSnapshot(
             throw new IllegalArgumentException(
                     "schemaVersion must be >= " + SCHEMA_VERSION_INITIAL + ", got: " + schemaVersion);
         }
+        Objects.requireNonNull(scope, "scope must not be null — use Optional.empty() for no scope");
+        Objects.requireNonNull(dueAt, "dueAt must not be null — use Optional.empty()");
+        Objects.requireNonNull(suspendedAt, "suspendedAt must not be null — use Optional.empty()");
+        Objects.requireNonNull(traceContext, "traceContext must not be null — use Optional.empty()");
+        if (stepAttempts < 0) {
+            throw new IllegalArgumentException("stepAttempts must be >= 0, got: " + stepAttempts);
+        }
+        scope = capturedScope(scope);
         compensationStack     = Arrays.copyOf(compensationStack, compensationStack.length);
         compensationStepNames = Arrays.copyOf(compensationStepNames, compensationStepNames.length);
         opaqueState           = Arrays.copyOf(opaqueState, opaqueState.length);
+    }
+
+    /**
+     * Builds a snapshot with no scope, no time state, no failed attempts and no trace context — the
+     * fourteen-component shape of 0.11 to 0.13.
+     *
+     * @param instanceIdMost        most-significant bits of the 128-bit flow instance UUID
+     * @param instanceIdLeast       least-significant bits of the 128-bit flow instance UUID
+     * @param definitionName        name of the {@link FlowDefinition} this instance was compiled from
+     * @param definitionVersion     version of that definition
+     * @param currentStep           zero-based index of the step to resume execution at
+     * @param currentStepName       identity of that step
+     * @param state                 lifecycle state the instance occupied when the snapshot was taken
+     * @param lastUpdate            timestamp of the last state mutation
+     * @param timeout               absolute expiry time of this flow instance
+     * @param compensationStack     plan positions whose compensations must execute in reverse order
+     * @param compensationStepNames identity of the step each live stack entry addressed
+     * @param stackPointer          number of live entries in {@code compensationStack}
+     * @param opaqueState           raw payload for implementation-specific state
+     * @param schemaVersion         monotonic version for optimistic concurrency control
+     * @throws NullPointerException     as the canonical constructor
+     * @throws IllegalArgumentException as the canonical constructor
+     * @since 1.0
+     */
+    public FlowSnapshot(
+            long      instanceIdMost,
+            long      instanceIdLeast,
+            String    definitionName,
+            int       definitionVersion,
+            int       currentStep,
+            Optional<String> currentStepName,
+            FlowState state,
+            Instant   lastUpdate,
+            Instant   timeout,
+            int[]     compensationStack,
+            String[]  compensationStepNames,
+            int       stackPointer,
+            byte[]    opaqueState,
+            long      schemaVersion
+    ) {
+        this(instanceIdMost, instanceIdLeast, definitionName, definitionVersion, currentStep,
+             currentStepName, state, lastUpdate, timeout, compensationStack, compensationStepNames,
+             stackPointer, opaqueState, schemaVersion,
+             Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.empty());
     }
 
     /**
@@ -217,7 +293,7 @@ public record FlowSnapshot(
      *
      * <p><b>What it does not restore.</b> A record's component list is part of its shape, and no
      * overload hides that: record deconstruction patterns and reflection over
-     * {@code RecordComponent[]} observe the full fourteen components regardless of which constructor
+     * {@code RecordComponent[]} observe the full component list regardless of which constructor
      * built the instance.
      *
      * @param instanceIdMost    most-significant bits of the 128-bit flow instance UUID
@@ -354,6 +430,26 @@ public record FlowSnapshot(
         return Arrays.copyOf(opaqueState, opaqueState.length);
     }
 
+    // Attributes are request metadata, not part of a scope, and no store carries them.
+    private static Optional<ImmutableStorageContext> capturedScope(Optional<ImmutableStorageContext> scope) {
+        if (scope.isEmpty()) {
+            return scope;
+        }
+        ImmutableStorageContext context = scope.get();
+        boolean carriesScope = context.isolationKey().filter(key -> !key.isEmpty()).isPresent()
+                || context.strategy() != StorageContext.IsolationStrategy.SHARED
+                || context.sharedScopeKey().isPresent();
+        if (!carriesScope) {
+            return Optional.empty();
+        }
+        if (context.attributes().isEmpty()) {
+            return scope;
+        }
+        return Optional.of(new ImmutableStorageContext(
+                context.isolationKey(), context.strategy(), context.schemaName(),
+                context.dataSourceKey(), context.sharedScopeKey(), Map.of()));
+    }
+
     /**
      * Renders the 128-bit instance UUID as its two hex halves joined by {@code -}, for JFR payloads
      * and diagnostic text.
@@ -389,6 +485,7 @@ public record FlowSnapshot(
                && currentStep      == other.currentStep
                && stackPointer     == other.stackPointer
                && schemaVersion    == other.schemaVersion
+               && stepAttempts     == other.stepAttempts
                && state            == other.state
                && Objects.equals(definitionName, other.definitionName)
                && Objects.equals(currentStepName, other.currentStepName)
@@ -396,7 +493,11 @@ public record FlowSnapshot(
                && Objects.equals(timeout,        other.timeout)
                && Arrays.equals(compensationStack,     other.compensationStack)
                && Arrays.equals(compensationStepNames, other.compensationStepNames)
-               && Arrays.equals(opaqueState,           other.opaqueState);
+               && Arrays.equals(opaqueState,           other.opaqueState)
+               && Objects.equals(scope,        other.scope)
+               && Objects.equals(dueAt,        other.dueAt)
+               && Objects.equals(suspendedAt,  other.suspendedAt)
+               && Objects.equals(traceContext, other.traceContext);
     }
 
     /**
@@ -407,7 +508,8 @@ public record FlowSnapshot(
     public int hashCode() {
         int result = Objects.hash(
                 instanceIdMost, instanceIdLeast, definitionName, definitionVersion,
-                currentStep, currentStepName, state, lastUpdate, timeout, stackPointer, schemaVersion);
+                currentStep, currentStepName, state, lastUpdate, timeout, stackPointer, schemaVersion,
+                scope, dueAt, suspendedAt, stepAttempts, traceContext);
         result = 31 * result + Arrays.hashCode(compensationStack);
         result = 31 * result + Arrays.hashCode(compensationStepNames);
         result = 31 * result + Arrays.hashCode(opaqueState);
@@ -421,6 +523,9 @@ public record FlowSnapshot(
      * <p>{@code opaqueState} is the one component that is application data rather than definition
      * metadata, and this text reaches logs, debuggers and exception messages. The two compensation
      * arrays stay rendered because step positions and step names are both definition metadata.
+     *
+     * <p>A scope renders as its isolation strategy, or {@code none}: its keys name a tenant. The trace
+     * context renders as {@link TraceContext#toString()}, which leaves out {@code tracestate}.
      */
     @Override
     public String toString() {
@@ -443,6 +548,11 @@ public record FlowSnapshot(
                // instance data. Mirrors FlowMigrationState.
                + ", opaqueState=" + opaqueState.length + " bytes"
                + ", schemaVersion=" + schemaVersion
+               + ", scope=" + scope.map(context -> context.strategy().name()).orElse("none")
+               + ", dueAt=" + dueAt.orElse(null)
+               + ", suspendedAt=" + suspendedAt.orElse(null)
+               + ", stepAttempts=" + stepAttempts
+               + ", traceContext=" + traceContext.orElse(null)
                + ']';
     }
 }

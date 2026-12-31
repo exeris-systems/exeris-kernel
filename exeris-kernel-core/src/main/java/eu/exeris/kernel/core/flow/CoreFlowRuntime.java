@@ -769,7 +769,8 @@ final class CoreFlowRuntime { // NOPMD
                 after.parkedStep(), Optional.of(after.parkedStepName()),
                 from.state(), from.lastUpdate(), from.timeout(),
                 after.compensationStack(), after.compensationStepNames(), after.stackPointer(),
-                after.opaqueState(), from.schemaVersion());
+                after.opaqueState(), from.schemaVersion(),
+                from.scope(), from.dueAt(), from.suspendedAt(), from.stepAttempts(), from.traceContext());
     }
 
     private boolean persistMigratedSnapshot(FlowSnapshot migrated) {

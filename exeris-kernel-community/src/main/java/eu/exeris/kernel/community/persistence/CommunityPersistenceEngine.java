@@ -60,7 +60,8 @@ import java.util.concurrent.atomic.AtomicReference;
 // façade role seen as imports: each PersistenceEngine member brings its SPI type with it.
 @SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.CyclomaticComplexity", "PMD.GodClass",
         "PMD.TooManyMethods"})
-final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalConnectionSource {
+final class CommunityPersistenceEngine
+        implements PersistenceEngine, PhysicalConnectionSource, CommunityDetachedConnectionSource {
 
     /**
      * The migrations run at bootstrap, in order. Hand-maintained rather than discovered: adding a file
@@ -75,7 +76,8 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
             "db/migration/V0.11.0__add_saga_step_name.sql",
             "db/migration/V0.11.1__add_saga_definition_version.sql",
             "db/migration/V0.11.2__add_saga_compensation_step_names.sql",
-            "db/migration/V0.13.0__add_event_isolation_ordinal.sql"
+            "db/migration/V0.13.0__add_event_isolation_ordinal.sql",
+            "db/migration/V1.0.0__add_saga_durability.sql"
     );
 
     private static final String ENGINE_CLOSED_MESSAGE = "CommunityPersistenceEngine is closed";
@@ -189,10 +191,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
 
     @Override
     public PersistenceConnection openConnection(StorageContext storageContext) {
-        if (closed) {
-            throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
-        }
-        firstConnectionOpened.set(true);
+        requireOpenForAcquire();
         String tenantKey = selectTenantKey(storageContext);
         List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
         ensureSharedInterceptorPresent(storageContext, snapshot);
@@ -209,6 +208,23 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         }
 
         return openPhysicalConnection(storageContext, tenantKey, snapshot);
+    }
+
+    @Override
+    public PersistenceConnection openDetached(StorageContext storageContext) {
+        requireOpenForAcquire();
+        String tenantKey = selectTenantKey(storageContext);
+        List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
+        ensureSharedInterceptorPresent(storageContext, snapshot);
+        return openPhysicalConnection(storageContext, tenantKey, snapshot);
+    }
+
+    // Also closes the window for interceptor registration.
+    private void requireOpenForAcquire() {
+        if (closed) {
+            throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
+        }
+        firstConnectionOpened.set(true);
     }
 
     /**

@@ -24,6 +24,36 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
+
+This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
+`FlowSnapshot` apart. **The engine does not use the lease operations yet**: the columns are added and
+the store can write them, while the engine saves and restores instances as before.
+
+1. **Stop every 0.13 engine that shares the database, then migrate, then start 1.0.** A 0.13 engine
+   does not know about leases.
+2. **Apply `V1.0.0__add_saga_durability.sql`.** Start once with `persistence.runMigrations=true`,
+   under a role that may `ALTER` `exeris_saga_state` and create indexes on it, or apply
+   `db/migration/V1.0.0__add_saga_durability.sql` from the `exeris-kernel-community` jar yourself.
+   Without it the boot fails, naming the missing columns. Existing rows are not rewritten by hand:
+   they read as having no scope, trace context, timer, attempts or lease.
+3. **Check where tenant-routed rows are.** The JDBC store now reads and writes `exeris_saga_state`
+   through a system-scope connection only. A row 0.13 wrote under a tenant-routed connection
+   (`SEPARATED_SCHEMA` or `DEDICATED`) is in that tenant's schema or database, and 1.0 does not read
+   it there. The table has to exist where the system scope resolves it.
+4. **Check row-level security, if you added any to this table.** The kernel puts none on it. A policy
+   of your own must let the system scope read and write every row.
+5. **Allow one more pooled connection** where `FlowScheduler` is called from a request handler: the
+   store no longer shares the request's connection.
+6. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
+   `suspendedAt`, `stepAttempts`, `traceContext`. Construction needs no change. A store of your own
+   needs none either; it inherits `supportsDurableExecution() == false`. If it wraps another store it
+   inherits `false` until it delegates the new methods.
+7. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
+   `schemaVersion` the second time, or gets `EX-FLOW-7002`.
+
+---
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from
