@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,11 +117,11 @@ public abstract class AbstractPersistenceEngineTck {
      * @return the statement text, without parameters
      */
     protected Optional<String> rowReturningInsertSql(String table, long firstId, int rowCount) {
-        StringBuilder sql = new StringBuilder("INSERT INTO ").append(table).append(" (id) VALUES ");
+        StringJoiner rows = new StringJoiner(", ");
         for (int index = 0; index < rowCount; index++) {
-            sql.append(index == 0 ? "(" : ", (").append(firstId + index).append(')');
+            rows.add("(" + (firstId + index) + ")");
         }
-        return Optional.of(sql.append(" RETURNING id").toString());
+        return Optional.of("INSERT INTO " + table + " (id) VALUES " + rows + " RETURNING id");
     }
 
     /**
