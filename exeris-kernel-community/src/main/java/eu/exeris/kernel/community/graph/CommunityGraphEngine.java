@@ -122,6 +122,9 @@ public final class CommunityGraphEngine implements GraphEngine {
      * statement to run and registration continues. Any other failure is thrown.
      *
      * @param edgeDescriptors edge descriptors to register
+     * @throws eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException
+     *         {@code EX-PERS-5002} if no connection can be acquired, {@code EX-PERS-5003} if a DDL
+     *         statement or a catalog read fails
      */
     @Override
     public void registerEdges(List<GraphEdgeDescriptor> edgeDescriptors) {

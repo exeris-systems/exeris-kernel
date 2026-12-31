@@ -70,7 +70,8 @@ final class CommunityGraphTargetIndex {
      * @param conn    connection that scopes the tables; committed per statement
      * @param dialect SQL/PGQ dialect that builds the DDL
      * @param edges   edge descriptors whose tables to index
-     * @throws PersistenceProviderException if a catalog read or an index build fails
+     * @throws PersistenceProviderException {@code EX-PERS-5003} if a catalog read or an index build
+     *                                      fails
      */
     /* default */ static void ensure(PersistenceConnection conn, CommunityGraphDialect dialect,
                                      List<GraphEdgeDescriptor> edges) {
