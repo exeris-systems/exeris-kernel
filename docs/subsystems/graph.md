@@ -126,7 +126,9 @@ Cypher they delimit a transaction on the graph server; on SQL/PGQ they do nothin
 transaction boundary of its own and takes that of the connection it runs on. That connection can be the
 request's own. If an L1 transaction is open on it, a successful graph write commits or rolls back with that
 transaction, and on PostgreSQL a failed one leaves the transaction able only to roll back: catching the
-exception does not save the L1 write. A caller that needs the two writes to agree must compensate or retry. No kernel code calls the service.
+exception does not save the L1 write. A caller that needs the two writes to agree must compensate or retry.
+
+No kernel code calls the service.
 
 Both the Cypher and SQL/PGQ backends remove the node and its connected edges on `deleteNode`. On
 SQL/PGQ, connected edges in registered edge tables whose descriptor names the deleted node's label on
@@ -165,7 +167,7 @@ fails the call and nothing is deleted.
 |:---------------|:--------------------------|:---------------------------------------------------------------------|
 | `EX-GRPH-5001` | Engine Bootstrap Failure  | `[0] String providerName, [1] String reason`                         |
 | `EX-GRPH-5002` | Query Execution Failure   | `[0] String queryType, [1] String detail`                            |
-| `EX-GRPH-5003` | Dual-Write Sync Failure   | `[0] String edgeType, [1] String detail`                             |
+| `EX-GRPH-5003` | Graph Sync Failure        | `[0] String edgeType, [1] String detail`                             |
 | `EX-GRPH-5004` | Path Not Found            | `[0] long sourceMost, [1] long sourceLeast, [2] long targetMost, [3] long targetLeast` |
 | `EX-GRPH-5005` | Excessive Allocation      | `[0] String driverName, [1] long bytesAllocated, [2] long bytesXfer` — Reserved: declared as `ExcessiveAllocationException` (`eu.exeris.kernel.spi.exceptions.graph.ExcessiveAllocationException`); nothing throws it |
 
