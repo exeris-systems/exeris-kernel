@@ -7,6 +7,7 @@ package eu.exeris.kernel.community.persistence;
 import com.zaxxer.hikari.HikariDataSource;
 import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 import eu.exeris.kernel.spi.security.StorageContext;
+import eu.exeris.kernel.spi.exceptions.ExerisKernelException;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
@@ -31,6 +32,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -192,6 +194,32 @@ class CommunityDedicatedPoolBuildTest {
         }
     }
 
+    @Test
+    @DisplayName("a failed role probe names the datasource key and nothing from the URL")
+    void probeFailureCarriesNoUrl() {
+        Database dedicated = database("probe_failure");
+        dedicated.parameters = "?password=planted-secret";
+        DRIVER.databases.put(dedicated.url(), dedicated);
+        dedicated.probeFailing.set(true);
+        dedicated.gate.countDown();
+        try (CommunityPersistenceEngine engine = engine(Map.of("ds-eu", dedicated))) {
+            engine.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
+
+            Throwable outcome = requests(engine, dedicated("ds-eu"), 1).getFirst().outcome();
+
+            assertThat(outcome).isInstanceOfSatisfying(PersistenceProviderException.class, failure -> {
+                assertThat(failure.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5001);
+                assertThat(failure.rawArgs()).contains("dedicated datasource ds-eu");
+            });
+            for (Throwable link = outcome; link != null; link = link.getCause()) {
+                assertThat(link.toString()).doesNotContain("planted-secret", "jdbc:");
+                if (link instanceof ExerisKernelException kernelFailure) {
+                    assertThat(Arrays.toString(kernelFailure.rawArgs())).doesNotContain("planted-secret", "jdbc:");
+                }
+            }
+        }
+    }
+
     private static void assertRefusal(Throwable outcome) {
         assertThat(outcome).isInstanceOfSatisfying(PersistenceProviderException.class,
                 refusal -> assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5009));
@@ -292,13 +320,15 @@ class CommunityDedicatedPoolBuildTest {
         private final AtomicInteger open = new AtomicInteger();
         private final AtomicBoolean failing = new AtomicBoolean();
         private final AtomicBoolean bypassingPostgres = new AtomicBoolean();
+        private final AtomicBoolean probeFailing = new AtomicBoolean();
+        private String parameters = "";
 
         private Database(String name) {
             this.name = name;
         }
 
         private String url() {
-            return "jdbc:exerisgate:" + name;
+            return "jdbc:exerisgate:" + name + parameters;
         }
     }
 
@@ -337,7 +367,7 @@ class CommunityDedicatedPoolBuildTest {
                 if ("close".equals(method.getName()) && closed.compareAndSet(false, true)) {
                     database.open.decrementAndGet();
                 }
-                if (database.bypassingPostgres.get()) {
+                if (database.bypassingPostgres.get() || database.probeFailing.get()) {
                     if ("getMetaData".equals(method.getName())) {
                         DatabaseMetaData metaData = real.getMetaData();
                         return proxy(DatabaseMetaData.class, (m, called, values) ->
@@ -345,6 +375,9 @@ class CommunityDedicatedPoolBuildTest {
                                         ? "PostgreSQL" : invoke(metaData, called, values));
                     }
                     if ("prepareStatement".equals(method.getName()) && ((String) args[0]).contains("pg_roles")) {
+                        if (database.probeFailing.get()) {
+                            throw new SQLException("the role cannot be read");
+                        }
                         return superuserStatement();
                     }
                 }

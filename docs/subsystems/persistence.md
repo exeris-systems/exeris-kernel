@@ -548,7 +548,9 @@ shed) are covered by the Community admission tests.
 
 **Privacy note for `EX-PERS-5001`:** The `sanitizedConnectionUrl` field MUST have the `user:password@` userinfo
 segment stripped before capture. Emitting raw credentials constitutes a CWE-532 violation. See
-`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment.
+`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment. A failed role probe of a
+dedicated pool puts `dedicated datasource <key>` in that field and no part of the URL, because query
+parameters can carry credentials.
 
 **Lifecycle note for `EX-PERS-5006`:** A connection that triggered this code MUST NOT be returned to the pool.
 The engine must discard it immediately to prevent a poisoned connection from serving future requests.

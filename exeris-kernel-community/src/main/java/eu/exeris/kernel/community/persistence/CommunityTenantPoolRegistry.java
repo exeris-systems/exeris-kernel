@@ -256,7 +256,8 @@ final class CommunityTenantPoolRegistry {
         boolean installed = false;
         try {
             Optional<RlsRoleCheck.RoleAttributes> bypass = roleCheckArmed.getAsBoolean()
-                    ? RlsRoleCheck.probePool(candidate, providerId, dedicatedConfig.connectionUrl())
+                    // A diagnostic names the datasource key, never its URL, which can carry credentials.
+                    ? RlsRoleCheck.probePool(candidate, providerId, "dedicated datasource " + dataSourceKey)
                             .filter(RlsRoleCheck.RoleAttributes::bypasses)
                     : Optional.empty();
             if (bypass.isPresent() && !allowBypassRole) {
