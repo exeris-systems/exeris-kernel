@@ -33,6 +33,11 @@ final class KeyGuard extends KeyDeserializer {
     private static final Set<Class<?>> FLOATS = Set.of(float.class, Float.class);
     private static final Set<Class<?>> DOUBLES = Set.of(double.class, Double.class);
 
+    /** The significant digits of the largest {@code byte}, {@code float} and {@code double}. */
+    private static final int BYTE_DIGITS = 3;
+    private static final int FLOAT_DIGITS = 39;
+    private static final int DOUBLE_DIGITS = 309;
+
     private final KeyDeserializer delegate;
     private final Class<?> target;
 
@@ -79,18 +84,32 @@ final class KeyGuard extends KeyDeserializer {
             return false;
         }
         if (NARROW.contains(target)) {
-            return new BigInteger(key).bitLength() >= Byte.SIZE;
+            return exceedsByte(key);
         }
         return loses(key, FLOATS.contains(target));
     }
 
-    private static boolean loses(String key, boolean narrow) {
+    /* default */ static boolean exceedsByte(String key) {
+        return hasMoreDigitsThan(BYTE_DIGITS, key) || new BigInteger(key).bitLength() >= Byte.SIZE;
+    }
+
+    /* default */ static boolean loses(String key, boolean narrow) {
         if (StrictGuard.isNumber(key) && key.indexOf('.') < 0) {
-            return !NumberGuards.holds(new BigInteger(key), narrow);
+            return hasMoreDigitsThan(narrow ? FLOAT_DIGITS : DOUBLE_DIGITS, key)
+                    || !NumberGuards.holds(new BigInteger(key), narrow);
         }
         double value = Double.parseDouble(key);
         boolean infinite = narrow ? Float.isInfinite((float) value) : Double.isInfinite(value);
         // "Infinity" itself is a value; only digits can overflow into it.
         return infinite && key.chars().anyMatch(Character::isDigit);
+    }
+
+    /** Asked before the key becomes a {@link BigInteger}, whose cost grows with the square of its length. */
+    private static boolean hasMoreDigitsThan(int most, String key) {
+        int start = key.startsWith("-") || key.startsWith("+") ? 1 : 0;
+        while (start < key.length() && key.charAt(start) == '0') {
+            start++;
+        }
+        return key.length() - start > most;
     }
 }
