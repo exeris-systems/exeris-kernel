@@ -46,8 +46,8 @@ class CommunitySeparatedSchemaPreconditionTest {
     @DisplayName("flag off: refused without waiting on an exhausted pool")
     void flagOffRefusesWithoutAcquiring() {
         try (CommunityPersistenceEngine engine = engine(false, false);
-             PersistenceConnection theOnlyOne = engine.openConnection(ImmutableStorageContext.GLOBAL)) {
-            // An acquire would time out as EX-PERS-5002; the refusal is EX-PERS-5006.
+             PersistenceConnection _ = engine.openConnection(ImmutableStorageContext.GLOBAL)) {
+            // The pool holds one connection, and it is taken. An acquire would time out as EX-PERS-5002; the refusal is EX-PERS-5006.
             assertRefused(() -> engine.openConnection(SEPARATED).close(), "persistence.rlsEnabled");
         }
     }

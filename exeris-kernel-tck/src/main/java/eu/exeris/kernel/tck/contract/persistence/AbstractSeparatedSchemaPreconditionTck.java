@@ -47,7 +47,6 @@ public abstract class AbstractSeparatedSchemaPreconditionTck {
 
     /** Creates the contract; subclasses supply the engine via {@link #createEngineWithRlsDisabled()}. */
     public AbstractSeparatedSchemaPreconditionTck() {
-        // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
         super();
     }
 

@@ -81,6 +81,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
     private static final String ENGINE_CLOSED_MESSAGE = "CommunityPersistenceEngine is closed";
     private static final long MIN_CONNECTION_TIMEOUT_MS = 250L;
     private static final Runnable NOOP_ON_CLOSE = () -> { };
+    private static final String NO_ISOLATION_KEY = "[none]";
     private static final String REQUIRED_INTERCEPTOR = "RlsConnectionInterceptor";
     private static final String SCHEMA_REQUIRES_RLS =
             "SEPARATED_SCHEMA strategy requires persistence.rlsEnabled=true: search_path is set only under it";
@@ -305,7 +306,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
                 discardAfterInterceptorFailure(tenantHikari, conn);
                 throw PersistenceProviderException.interceptorInitFailed(
                         interceptor.getClass().getSimpleName(),
-                        storageContext.isolationKey().orElse("[none]"),
+                        storageContext.isolationKey().orElse(NO_ISOLATION_KEY),
                         ex);
             }
         }
@@ -446,7 +447,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
             case DEDICATED -> {
                 String dataSourceKey = storageContext.dataSourceKey()
                         .orElseThrow(() -> PersistenceProviderException.dedicatedDatasourceNotFound(
-                                CommunityPersistenceConstants.PROVIDER_ID, "[none]"));
+                                CommunityPersistenceConstants.PROVIDER_ID, NO_ISOLATION_KEY));
                 if (!config.dedicatedDataSources().containsKey(dataSourceKey)) {
                     throw PersistenceProviderException.dedicatedDatasourceNotFound(
                             CommunityPersistenceConstants.PROVIDER_ID, dataSourceKey);
@@ -473,7 +474,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         if (unmet != null) {
             throw PersistenceProviderException.interceptorInitFailed(
                     REQUIRED_INTERCEPTOR,
-                    storageContext.isolationKey().orElse("[none]"),
+                    storageContext.isolationKey().orElse(NO_ISOLATION_KEY),
                     new IllegalStateException(unmet));
         }
     }

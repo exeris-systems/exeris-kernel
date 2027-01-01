@@ -157,7 +157,7 @@ class CommunityPersistenceEngineLifecycleTest {
     void crossPoolCheckoutReliesOnPoolLimitsOnly() {
         PersistenceConfig config = testConfig(true, 2, 1, 300L, 80L, 16);
         try (CommunityPersistenceEngine engine = new CommunityPersistenceEngine(config);
-             PersistenceConnection shared = withInterceptor(engine).openConnection();
+             PersistenceConnection _ = withInterceptor(engine).openConnection();
              PersistenceConnection tenantA = engine.openConnection(
                      ImmutableStorageContext.separatedSchema("tenant-a", "tenant_a"))) {
 
