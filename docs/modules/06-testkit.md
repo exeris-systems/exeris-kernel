@@ -10,7 +10,7 @@ last-verified: 2026-09-08
 # Module: `exeris-kernel-community-testkit`
 
 **Role:** fixtures that boot the **real** kernel for consumers outside this repository.
-**Depends on:** SPI, Core. Deliberately **not** on `exeris-kernel-community` — see *Provider discovery* below.
+**Depends on:** SPI, Core, and optionally the TCK. Deliberately **not** on `exeris-kernel-community` — see *Provider discovery* below.
 
 ---
 
@@ -203,6 +203,31 @@ the whole fixture family. Two guarantees follow:
 
 Each fixture also refuses a second concurrent `start()` on the same instance, rather than silently
 spawning a second boot thread and leaking the first.
+
+---
+
+## Booting a kernel for a contract suite — `runtime.BootedKernel` (since 1.0)
+
+Some contracts hold only for a kernel the bootstrap assembled. The TCK states them in `AbstractBooted*Tck`
+suites over `AbstractBootedKernelTck`, whose one abstract method is `boot(BootSpec)`. The TCK reaches the
+SPI only and cannot implement it; `BootedKernel.boot(BootSpec)` does, through Core's `KernelBootstrap`:
+
+```java
+class MyBootedSchedulingTckTest extends AbstractBootedSchedulingTck {
+    @Override
+    protected void boot(BootSpec spec) throws Exception {
+        BootedKernel.boot(spec);
+    }
+}
+```
+
+It returns once the kernel has stopped, and throws the boot's failure or the body's own. Unlike a
+fixture it holds `FixtureBootLock` for the whole run, so two such kernels never overlap in one JVM: a
+body must not wait for another thread that boots.
+
+The testkit's dependency on `exeris-kernel-tck` is optional, so a consumer of the fixtures does not
+inherit it. A consumer that binds a booted suite declares `exeris-kernel-tck` at test scope, next to a
+kernel provider.
 
 ---
 

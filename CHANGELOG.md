@@ -45,6 +45,7 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 - **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.
 - **`AbstractDedicatedRoutingTck`** holds an engine to `DEDICATED` routing over a shared and two dedicated databases it tells apart: every factory is abstract and no case is skipped. It covers which database each key reaches, write separation, `EX-PERS-5006` for an unconfigured or absent key, interceptor invocation, the `TransactionalExecutor` path, `connectionAffinity` and `close()`. Community binds it on H2 (default build) and PostgreSQL. `PersistenceEngine` Javadoc now states the routing, refusal and post-`close()` rules the suite asserts.
+- **`AbstractBootedKernelTck` and `AbstractBootedSchedulingTck`**, and `testkit.runtime.BootedKernel`, which boots them. A booted suite judges a kernel `KernelBootstrap` assembled and binds no provider by hand; the scheduling one asserts that both slots are bound, that a job runs under its submitter's tenant and that a stop waits for a run in flight. Community binds it. The testkit gains an optional dependency on `exeris-kernel-tck`.
 
 ## [0.13.2] — 2026-11-18
 
