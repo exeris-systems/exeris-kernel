@@ -174,8 +174,8 @@ refused with `EX-PERS-5003`.
 Community translates `$N` to the JDBC `?` marker at `prepare`. SQL that writes `$1, $2, …` once each
 in ascending order is translated marker for marker and keeps no map; any other numbering carries a
 map from JDBC position to parameter number, and a `bind*` call sets each position of its number. A
-statement that needs the map cannot also carry a `?` parameter marker of its own, and is refused with
-`EX-PERS-5003`; `??`, the PostgreSQL driver's escape for the `?` operator, is not a marker.
+statement with `$N` placeholders cannot also carry a `?` parameter marker, which has no number, and is
+refused with `EX-PERS-5003`; `??`, the PostgreSQL driver's escape for the `?` operator, is not a marker.
 Placeholders inside string literals, quoted identifiers, comments and dollar-quoted bodies are text.
 
 **TCK:** `AbstractPersistenceStatementTck`, bound by Community on H2 (default build) and on

@@ -685,9 +685,11 @@ class JdbcPersistenceConnectionTest {
                 "SELECT $1, $3",
                 "SELECT $1, $1, $3",
                 "SELECT $99999999999999999999",
-                "SELECT $2, $1, ?"
+                "SELECT $2, $1, ?",
+                "SELECT ?, $1",
+                "SELECT $1, ?"
         })
-        @DisplayName("numbering that cannot be mapped is refused with EX-PERS-5003")
+        @DisplayName("numbering that cannot be mapped, or a ? beside $N, is refused with EX-PERS-5003")
         void unmappableNumberingRefused(String sql) {
             assertThatThrownBy(() -> JdbcPersistenceConnection.translateParams(sql))
                     .isInstanceOfSatisfying(PersistenceProviderException.class,

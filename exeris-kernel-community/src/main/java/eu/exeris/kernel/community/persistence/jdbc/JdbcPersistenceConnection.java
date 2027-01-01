@@ -290,7 +290,7 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
      * JDBC {@code ?} placeholders — required for non-PG JDBC drivers (e.g., H2).
      *
      * @throws PersistenceProviderException {@code EX-PERS-5003} if the placeholder numbers leave a
-     *         gap, or if a statement that needs its numbers mapped also carries a {@code ?} marker
+     *         gap, or if a statement with {@code $N} placeholders also carries a {@code ?} marker
      */
     /* default */ static String translateParams(String sql) {
         return sql == null ? null : SqlPlaceholderTranslator.translate(sql).sql();
@@ -353,7 +353,7 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
         private static final String GAP_DETAIL =
                 "the $N placeholders leave a gap: every number from $1 to the highest must appear";
         private static final String MIXED_DETAIL =
-                "a statement whose $N placeholders repeat or are out of order cannot also carry a ? marker";
+                "a statement with $N placeholders cannot also carry a ? marker";
         private static final int INITIAL_PLACEHOLDERS = 8;
         /** Above the parameter limit of any driver, so a longer digit run stays a gap and cannot overflow. */
         private static final int NUMBER_CEILING = 1_000_000;
@@ -449,6 +449,10 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
                     cursor++;
                 }
             }
+            if (ownMarker && placeholders > 0) {
+                // A ? has no number, so the index of a $N beside it would depend on where each stands.
+                throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, MIXED_DETAIL, null);
+            }
             if (inOrder) {
                 return new PlaceholderTranslation(translatedSql.toString(), (int[]) null);
             }
@@ -473,9 +477,6 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
             }
             if (distinct != highest) {
                 throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, GAP_DETAIL, null);
-            }
-            if (ownMarker) {
-                throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, MIXED_DETAIL, null);
             }
             return Arrays.copyOf(numbers, placeholders);
         }
