@@ -76,6 +76,26 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — a row-returning write outside a transaction is committed
+
+A data-modifying statement run through `executeQuery` outside a transaction is now persisted (see
+`CHANGELOG.md`). Steps 1 and 2 are for an application, steps 3 and 4 for an out-of-repo TCK binding.
+
+1. **Run a write that returns many rows inside `executeManaged`.** A standalone one is read into
+   memory in full before the commit, with no bound, so a large `DELETE ... RETURNING *` can fail
+   with `OutOfMemoryError` and leave nothing deleted. Inside a transaction the cursor is kept.
+2. **Do not run a standalone `executeQuery` write while a standalone cursor or `FOR UPDATE` lock is
+   open on the same connection.** The commit releases the locks, and the cursor fails at its next
+   fetch from the server. Wrap such a loop in `executeManaged`.
+3. **`AbstractPersistenceEngineTck`: check the statement hooks against your database.** Override
+   `rowReturningInsertSql` and `rowReturningDeleteSql` if it spells them differently, and return an
+   empty value only if `executeQuery` cannot run such a statement. Override `commitFailingWrite` if
+   it has deferred constraints; its four cases are skipped otherwise.
+4. **`AbstractTransactionalExecutorTck`: a stub engine must commit a standalone `executeUpdate`.**
+   A new case writes inside `query()`, throws, and counts the row.
+
+---
+
 ## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
 
 This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a

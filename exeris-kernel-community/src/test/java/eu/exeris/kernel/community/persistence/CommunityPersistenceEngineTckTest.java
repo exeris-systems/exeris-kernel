@@ -10,6 +10,8 @@ import eu.exeris.kernel.tck.contract.persistence.AbstractPersistenceEngineTck;
 import org.junit.jupiter.api.DisplayName;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.StringJoiner;
 
 /**
  * Community concrete TCK for {@link eu.exeris.kernel.spi.persistence.PersistenceEngine}.
@@ -22,6 +24,21 @@ class CommunityPersistenceEngineTckTest extends AbstractPersistenceEngineTck {
     @Override
     protected PersistenceEngine createEngine() {
         return new CommunityPersistenceProvider().createEngine(testConfig());
+    }
+
+    /** H2 has no {@code RETURNING}; its data change delta tables return the affected rows. */
+    @Override
+    protected Optional<String> rowReturningInsertSql(String table, long firstId, int rowCount) {
+        StringJoiner rows = new StringJoiner(", ");
+        for (int index = 0; index < rowCount; index++) {
+            rows.add("(" + (firstId + index) + ")");
+        }
+        return Optional.of("SELECT id FROM FINAL TABLE (INSERT INTO " + table + " (id) VALUES " + rows + ")");
+    }
+
+    @Override
+    protected Optional<String> rowReturningDeleteSql(String table, long id) {
+        return Optional.of("SELECT id FROM OLD TABLE (DELETE FROM " + table + " WHERE id = " + id + ")");
     }
 
     private static PersistenceConfig testConfig() {

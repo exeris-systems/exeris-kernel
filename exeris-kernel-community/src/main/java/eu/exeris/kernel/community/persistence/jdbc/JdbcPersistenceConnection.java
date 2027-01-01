@@ -34,6 +34,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * and restore baseline after {@link #commit()} / {@link #rollback()}.
  * Closing an open transaction via {@link #close()} triggers a rollback.
  *
+ * <p>Outside an explicit transaction a data-modifying statement is committed before its execute
+ * method returns: {@code executeUpdate} always, {@code executeQuery} when {@link SqlWriteDetector}
+ * recognises the text. A read is not committed, so its cursor stays open.
+ *
  * <h2>The Wall (Open-Core)</h2>
  * <p>No reference to off-heap buffers, io_uring, or any Enterprise class.
  * This is the free-tier implementation — correct, not fast.
@@ -92,7 +96,8 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
         ensureOpen();
         try {
             PreparedStatement preparedStmt = conn.prepareStatement(translateParams(sql));
-            return new JdbcPersistenceStatement(preparedStmt, this::commitStandaloneWriteIfNeeded);
+            return new JdbcPersistenceStatement(
+                    preparedStmt, sql, this::inTransaction, this::commitStandaloneWriteIfNeeded);
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
         }
@@ -102,7 +107,8 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     public QueryResult executeQuery(String sql) {
         ensureOpen();
         try {
-            return JdbcQueryResult.execute(conn, sql);
+            boolean write = !inTransaction && SqlWriteDetector.isWrite(sql);
+            return JdbcQueryResult.execute(conn, sql, write, this::commitStandaloneWriteIfNeeded);
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
         }
@@ -660,7 +666,8 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     /**
      * Community pool baseline is {@code autoCommit=false}. When SPI callers perform a write
      * without opening an explicit transaction, JDBC still requires a manual commit so the
-     * change becomes visible across later pooled connections.
+     * change becomes visible across later pooled connections. {@link #close()} rolls back, so
+     * a write that is not committed here is lost.
      */
     private void commitStandaloneWriteIfNeeded() throws SQLException {
         if (inTransaction) {
