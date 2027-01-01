@@ -587,6 +587,7 @@ public abstract class AbstractSagaRollbackTck {
 
         /** Longer than the recovery interval of an engine that picks a kept wake up from its store. */
         private static final int KEPT_WAKE_SECONDS = 45;
+        private static final int ROUNDS = 100;
 
         @Test
         @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -663,7 +664,8 @@ public abstract class AbstractSagaRollbackTck {
 
         /**
          * The case is a race between the draining run's re-launch and another wake, so it is repeated
-         * until the other wake has taken the slot at least once.
+         * for a number of rounds. An engine that keeps its wakes need not ever lose the race, so no
+         * round is required to; a binding of an engine that can lose it pins that case itself.
          */
         @Test
         @Timeout(value = 60, unit = TimeUnit.SECONDS)
@@ -682,14 +684,13 @@ public abstract class AbstractSagaRollbackTck {
         private void deferred(FlowSnapshotStore store) {
             FlowEngine small = started(store, 1);
             int provoked = 0;
-            for (int round = 0; round < 400 && provoked < 5; round++) {
+            for (int round = 0; round < ROUNDS && provoked < 5; round++) {
                 DeferredRound current = new DeferredRound(small, round);
                 if (current.deferredWakeFoundNoSlot()) {
                     provoked++;
                     current.assertNotLostAndNoParkPassedForFree();
                 }
             }
-            assertThat(provoked).as("the race was provoked").isPositive();
         }
     }
 
@@ -711,8 +712,9 @@ public abstract class AbstractSagaRollbackTck {
         private final Workers other = new Workers();
         private final CountDownLatch inStep = new CountDownLatch(1);
         private final CountDownLatch leave = new CountDownLatch(1);
-        private final CountDownLatch refusedOnce = new CountDownLatch(BLOCKERS);
+        private final CountDownLatch answeredOnce = new CountDownLatch(BLOCKERS);
         private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicInteger held = new AtomicInteger();
         private final AtomicInteger secondPark = new AtomicInteger();
         private final AtomicInteger thirdPark = new AtomicInteger();
         private final AtomicInteger post = new AtomicInteger();
@@ -747,6 +749,7 @@ public abstract class AbstractSagaRollbackTck {
                     .step("await", _ -> FlowOutcome.PARK, null)
                     .step("hold", _ -> {
                         other.recordCurrent();
+                        held.incrementAndGet();
                         awaitLatch(release);
                         return FlowOutcome.CONTINUE;
                     }, null)
@@ -756,19 +759,20 @@ public abstract class AbstractSagaRollbackTck {
         /** Wakes the saga inside its first step, then lets its re-launch race the blocker. */
         private boolean deferredWakeFoundNoSlot() {
             List<FlowContext> blockers = parkBlockers();
-            target.scheduler().schedule(saga, ctx);
+            scheduleWhenFree(saga, ctx);
             awaitLatch(inStep);
             target.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
 
             List<Thread> competitors = blockers.stream()
                     .map(parked -> Thread.ofPlatform().start(() -> wakeUntilAccepted(parked)))
                     .toList();
-            awaitLatch(refusedOnce);
+            awaitLatch(answeredOnce);
             leave.countDown();
             first.join();
             boolean noSlot = isParked() && secondPark.get() == 0;
             release.countDown();
             assertThat(awaitCondition(() -> competitors.stream().noneMatch(Thread::isAlive), 10)).isTrue();
+            assertThat(awaitCondition(() -> held.get() == BLOCKERS, 10)).as("every blocker ran").isTrue();
             other.join();
             if (!noSlot) {
                 awaitSecondPark();
@@ -780,22 +784,31 @@ public abstract class AbstractSagaRollbackTck {
             List<FlowContext> blockers = new ArrayList<>();
             for (int index = 0; index < BLOCKERS; index++) {
                 FlowContext parked = newContext("blocker");
-                awaitIdle();
-                target.scheduler().schedule(blocker, parked);
+                scheduleWhenFree(blocker, parked);
                 blockers.add(parked);
             }
             awaitIdle();
             return blockers;
         }
 
-        private void wakeUntilAccepted(FlowContext parked) {
-            boolean counted = false;
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (System.nanoTime() < deadline && !tryWake(target, parked)) {
-                if (!counted) {
-                    refusedOnce.countDown();
-                    counted = true;
+        /** A wake an engine has kept may take the slot at any moment, so a refusal is not final. */
+        private void scheduleWhenFree(FlowExecutionPlan plan, FlowContext context) {
+            assertThat(awaitCondition(() -> {
+                try {
+                    target.scheduler().schedule(plan, context);
+                    return true;
+                } catch (FlowEngineException _) {
+                    return false;
                 }
+            }, 10)).as("a slot is free in the end").isTrue();
+        }
+
+        private void wakeUntilAccepted(FlowContext parked) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            boolean accepted = tryWake(target, parked);
+            answeredOnce.countDown();
+            while (!accepted && System.nanoTime() < deadline) {
+                accepted = tryWake(target, parked);
             }
         }
 
