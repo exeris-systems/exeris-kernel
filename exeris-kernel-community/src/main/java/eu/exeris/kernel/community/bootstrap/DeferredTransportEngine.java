@@ -78,6 +78,9 @@ final class DeferredTransportEngine implements TransportEngine {
         TransportEngine engine = delegate.get();
         if (engine == null) {
             engine = provider.createEngine(config);
+            // Published at once: close() has to reach this engine when a handler is refused or start()
+            // throws, and a stream accepted during start() may ask the engine for its state.
+            delegate.set(engine);
             // Bound, or createEngine would have refused.
             allocator.set(KernelProviders.MEMORY_ALLOCATOR.get());
             StreamHandler streams = streamHandler.get();
@@ -88,9 +91,6 @@ final class DeferredTransportEngine implements TransportEngine {
             if (connections != null) {
                 engine.setConnectionHandler(connections);
             }
-            // Published before start(): a stream accepted during start() may ask the engine for its state,
-            // and the close() the subsystem makes when start() throws has to reach this engine.
-            delegate.set(engine);
         }
         engine.start();
     }
