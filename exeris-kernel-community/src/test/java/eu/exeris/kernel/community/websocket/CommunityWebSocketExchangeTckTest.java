@@ -54,6 +54,11 @@ class CommunityWebSocketExchangeTckTest extends AbstractWebSocketExchangeTck {
     }
 
     @Override
+    protected boolean supportsServerStop() {
+        return true;
+    }
+
+    @Override
     protected WebSocketScenario connect(WebSocketConfig config,
                                         WebSocketHandler handler,
                                         WebSocketHandshakeHandler handshakeHandler,
@@ -124,6 +129,11 @@ class CommunityWebSocketExchangeTckTest extends AbstractWebSocketExchangeTck {
         @Override
         public Optional<Integer> observedCloseCode(long timeout, TimeUnit unit) {
             return client.observedCloseCode(timeout, unit);
+        }
+
+        @Override
+        public void stopServer() {
+            engine.stop();
         }
 
         @Override

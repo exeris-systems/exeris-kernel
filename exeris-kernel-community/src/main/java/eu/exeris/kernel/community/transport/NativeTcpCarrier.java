@@ -1027,8 +1027,14 @@ public final class NativeTcpCarrier implements TransportEngine {
 
     private void acceptPendingConnections() throws IOException {
         SocketChannel acceptedChannel = acceptOne();
-        while (acceptedChannel != null && running.get()) {
+        while (acceptedChannel != null) {
             SocketChannel currentChannel = acceptedChannel;
+            if (!running.get()) {
+                // Taken from the backlog as a stop began: nothing will serve it, and no other path
+                // knows it exists.
+                closeQuietly(currentChannel);
+                return;
+            }
             NativeTcpConnection connection = null;
             NativeTcpStream stream = null;
             boolean slotReserved = false;

@@ -72,7 +72,12 @@ public interface HttpServerEngine extends AutoCloseable {
      * @throws IllegalStateException if the engine has not been started
      * @implSpec Refuse new inbound connections immediately, let the exchanges already in flight
      *           finish, and only then release the port; block the caller until the drain completes
-     *           or the implementation's own drain timeout expires.
+     *           or the implementation's own drain timeout expires. An exchange is in flight from
+     *           when its request head has arrived: one whose body is still coming is waited for,
+     *           and served if the body arrives before the implementation's idle timeout or drain
+     *           timeout ends the connection. A connection that has sent nothing, or only part of a
+     *           request head, does not delay the stop. A request that arrives while the stop begins
+     *           may be closed without a response.
      */
     void stop();
 

@@ -305,7 +305,9 @@ final class CommunityHttp2SessionProcessor {
     private int awaitPeer(Http2Connection connection, ProcessingState state, long bufferedBytes) {
         Http2SessionContext session = connection.session();
         Http2ConnectionWriter writer = connection.writer();
-        writer.readerWaits(bufferedBytes == 0 && session.holdsNoRequest(), session.lastProcessedStreamId());
+        // A frame or header block that is part-way in does not count: the head it belongs to has not
+        // arrived, and a stream whose head has is held in the request table.
+        writer.readerWaits(session.holdsNoRequest(), session.lastProcessedStreamId());
         int read = readHttp2Bytes(connection.transport(), state, bufferedBytes);
         if (read < 0) {
             // After a drain GOAWAY a second one naming no stream would disown the processed ones.
@@ -399,6 +401,11 @@ final class CommunityHttp2SessionProcessor {
             }
             case HEADERS -> handleHttp2HeadersFrame(connection, aggregate, payloadOffset, header);
             case CONTINUATION -> {
+                // Completing a header block after the drain GOAWAY would open a stream above its last
+                // stream id, as a HEADERS frame would.
+                if (writer.drainGoAwaySent()) {
+                    yield false;
+                }
                 handleHttp2ContinuationFrame(connection, aggregate, payloadOffset, header);
                 yield true;
             }

@@ -119,6 +119,18 @@ public abstract class AbstractWebSocketExchangeTck {
         return false;
     }
 
+    /**
+     * Whether the binding can stop the server of a live scenario while its client stays connected.
+     *
+     * <p>Gated rather than assumed, so a binding that cannot is reported skipped.
+     *
+     * @return {@code true} if {@link WebSocketScenario#stopServer()} works
+     * @since 1.0
+     */
+    protected boolean supportsServerStop() {
+        return false;
+    }
+
     /** The live connection a test drives, from the client's side. */
     public interface WebSocketScenario extends AutoCloseable {
 
@@ -185,6 +197,18 @@ public abstract class AbstractWebSocketExchangeTck {
          * @return the close code the client observed, or empty while the connection is open
          */
         Optional<Integer> observedCloseCode(long timeout, TimeUnit unit);
+
+        /**
+         * Calls {@code stop()} on the server engine and returns when that call does. The client side
+         * stays open.
+         *
+         * @implSpec A binding that overrides this also overrides
+         *           {@link AbstractWebSocketExchangeTck#supportsServerStop()}.
+         * @since 1.0
+         */
+        default void stopServer() {
+            throw new UnsupportedOperationException("this binding does not stop its server");
+        }
 
         @Override
         void close();
@@ -459,6 +483,44 @@ public abstract class AbstractWebSocketExchangeTck {
     @Nested
     @DisplayName("session")
     class Session {
+
+        @Test
+        @DisplayName("an accepted session holds stop() until its handler returns")
+        void acceptedSessionHoldsTheStop() throws InterruptedException {
+            Assumptions.assumeTrue(supportsServerStop(),
+                    "binding cannot stop its server mid-session; not exercised");
+            CountDownLatch received = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            WebSocketHandler handler = exchange -> {
+                exchange.receive();
+                received.countDown();
+                try {
+                    if (release.await(WIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                        exchange.send("done");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            };
+
+            try (WebSocketScenario scenario = connect(config(), handler, null, ALLOWED_ORIGIN)) {
+                scenario.sendFromClient("hello");
+                assertThat(received.await(WIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+                Thread stopper = Thread.ofPlatform().start(scenario::stopServer);
+                stopper.join(500L);
+                assertThat(stopper.isAlive()).as("stop() waits for the session's handler").isTrue();
+
+                release.countDown();
+                assertThat(scenario.receiveOnClient(WIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        .as("what the handler sends during the stop reaches the client")
+                        .isEqualTo("done");
+                stopper.join(TimeUnit.SECONDS.toMillis(2L * WIRE_TIMEOUT_SECONDS));
+                assertThat(stopper.isAlive()).as("stop() ends once the handler has returned").isFalse();
+            } finally {
+                release.countDown();
+            }
+        }
 
         @Test
         @DisplayName("identity is stable within a connection and distinct across connections")

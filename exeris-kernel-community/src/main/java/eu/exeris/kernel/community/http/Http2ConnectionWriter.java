@@ -239,7 +239,8 @@ final class Http2ConnectionWriter {
     /**
      * Records that the frame loop is about to wait for the peer.
      *
-     * @param quiet         whether nothing of a frame or a request is part-way in
+     * @param quiet         whether no request is in flight; a frame or a header block that is part-way
+     *                      in does not count
      * @param lastProcessed the last stream id the frame loop has processed
      */
     /* default */ void readerWaits(boolean quiet, int lastProcessed) {
