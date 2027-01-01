@@ -204,6 +204,9 @@ the whole fixture family. Two guarantees follow:
 Each fixture also refuses a second concurrent `start()` on the same instance, rather than silently
 spawning a second boot thread and leaking the first.
 
+`BootedKernel` is the exception: it holds the lock for the whole run of its kernel, not only while the
+kernel starts.
+
 ---
 
 ## Booting a kernel for a contract suite — `runtime.BootedKernel` (since 1.0)
