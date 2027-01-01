@@ -46,9 +46,9 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ### Added — verification
 
-- **`AbstractHttpHeaderCharsetTck`** pins the header field charset on the wire over HTTP/1.1 and HTTP/2; `HttpHeader`, `HttpRequest`, `HttpResponse` and `HttpExchange` state it. Community binds it.
 - **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.
 - **`AbstractDedicatedRoutingTck`** holds an engine to `DEDICATED` routing over a shared and two dedicated databases it tells apart: every factory is abstract and no case is skipped. It covers which database each key reaches, write separation, `EX-PERS-5006` for an unconfigured or absent key, interceptor invocation, the `TransactionalExecutor` path, `connectionAffinity` and `close()`. Community binds it on H2 (default build) and PostgreSQL. `PersistenceEngine` Javadoc now states the routing, refusal and post-`close()` rules the suite asserts.
+- **`AbstractHttpHeaderCharsetTck`** pins the header field charset on the wire over HTTP/1.1 and HTTP/2; `HttpHeader`, `HttpRequest`, `HttpResponse` and `HttpExchange` state it. Community binds it.
 
 ## [0.13.2] — 2026-11-18
 

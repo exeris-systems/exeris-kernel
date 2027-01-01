@@ -342,18 +342,6 @@
     "justification": "Behaviour on the stable spi.persistence surface (ADR-077 Amendment A1); no signature changes. A call made inside a managed transaction, on its thread and over the same engine, joins that transaction, in and out of a request; the same holds for executeManaged(TransactionalWork), query and inReadSession. Before 1.0 a nested executeManaged outside a request committed on a connection of its own, and inside one it was refused with SQLSTATE 25001 and rolled the outer transaction back, so a caller that caught the refusal had its later statements autocommit. An exception that leaves a joined call now makes the transaction rollback-only: the outermost call throws (25P02) even if the exception was caught, except that an exception of the callback's own leaving a joined query does not mark it, and retry happens only there. A stronger isolation, execute(), or a different StorageContext is refused with 25001 and a read-write call in a read-only transaction with 25006, leaving the transaction as it was. An executor no longer rolls back a transaction it did not begin. A caller that relied on the independent inner commit, or on catching an inner failure and committing, changes (MIGRATION.md, 0.13.x to 1.0). The SPI compatibility gate compares signatures and does not read this entry."
   },
   {
-    "signature": "eu.exeris.kernel.spi.persistence.PersistenceConnection#commit()",
-    "since": "1.0",
-    "adr": "ADR-077",
-    "justification": "Behaviour on the stable spi.persistence surface (ADR-077 Amendment A1); no signature change. A normal return means the transaction is committed. When a failed statement has aborted the transaction, so that the database would answer COMMIT with a rollback, commit() throws PersistenceProviderException (EX-PERS-5003, SQLSTATE 25P02) and leaves the transaction open for rollback(). Before 1.0 the Community driver reported that rollback as a successful commit, so the writes were lost without an error. executeManaged and an isolated inReadSession end in the same exception, nested or not. A caller that catches a failed statement and returns from the callback changes (MIGRATION.md, 0.13.x to 1.0); a failure undone with ROLLBACK TO SAVEPOINT still commits. The SPI compatibility gate compares signatures and does not read this entry."
-  },
-  {
-    "signature": "eu.exeris.kernel.spi.config.ConfigProvider$TelemetrySettings",
-    "since": "1.0",
-    "adr": "ADR-117",
-    "justification": "The record gains the components traceSamplingRatio (double) and inboundTracePolicy (InboundTracePolicy), so a record pattern over the five-component shape stops compiling. The five-argument constructor is retained and fills in 1.0 and CONTINUE, so construction stays source- and binary-compatible. The canonical constructor now refuses a ratio that is not a number in [0.0, 1.0] and a null policy; the five-argument one cannot raise either refusal (MIGRATION.md, 0.13.x to 1.0)."
-  },
-  {
     "signature": "eu.exeris.kernel.spi.http.HttpExchange#respond(eu.exeris.kernel.spi.http.HttpResponse)",
     "since": "1.0",
     "adr": "ADR-009",
@@ -364,5 +352,17 @@
     "since": "1.0",
     "adr": "ADR-009",
     "justification": "SPI javadoc, stable spi.http: the descriptor is unchanged. A request whose header field cannot be written under the same rule is refused with IllegalArgumentException, with no octet sent and the body left to the caller; KernelWebClient passes that refusal on without asking the retry policy. Response fields are read one char per octet, so an obs-text octet is no longer replaced by U+FFFD. AbstractHttpHeaderCharsetTck asserts the rule. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.persistence.PersistenceConnection#commit()",
+    "since": "1.0",
+    "adr": "ADR-077",
+    "justification": "Behaviour on the stable spi.persistence surface (ADR-077 Amendment A1); no signature change. A normal return means the transaction is committed. When a failed statement has aborted the transaction, so that the database would answer COMMIT with a rollback, commit() throws PersistenceProviderException (EX-PERS-5003, SQLSTATE 25P02) and leaves the transaction open for rollback(). Before 1.0 the Community driver reported that rollback as a successful commit, so the writes were lost without an error. executeManaged and an isolated inReadSession end in the same exception, nested or not. A caller that catches a failed statement and returns from the callback changes (MIGRATION.md, 0.13.x to 1.0); a failure undone with ROLLBACK TO SAVEPOINT still commits. The SPI compatibility gate compares signatures and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.config.ConfigProvider$TelemetrySettings",
+    "since": "1.0",
+    "adr": "ADR-117",
+    "justification": "The record gains the components traceSamplingRatio (double) and inboundTracePolicy (InboundTracePolicy), so a record pattern over the five-component shape stops compiling. The five-argument constructor is retained and fills in 1.0 and CONTINUE, so construction stays source- and binary-compatible. The canonical constructor now refuses a ratio that is not a number in [0.0, 1.0] and a null policy; the five-argument one cannot raise either refusal (MIGRATION.md, 0.13.x to 1.0)."
   }
 ]
