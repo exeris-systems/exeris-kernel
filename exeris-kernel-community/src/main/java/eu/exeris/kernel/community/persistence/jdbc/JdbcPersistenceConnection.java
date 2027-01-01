@@ -18,6 +18,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -95,9 +96,10 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     public PersistenceStatement prepare(String sql) {
         ensureOpen();
         try {
-            PreparedStatement preparedStmt = conn.prepareStatement(translateParams(sql));
+            PlaceholderTranslation translation = SqlPlaceholderTranslator.translate(sql);
+            PreparedStatement preparedStmt = conn.prepareStatement(translation.sql());
             return new JdbcPersistenceStatement(
-                    preparedStmt, sql, this::inTransaction, this::commitStandaloneWriteIfNeeded);
+                    preparedStmt, translation, sql, this::inTransaction, this::commitStandaloneWriteIfNeeded);
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
         }
@@ -286,9 +288,12 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
     /**
      * Translates SPI PostgreSQL-style {@code $1, $2} parameter placeholders to
      * JDBC {@code ?} placeholders — required for non-PG JDBC drivers (e.g., H2).
+     *
+     * @throws PersistenceProviderException {@code EX-PERS-5003} if the placeholder numbers leave a
+     *         gap, or if a statement that needs its numbers mapped also carries a {@code ?} marker
      */
     /* default */ static String translateParams(String sql) {
-        return SqlPlaceholderTranslator.translate(sql);
+        return sql == null ? null : SqlPlaceholderTranslator.translate(sql).sql();
     }
 
     /**
@@ -342,7 +347,16 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
          */
         private static final AtomicInteger CACHE_LIMIT = new AtomicInteger(CACHE_LIMIT_UNRESOLVED);
 
-        private static final ConcurrentMap<String, String> TRANSLATED_SQL_CACHE = new ConcurrentHashMap<>();
+        private static final ConcurrentMap<String, PlaceholderTranslation> TRANSLATED_SQL_CACHE =
+                new ConcurrentHashMap<>();
+        private static final String UNDEFINED_PARAMETER = "42P02";
+        private static final String GAP_DETAIL =
+                "the $N placeholders leave a gap: every number from $1 to the highest must appear";
+        private static final String MIXED_DETAIL =
+                "a statement whose $N placeholders repeat or are out of order cannot also carry a ? marker";
+        private static final int INITIAL_PLACEHOLDERS = 8;
+        /** Above the parameter limit of any driver, so a longer digit run stays a gap and cannot overflow. */
+        private static final int NUMBER_CEILING = 1_000_000;
         private static final char SINGLE_QUOTE = '\'';
         private static final char DOUBLE_QUOTE = '"';
         private static final char DOLLAR = '$';
@@ -357,6 +371,10 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
         private final String sql;
         private int cursor;
         private String activeDollarDelimiter;
+        private int[] numbers = new int[INITIAL_PLACEHOLDERS];
+        private int placeholders;
+        private boolean inOrder = true;
+        private boolean ownMarker;
 
         private SqlPlaceholderTranslator(String sql) {
             this.sql = sql;
@@ -397,18 +415,18 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
             return cached;
         }
 
-        private static String translate(String sql) {
+        private static PlaceholderTranslation translate(String sql) {
             if (sql == null || sql.isEmpty()) {
-                return sql;
+                return new PlaceholderTranslation(sql, (int[]) null);
             }
-            String cachedTranslation = TRANSLATED_SQL_CACHE.get(sql);
+            PlaceholderTranslation cachedTranslation = TRANSLATED_SQL_CACHE.get(sql);
             if (cachedTranslation != null) {
                 return cachedTranslation;
             }
 
-            String translatedSql = new SqlPlaceholderTranslator(sql).translateInternal();
+            PlaceholderTranslation translatedSql = new SqlPlaceholderTranslator(sql).translateInternal();
             if (TRANSLATED_SQL_CACHE.size() < cacheMaxEntries()) {
-                String existingTranslation = TRANSLATED_SQL_CACHE.putIfAbsent(sql, translatedSql);
+                PlaceholderTranslation existingTranslation = TRANSLATED_SQL_CACHE.putIfAbsent(sql, translatedSql);
                 if (existingTranslation != null) {
                     return existingTranslation;
                 }
@@ -416,7 +434,7 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
             return translatedSql;
         }
 
-        private String translateInternal() {
+        private PlaceholderTranslation translateInternal() {
             StringBuilder translatedSql = new StringBuilder(sql.length());
             while (cursor < sql.length()) {
                 boolean handled = handleActiveDollarQuotedBody(translatedSql)
@@ -424,13 +442,58 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
                         || handleDoubleQuotedString(translatedSql)
                         || handleLineComment(translatedSql)
                         || handleBlockComment(translatedSql)
-                        || handleDollarSequence(translatedSql);
+                        || handleDollarSequence(translatedSql)
+                        || handleQuestionMark(translatedSql);
                 if (!handled) {
                     translatedSql.append(sql.charAt(cursor));
                     cursor++;
                 }
             }
-            return translatedSql.toString();
+            if (inOrder) {
+                return new PlaceholderTranslation(translatedSql.toString(), (int[]) null);
+            }
+            return new PlaceholderTranslation(translatedSql.toString(), requireGapless());
+        }
+
+        private int[] requireGapless() {
+            boolean[] named = new boolean[placeholders];
+            int highest = 0;
+            int distinct = 0;
+            for (int i = 0; i < placeholders; i++) {
+                int number = numbers[i];
+                // A number above the placeholder count cannot be part of a gapless run.
+                if (number < 1 || number > placeholders) {
+                    throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, GAP_DETAIL, null);
+                }
+                if (!named[number - 1]) {
+                    named[number - 1] = true;
+                    distinct++;
+                    highest = Math.max(highest, number);
+                }
+            }
+            if (distinct != highest) {
+                throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, GAP_DETAIL, null);
+            }
+            if (ownMarker) {
+                throw PersistenceProviderException.queryFailed(UNDEFINED_PARAMETER, MIXED_DETAIL, null);
+            }
+            return Arrays.copyOf(numbers, placeholders);
+        }
+
+        /** {@code ??} is the PostgreSQL driver's escape for the {@code ?} operator and takes no position. */
+        private boolean handleQuestionMark(StringBuilder translatedSql) {
+            if (sql.charAt(cursor) != JDBC_PLACEHOLDER) {
+                return false;
+            }
+            translatedSql.append(JDBC_PLACEHOLDER);
+            if (nextChar(sql, cursor) == JDBC_PLACEHOLDER) {
+                translatedSql.append(JDBC_PLACEHOLDER);
+                cursor += 2;
+            } else {
+                ownMarker = true;
+                cursor++;
+            }
+            return true;
         }
 
         private boolean handleActiveDollarQuotedBody(StringBuilder translatedSql) {
@@ -497,7 +560,7 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
             }
             char followingChar = nextChar(sql, cursor);
             if (Character.isDigit(followingChar)) {
-                cursor = appendJdbcPlaceholder(sql, cursor, translatedSql);
+                appendJdbcPlaceholder(translatedSql);
                 return true;
             }
             return false;
@@ -516,13 +579,20 @@ public final class JdbcPersistenceConnection implements PersistenceConnection {
             return currentChar == SLASH && nextChar == STAR;
         }
 
-        private static int appendJdbcPlaceholder(String sql, int placeholderStart, StringBuilder translatedSql) {
-            int placeholderCursor = placeholderStart + 2;
-            while (placeholderCursor < sql.length() && Character.isDigit(sql.charAt(placeholderCursor))) {
-                placeholderCursor++;
+        private void appendJdbcPlaceholder(StringBuilder translatedSql) {
+            int number = 0;
+            cursor++;
+            while (cursor < sql.length() && Character.isDigit(sql.charAt(cursor))) {
+                number = Math.min(number * 10 + Character.digit(sql.charAt(cursor), 10), NUMBER_CEILING);
+                cursor++;
             }
+            if (placeholders == numbers.length) {
+                numbers = Arrays.copyOf(numbers, placeholders * 2);
+            }
+            numbers[placeholders] = number;
+            placeholders++;
+            inOrder &= number == placeholders;
             translatedSql.append(JDBC_PLACEHOLDER);
-            return placeholderCursor;
         }
 
         private static int appendSingleQuoted(String sql, int quoteIndex, StringBuilder translatedSql) {

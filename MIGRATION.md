@@ -71,6 +71,21 @@ count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 **A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
 either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
+## 0.13.x → 1.0 — a `$N` placeholder binds by its number
+
+This is the step for SQL passed to `PersistenceConnection.prepare` whose placeholders are not written
+`$1, $2, …` once each in ascending order.
+
+1. **Bind each number once.** `WHERE owner = $1 OR editor = $1` used to need `bindUuid(0, id)` and
+   `bindUuid(1, id)`. Index 0 now fills both, and the second call fails because the statement has no
+   `$2`. Remove it, and renumber the binds that followed it.
+2. **Bind by number, not by position.** For `SET name = $2 WHERE id = $1`, index 0 is now `id`. Code
+   that bound in the order the placeholders stood must swap its indexes. Where the two types are
+   compatible nothing fails, so search for these statements rather than waiting for an error.
+3. **Close gaps.** `$1, $3` is refused with `EX-PERS-5003`. So is a single `$2` beside a `?` marker.
+4. **Do not mix `?` with `$N` in a statement that repeats or reorders numbers.** It is refused with
+   `EX-PERS-5003`.
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from

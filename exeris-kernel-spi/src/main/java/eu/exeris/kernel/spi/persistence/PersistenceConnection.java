@@ -78,7 +78,8 @@ public interface PersistenceConnection extends AutoCloseable {
      * @return a statement ready for binding; caller MUST close via try-with-resources
      * @throws PersistenceProviderException
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} if the
-     *         server rejects the statement at parse time
+     *         server rejects the statement at parse time, or if the engine reads the placeholders
+     *         itself and finds a gap in their numbering (see {@link PersistenceStatement})
      * @apiNote This is the query path to reach for: binding through
      *          {@link PersistenceStatement} keeps parameters off the heap, where an
      *          {@code Object...} form would box every primitive.
