@@ -24,6 +24,27 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the standalone transport takes its `StreamHandler` from a slot
+
+This is the step for a deployment that sets `transport.mode` or `network.transportMode`. Such a boot failed
+before unless the host had bound a `MEMORY_ALLOCATOR` around it, and then dropped every stream.
+
+1. **Bind the handler around `boot()`** for `SERVER` and `DUAL`; without it the boot is refused. `CLIENT`
+   needs none.
+
+   ```java
+   ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+           .run(() -> KernelBootstrap.builder().build().boot(app::main));
+   ```
+
+2. **Do not call `setStreamHandler` from `kernelMain`**: the engine has started and refuses it.
+3. **Remove a hand-bound allocator** around `boot()`; the kernel's own is used.
+4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS unless
+   `-Dexeris.transport.tls=false`.
+5. **Give the two listeners different ports** where HTTP runs too: `transport.port` defaults to
+   `network.port`, as `http.port` does.
+
+---
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from

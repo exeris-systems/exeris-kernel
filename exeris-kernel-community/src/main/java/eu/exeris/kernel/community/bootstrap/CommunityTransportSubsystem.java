@@ -12,8 +12,10 @@ import eu.exeris.kernel.core.bootstrap.BootstrapProviderSelector;
 import eu.exeris.kernel.spi.bootstrap.BootstrapPhase;
 import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.transport.TransportConfig;
 import eu.exeris.kernel.spi.transport.TransportEngine;
+import eu.exeris.kernel.spi.transport.TransportKernelProviders;
 import eu.exeris.kernel.spi.transport.TransportMode;
 import eu.exeris.kernel.spi.transport.TransportProvider;
 
@@ -33,14 +35,12 @@ import java.util.function.UnaryOperator;
  * and separately reads {@code KernelProviders.CRYPTO_PROVIDER} — optionally, since not every
  * transport configuration wants TLS at all.
  *
- * <p>A server-or-dual engine started with no stream handler configured during bootstrap installs a
- * default that closes every inbound {@code TransportStream} immediately, and logs a warning that
- * streams will be dropped until the application installs its own handler — a running-but-useless
- * transport rather than a boot failure.
+ * <p>The engine published into kernel scope is a {@link DeferredTransportEngine}: the provider's own is
+ * built in {@code start()}. A server-or-dual engine takes the application's handler from
+ * {@link TransportKernelProviders#TRANSPORT_STREAM_HANDLER}, and {@code initialize()} refuses the boot
+ * when nothing is bound there.
  */
 final class CommunityTransportSubsystem extends AbstractCommunitySubsystem {
-
-    private static final System.Logger LOG = System.getLogger(CommunityTransportSubsystem.class.getName());
 
     private TransportProvider transportProvider;
     private TransportEngine transportEngine;
@@ -77,16 +77,19 @@ final class CommunityTransportSubsystem extends AbstractCommunitySubsystem {
         if (transportConfig.mode() == TransportMode.DISABLED) {
             return;
         }
-        transportEngine = transportProvider.createEngine(transportConfig);
-        if (transportEngine.mode() == TransportMode.SERVER || transportEngine.mode() == TransportMode.DUAL) {
-            transportEngine.setStreamHandler(eu.exeris.kernel.spi.transport.TransportStream::close);
-            LOG.log(System.Logger.Level.WARNING,
-                    "CommunityTransportSubsystem: transport running with default stream handler "
-                    + "(streams will be closed immediately). No stream handler was configured "
-                    + "during bootstrap; inbound streams will be dropped until a handler is installed.");
+        transportEngine = new DeferredTransportEngine(transportProvider, transportConfig);
+        if (transportConfig.mode() == TransportMode.SERVER || transportConfig.mode() == TransportMode.DUAL) {
+            transportEngine.setStreamHandler(TransportKernelProviders.transportStreamHandler()
+                    .orElseThrow(() -> noStreamHandler(transportProvider.providerName(), transportConfig.mode())));
         }
-        transportEngine.setConnectionHandler(connection -> {
-        });
+    }
+
+    private static TransportException noStreamHandler(String providerName, TransportMode mode) {
+        String reason = "transport.mode " + mode + " accepts streams and no handler is bound: "
+                + "bind TransportKernelProviders.TRANSPORT_STREAM_HANDLER around boot()";
+        // The exception's own message is the generic bootstrap one, so the cause carries the reason into
+        // the stack trace an operator reads.
+        return TransportException.bootstrapFailure(providerName, reason, new IllegalStateException(reason));
     }
 
     @Override

@@ -370,6 +370,14 @@ thread, or the host's lifecycle thread. Two of those carry none of the kernel's 
   connection is no longer in service. The bounds of the lingering close, and what a peer can still lose,
   are in [transport.md](../subsystems/transport.md#graceful-shutdown-phase-order-since-011).
 
+- **2027-01-01 — §3 The standalone transport's stream handler.** The §3 text is kept; this records how a
+  booted kernel meets it. `transport.mode` never booted: the engine was built in `initialize()`, where no
+  `MEMORY_ALLOCATOR` is bound. It is now built in `start()` behind a deferred `TransportEngine`, and the
+  application supplies its `StreamHandler` through the new slot
+  `spi.transport.TransportKernelProviders.TRANSPORT_STREAM_HANDLER`, bound around `boot()`, the shape of
+  `WebSocketKernelProviders`. `SERVER` or `DUAL` with no handler refuses the boot; `CLIENT` needs none. A
+  replaceable handler was rejected: `TransportEngine#setStreamHandler` is refused after `start()`, and stays
+  so.
 ## Engineering Protocol
 
 Once this decision is ACCEPTED, it must be committed to the repository to maintain the Single Source of Truth.

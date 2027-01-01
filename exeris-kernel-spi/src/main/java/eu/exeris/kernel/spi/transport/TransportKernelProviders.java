@@ -1,0 +1,51 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.spi.transport;
+
+import java.util.Optional;
+
+/**
+ * Kernel-scoped bindings of the standalone transport, for the deployment that boots the kernel.
+ *
+ * <p>An application supplies its {@link StreamHandler} by binding {@link #TRANSPORT_STREAM_HANDLER}
+ * around {@code boot()}, on the booting thread:
+ *
+ * {@snippet lang="java" :
+ * ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+ *         .run(() -> KernelBootstrap.builder().build().boot(app::main));
+ * }
+ *
+ * <p>The slot is read once, while the transport subsystem initialises. With {@code transport.mode}
+ * {@code SERVER} or {@code DUAL} and nothing bound, the boot is refused; {@code CLIENT} accepts no
+ * streams and needs no handler. A {@code boot()} has no later point at which a handler can be installed:
+ * {@link TransportEngine#setStreamHandler} is refused once the engine has started, and it has when the
+ * application's code runs. The HTTP and WebSocket servers own their transports and do not read this
+ * slot.
+ *
+ * <p>The handler runs on a virtual thread of its own per stream, which carries none of the boot's
+ * provider {@code ScopedValue} bindings: a handler that needs a provider captures it in {@code kernelMain}, or
+ * holds it itself.
+ *
+ * @since 1.0
+ */
+public final class TransportKernelProviders {
+
+    /** The application's handler for inbound streams, supplied <em>into</em> the boot. */
+    public static final ScopedValue<StreamHandler> TRANSPORT_STREAM_HANDLER = ScopedValue.newInstance();
+
+    private TransportKernelProviders() {
+    }
+
+    /**
+     * The application's stream handler, if it supplied one.
+     *
+     * @return the handler, or empty when none was bound
+     */
+    public static Optional<StreamHandler> transportStreamHandler() {
+        return TRANSPORT_STREAM_HANDLER.isBound()
+                ? Optional.of(TRANSPORT_STREAM_HANDLER.get())
+                : Optional.empty();
+    }
+}

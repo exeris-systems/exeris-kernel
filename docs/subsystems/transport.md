@@ -433,6 +433,36 @@ The Community carrier transfers bytes from the network socket directly into off-
 
 ---
 
+## Standalone transport
+
+With `transport.mode` (or `network.transportMode`) set to `SERVER`, `CLIENT` or `DUAL`, the `transport`
+subsystem starts an engine of its own and publishes it in `KernelProviders.TRANSPORT_ENGINE`; unset or
+`DISABLED`, it does nothing. The engine is bound while the subsystems initialise and built and started in the
+subsystem's `start()`.
+
+A `SERVER` or `DUAL` engine delivers its streams to the application's `StreamHandler`, supplied into the
+boot:
+
+```java
+ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+        .run(() -> KernelBootstrap.builder().build().boot(app::main));
+```
+
+- With nothing bound, a `SERVER` or `DUAL` boot is refused with `EX-NET-4004` naming the slot. `CLIENT`
+  needs no handler.
+- The engine has started when `kernelMain` runs, so `setStreamHandler` there throws
+  `IllegalStateException`.
+- The handler runs on a virtual thread per stream that carries none of the boot's provider `ScopedValue` bindings.
+- `transport.certPath` and `transport.keyPath` (or the `network.` forms) make the listener speak TLS. A
+  `CLIENT` engine speaks verified TLS when a crypto provider is bound and `exeris.transport.tls` is not
+  `false` (§"Client TLS").
+- `transport.port` defaults to `network.port`, which the HTTP listener also reads: a kernel running both
+  sets one of them.
+- The HTTP and WebSocket servers build their own carriers and do not read the slot.
+
+`AbstractBootedTransportTck` holds a booted kernel to this.
+
+---
 ## Provider Selection — Descending Priority + First-Available
 
 `CommunityTransportSubsystem` resolves a `TransportProvider` at bootstrap via the shared
