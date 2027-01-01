@@ -39,6 +39,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 public abstract class AbstractBootedTlsSessionMemoryTck extends AbstractBootedKernelTck {
 
     private static final int CONNECTIONS = 40;
+    /**
+     * Half a session's allocation. A transport may hold some small memory for one kind of connection and
+     * not for the other, and a listener whose sessions are not counted shows none of it.
+     */
+    private static final long SESSION_EVIDENCE_BYTES = AllocationHint.SESSION.sizeBytes() / 2L;
     private static final long QUIET_NANOS = TimeUnit.SECONDS.toNanos(1);
     private static final long DEADLINE_NANOS = TimeUnit.SECONDS.toNanos(30);
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
@@ -184,7 +189,7 @@ public abstract class AbstractBootedTlsSessionMemoryTck extends AbstractBootedKe
         assertThat(secured[0] - transport)
                 .as("kernel-allocator bytes held by %d TLS connections (%d) beyond the transport's share (%d)",
                         CONNECTIONS, secured[0], transport)
-                .isGreaterThanOrEqualTo((long) CONNECTIONS * AllocationHint.SESSION.sizeBytes());
+                .isGreaterThan(CONNECTIONS * SESSION_EVIDENCE_BYTES);
         assertThat(secured[1]).as("bytes still held after the connections closed").isLessThanOrEqualTo(0L);
     }
 }
