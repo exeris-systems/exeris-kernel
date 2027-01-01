@@ -66,6 +66,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *       nor offered as parked by an engine rebuilt on the same store.</li>
  * </ol>
  *
+ * <p>A binding of this suite also binds {@link AbstractSagaRollbackTck}, which holds the engine to what
+ * happens when a store refuses a write, a close or a restart interrupts a rollback, or a wake finds no
+ * free slot. Nothing here fails when that binding is missing.
+ *
  * <h2>Usage</h2>
  * {@snippet lang="java" :
  * class CommunityFlowSagaRecoveryTest extends AbstractSagaRecoveryTck {

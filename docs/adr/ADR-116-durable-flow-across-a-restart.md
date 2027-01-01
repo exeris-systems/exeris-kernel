@@ -11,9 +11,10 @@ slug: adr/ADR-116
 
 | Attribute       | Value                                                                                      |
 |:----------------|:--------------------------------------------------------------------------------------------|
-| **Status**      | **ACCEPTED** (2026-12-27)                                                                  |
+| **Status**      | **ACCEPTED** (2026-12-27, upd. 2027-01-01)                                                 |
 | **Deciders**    | Arkadiusz Przychocki                                                                       |
 | **Date**        | 2026-12-23                                                                                 |
+| **Amended**     | 2027-01-01 — A1: an explicit `schedule` or `Start` finishes a never-leased `COMPENSATING` row (§1, §2, obligation 5.6, §7, rows written by 0.13); accepted with the pull request that carries it |
 | **Scope**       | `kernel/flow`                                                                              |
 | **Owning Repo** | `exeris-kernel`                                                                            |
 | **Driven By**   | Issues #865, #866, #867, #868, #873, #874, #671; #872 (scope on event handlers); #830 (step deadline) |
@@ -471,3 +472,29 @@ its result. Lease, expiry and two-engine cases run against PostgreSQL as well as
 | `close` interrupts a compensation, then restart | that compensation runs again; nothing below it was skipped | 6.5 |
 | Terminal write commits and reports failure, and a renewal runs before the repeat | terminal effects run once | 3.3, 3.7 |
 | Two wakes before one `resume`, then a second park | the second park waits; the step that checks its fact first does not park | 4.3 |
+
+## Amendments
+
+### A1 (2027-01-01, 1.0) — an explicit request finishes a never-leased rollback
+
+**Context.** A null `lease_until` does not prove that 0.13 wrote the row: every write through `save`
+leaves it null, including all writes under section 7.
+
+1. **Section 1.** The never-leased `COMPENSATING` row reads: meaning "interrupted unwind of unknown origin;
+   never executes forward"; who may act "`schedule`, `Start`; the sweep only reports it"; leaves by
+   "`claim`".
+2. **Section 2.** `claim` no longer excludes a never-leased `COMPENSATING` row. `listResumable` still flags
+   it stranded, which means: the sweep does not claim it.
+3. **Obligation 5.6.** "A `COMPENSATING` row the engine may not run" is removed from the permanent
+   refusals.
+4. **Section 7.** The refusal of `schedule` and `Start` on a `COMPENSATING` row is replaced by: both finish
+   the unwind from the top of the recorded stack and end the instance `FAILED_ROLLEDBACK`; no step runs.
+   Without a lease, two engines can do this at the same time.
+5. **Rows written by 0.13.** `COMPENSATING`: not resumed by the sweep, which reports it. `schedule` or
+   `Start` runs every compensation on its stack, including any 0.13 already ran. The stack may omit steps
+   0.13 ran after the rollback was interrupted. An operator who wants neither checks the row before any
+   producer can send a `Start` for it.
+6. **Engineering Protocol.** "0.13 `COMPENSATING` row": the sweep reports it, a wake is refused, `schedule`
+   and `Start` finish the unwind, no step runs. "Store without durable execution": only the scoped
+   `schedule` is refused. `AbstractSagaRollbackTck` and `AbstractDurableFlowSnapshotStoreTck` join the
+   suites that carry the obligations.

@@ -177,6 +177,40 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 
 ---
 
+## 0.13.x → 1.0 — a saga interrupted by a close or mid-rollback is recovered, not undone or run forward
+
+This is the step for an application that runs flows with compensations.
+
+1. **Resume interrupted sagas after a restart.** Closing the engine used to roll back a saga whose step
+   threw under the interrupt. Its row now stays as last persisted, so a `PARKED` saga waits after the
+   restart. Only a wake resumes it: `schedule` and a `Start` are absorbed for a parked instance. It then
+   runs **forward** from the step after that park, so steps that had finished since the park run again.
+   Nothing undoes it unless a later step fails.
+   **With an `IdempotencyGuard` of your own that outlives the engine**, call its `releaseInstance` before
+   you resume a saga after a crash, after a `close()` that returned while a step was still running, or after
+   `eu.exeris.kernel.flow.ClaimReleaseFailed`. A claim left behind makes the engine skip that step.
+2. **A saga without a row is no longer compensated at close**, with persistence off or before its first
+   park. Nothing recovers it: schedule it again after the restart, and it runs from its first step.
+3. **Finish interrupted rollbacks at startup.** A `COMPENSATING` row is finished by scheduling its
+   instance under the definition version it names; it used to run forward. `docs/subsystems/flow.md`,
+   *Compensation Failure Handling*, shows how to find such rows with `FlowSnapshotStore.listResumable`.
+   **Rows left `COMPENSATING` by 0.13:** scheduling the row, or a redelivered `Start` for it, runs every
+   compensation on its stack, including any that 0.13 already ran. The stack may also omit steps that
+   0.13 ran after the rollback was interrupted, and those are not compensated. Check these rows by hand
+   before a producer can send a `Start` for them.
+   Keep the definition version that a `COMPENSATING` row names deployed: such a row is not migrated.
+4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack. Without
+   a `COMPENSATING` row the closing engine repeats the compensation it interrupted and finishes the rest,
+   which can go on after `close()` has returned.
+5. **Send a refused wake again.** A `wake` refused at `maxConcurrentFlows` leaves the saga parked. A wake
+   that was accepted while a run held the instance and then found no slot is dropped with
+   `eu.exeris.kernel.flow.DeferredWakeFailed`, which names the instance; the next wake resumes the saga
+   by one park, not two.
+6. **Bind `AbstractSagaRollbackTck`** if you maintain a flow engine or a snapshot store of your own. Its
+   two methods are abstract; `AbstractSagaRecoveryTck` asks for nothing new.
+
+---
+
 ## 0.13.x → 1.0 — HTTP header fields are written as ISO-8859-1
 
 This is the step for a handler or a client caller that puts anything but printable ASCII into a header
