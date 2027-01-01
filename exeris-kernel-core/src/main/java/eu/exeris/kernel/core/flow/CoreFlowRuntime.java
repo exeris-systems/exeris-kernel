@@ -856,9 +856,9 @@ final class CoreFlowRuntime { // NOPMD
      * @param instance  the instance to run
      * @param startStep the step the run starts from
      * @return {@code true} when a run was launched, {@code false} when the lifecycle had ended
-     * @throws FlowEngineException if {@code maxConcurrentFlows} runs are already admitted; the
-     *         instance stays live and scheduled, and the caller decides what becomes of it, as it
-     *         does when the thread cannot be started
+     * @throws FlowEngineException {@code EX-FLOW-7002} if {@code maxConcurrentFlows} runs are already
+     *         admitted; the instance stays live and scheduled, and the caller decides what becomes of
+     *         it, as it does when the thread cannot be started
      */
     private boolean launch(RuntimeFlowInstance instance, int startStep) {
         if (!isActiveLifecycle(instance)) {

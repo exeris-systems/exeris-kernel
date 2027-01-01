@@ -264,6 +264,42 @@
     "justification": "TCK contract: a new suite, AbstractRlsBypassRoleCheckTck, asserting that a binding which installs its row-level-security interceptor refuses a SUPERUSER or BYPASSRLS role with EX-PERS-5009 and boots an ordinary role, or a bypassing role with the operator's consent. A binding implements roleName, bootWithRlsAs and tenantContext; an Enterprise persistence binding that installs such an interceptor adopts it. Source-compatible; no SPI class changes. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshotStore#claim(long, long, java.util.UUID, java.time.Duration, java.time.Instant)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI javadoc, stable spi.flow: the descriptor is unchanged, the precondition is wider (amendment A1). A COMPENSATING row that was never leased can be claimed; listResumable still flags it stranded, which tells a recovery sweep to leave it alone. A store that answers true from supportsDurableExecution() and refuses such a row no longer conforms, and AbstractDurableFlowSnapshotStoreTck.Claim.takesAStrandedRow fails it. The operation is new in 1.0 and the engine does not call it yet. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowScheduler#schedule(eu.exeris.kernel.spi.flow.model.FlowExecutionPlan, eu.exeris.kernel.spi.flow.model.FlowContext)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour, stable spi.flow: the descriptor is unchanged. Scheduling an instance whose durable row is COMPENSATING, or sending a choreography Start for it, runs the compensations on its recorded stack and ends it FAILED_ROLLEDBACK; no step runs. It used to run forward from the failed step and could end COMPLETED. Compensations are therefore at-least-once across a restart and have to be idempotent. MIGRATION.md carries the step, including what to check on rows written by 0.13. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowScheduler#wake(eu.exeris.kernel.spi.flow.model.FlowContext)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour, stable spi.flow: the descriptor is unchanged, and so is the one of wake(long, long), which behaves the same. A wake refused at maxConcurrentFlows leaves the instance parked and wakeable, with or without a durable row, where it used to drop it from memory. One wake passes one park: a wake recorded during a run that then finds no free slot is dropped and reported through FlowDeferredWakeFailedEvent, and no longer makes the next wake pass two parks. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowEngine#close()",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour and SPI javadoc, stable spi.flow: the descriptor is unchanged. A step that throws or returns FAIL once close() has begun is no longer compensated or counted as failed; the instance stays as last persisted, and one without a durable row is neither compensated nor recovered. A rollback in progress stops before its next compensation where the row says COMPENSATING. MIGRATION.md carries the step. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.IdempotencyGuard#releaseInstance(long, long)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI javadoc, stable spi.flow: the descriptor is unchanged, the caller is. The engine also calls it when close() ends a run before a terminal state, so that a guard which outlives the engine does not make the restart skip the interrupted step. An implementation has to accept the call for an instance that has not finished. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.tck.contract.flow.AbstractSagaRollbackTck",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "TCK contract: a new suite, AbstractSagaRollbackTck, asserting what a saga keeps when a store refuses a write, a restart or close() interrupts it, or a wake finds no free slot. A binding implements createEngine(FlowSnapshotStore, int) and snapshotStore(), both abstract. A flow binding outside this repository adopts it; nothing fails until it does, and the javadoc of AbstractSagaRecoveryTck points to it. Source-compatible. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
+  },
+  {
     "signature": "eu.exeris.kernel.tck.contract.persistence.AbstractPersistenceEngineTck#createEngineWithDedicatedConfig(java.lang.String)",
     "since": "1.0",
     "adr": "ADR-012",

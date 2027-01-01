@@ -10,6 +10,7 @@ import eu.exeris.kernel.spi.events.EventPayload;
 import eu.exeris.kernel.spi.exceptions.flow.FlowEngineException;
 import eu.exeris.kernel.spi.flow.FlowEngineCapabilities;
 import eu.exeris.kernel.spi.flow.FlowEngineConfig;
+import eu.exeris.kernel.spi.flow.FlowScheduler;
 import eu.exeris.kernel.spi.flow.IdempotencyGuard;
 import eu.exeris.kernel.spi.flow.ChoreographyDecision;
 import eu.exeris.kernel.spi.flow.model.FlowContext;
@@ -268,23 +269,24 @@ class CoreFlowRuntimeRollbackTest {
                 return FlowOutcome.CONTINUE;
             }, _ -> FlowOutcome.CONTINUE);
 
-            engine.scheduler().schedule(parking, saga);
+            FlowScheduler scheduler = engine.scheduler();
+            scheduler.schedule(parking, saga);
             assertThat(eventually(() -> engine.stats().parkedFlows() == 1 && engine.stats().activeFlows() == 0))
                     .isTrue();
-            engine.scheduler().schedule(blocker, context("capacity-blocker"));
+            scheduler.schedule(blocker, context("capacity-blocker"));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
-            assertThatThrownBy(() -> engine.scheduler().wake(saga)).isInstanceOf(FlowEngineException.class);
+            assertThatThrownBy(() -> scheduler.wake(saga)).isInstanceOf(FlowEngineException.class);
             assertThat(engine.stats().parkedFlows()).as("still parked, and counted").isEqualTo(1);
 
-            assertThatThrownBy(() -> engine.scheduler().schedule(blocker, refused))
+            assertThatThrownBy(() -> scheduler.schedule(blocker, refused))
                     .isInstanceOf(FlowEngineException.class);
-            engine.scheduler().park(refused);
+            scheduler.park(refused);
             assertThat(engine.stats().parkedFlows()).as("a refused start left no instance to park").isEqualTo(1);
 
             releaseBlocker.countDown();
             assertThat(eventually(() -> engine.stats().activeFlows() == 0)).isTrue();
-            engine.scheduler().wake(saga);
+            scheduler.wake(saga);
             assertThat(resumed.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(engine.stats().parkedFlows()).as("a running saga is not parked").isZero();
             release.countDown();

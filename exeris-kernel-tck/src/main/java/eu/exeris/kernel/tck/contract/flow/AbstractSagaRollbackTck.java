@@ -93,6 +93,7 @@ public abstract class AbstractSagaRollbackTck {
     protected abstract FlowSnapshotStore snapshotStore();
 
     private FlowEngine engine;
+    private final List<FlowEngine> extraEngines = new ArrayList<>();
 
     /** Creates the contract; each test creates and starts its own engine. */
     public AbstractSagaRollbackTck() {
@@ -108,8 +109,13 @@ public abstract class AbstractSagaRollbackTck {
 
     @AfterEach
     final void tearDown() {
-        if (engine != null) {
-            engine.close();
+        try {
+            if (engine != null) {
+                engine.close();
+            }
+        } finally {
+            extraEngines.forEach(FlowEngine::close);
+            extraEngines.clear();
         }
     }
 
@@ -132,14 +138,6 @@ public abstract class AbstractSagaRollbackTck {
         return false;
     }
 
-    private final List<FlowEngine> extraEngines = new ArrayList<>();
-
-    @AfterEach
-    final void closeExtraEngines() {
-        extraEngines.forEach(FlowEngine::close);
-        extraEngines.clear();
-    }
-
     private FlowEngine newEngine() {
         return createEngine(snapshotStore(), MAX_CONCURRENT);
     }
@@ -156,7 +154,7 @@ public abstract class AbstractSagaRollbackTck {
 
         private final Set<Thread> seen = ConcurrentHashMap.newKeySet();
 
-        void record() {
+        void recordCurrent() {
             seen.add(Thread.currentThread());
         }
 
@@ -188,7 +186,7 @@ public abstract class AbstractSagaRollbackTck {
         try {
             target.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
             return true;
-        } catch (FlowEngineException refused) {
+        } catch (FlowEngineException _) {
             return false;
         }
     }
@@ -237,7 +235,7 @@ public abstract class AbstractSagaRollbackTck {
             List<String> compensations = new CopyOnWriteArrayList<>();
             FlowContext ctx = newContext("rollback-fault-saga");
             FlowDefinition def = faulty.plans().newDefinition("rollback-fault-saga")
-                    .step("a", _ -> { workers.record(); return FlowOutcome.CONTINUE; },
+                    .step("a", _ -> { workers.recordCurrent(); return FlowOutcome.CONTINUE; },
                             _ -> { compensations.add("a"); return FlowOutcome.CONTINUE; })
                     .step("b", _ -> {
                         if (trigger == Trigger.TIMEOUT) {
@@ -376,7 +374,7 @@ public abstract class AbstractSagaRollbackTck {
             private FlowDefinition definition(FlowEngine target) {
                 return target.plans().newDefinition("mid-rollback-saga")
                         .step("reserve", _ -> FlowOutcome.CONTINUE, _ -> {
-                            workers.record();
+                            workers.recordCurrent();
                             if (compensationStarts.incrementAndGet() == 1) {
                                 inCompensation.countDown();
                                 awaitLatch(release);
@@ -384,11 +382,11 @@ public abstract class AbstractSagaRollbackTck {
                             return FlowOutcome.CONTINUE;
                         })
                         .step("charge", _ -> {
-                            workers.record();
+                            workers.recordCurrent();
                             return failingStepRuns.incrementAndGet() == 1 ? FlowOutcome.FAIL : FlowOutcome.CONTINUE;
                         }, null)
                         .step("ship", _ -> {
-                            workers.record();
+                            workers.recordCurrent();
                             laterStepRuns.incrementAndGet();
                             return FlowOutcome.CONTINUE;
                         }, null)
@@ -474,7 +472,7 @@ public abstract class AbstractSagaRollbackTck {
             private FlowDefinition definition(FlowEngine target, boolean throwsOnInterrupt) {
                 return target.plans().newDefinition("close-saga")
                         .step("reserve", _ -> {
-                            workers.record();
+                            workers.recordCurrent();
                             return FlowOutcome.CONTINUE;
                         }, _ -> {
                             compensated.incrementAndGet();
@@ -486,7 +484,7 @@ public abstract class AbstractSagaRollbackTck {
             }
 
             private FlowOutcome ship(boolean throwsOnInterrupt) {
-                workers.record();
+                workers.recordCurrent();
                 if (shipRuns.incrementAndGet() > 1) {
                     return FlowOutcome.CONTINUE;
                 }
@@ -566,7 +564,7 @@ public abstract class AbstractSagaRollbackTck {
 
         private static FlowOutcome compensate(String name, String blockedIn, boolean throwsOnInterrupt,
                                               CountDownLatch blocked, Workers workers, List<String> finished) {
-            workers.record();
+            workers.recordCurrent();
             if (name.equals(blockedIn) && blocked.getCount() > 0) {
                 blocked.countDown();
                 try {
@@ -627,12 +625,12 @@ public abstract class AbstractSagaRollbackTck {
             CountDownLatch blockerIn = new CountDownLatch(1);
             CountDownLatch release = new CountDownLatch(1);
             FlowDefinition def = small.plans().newDefinition("capacity-saga")
-                    .step("await", _ -> { parked.record(); return FlowOutcome.PARK; }, null)
-                    .step("post", _ -> { resumed.record(); post.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
+                    .step("await", _ -> { parked.recordCurrent(); return FlowOutcome.PARK; }, null)
+                    .step("post", _ -> { resumed.recordCurrent(); post.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
                     .build();
             FlowDefinition blocker = small.plans().newDefinition("blocker")
                     .step("hold", _ -> {
-                        blockerWorkers.record();
+                        blockerWorkers.recordCurrent();
                         blockerIn.countDown();
                         awaitLatch(release);
                         return FlowOutcome.CONTINUE;
@@ -724,23 +722,23 @@ public abstract class AbstractSagaRollbackTck {
             this.ctx = newContext("deferred-saga-" + round);
             this.saga = target.plans().compile(target.plans().newDefinition("deferred-saga-" + round)
                     .step("await-1", _ -> {
-                        first.record();
+                        first.recordCurrent();
                         inStep.countDown();
                         awaitLatch(leave);
                         return FlowOutcome.PARK;
                     }, null)
                     .step("await-2", _ -> {
-                        again.record();
+                        again.recordCurrent();
                         secondPark.incrementAndGet();
                         return FlowOutcome.PARK;
                     }, null)
                     .step("await-3", _ -> {
-                        again.record();
+                        again.recordCurrent();
                         thirdPark.incrementAndGet();
                         return FlowOutcome.PARK;
                     }, null)
                     .step("post", _ -> {
-                        again.record();
+                        again.recordCurrent();
                         post.incrementAndGet();
                         return FlowOutcome.CONTINUE;
                     }, null)
@@ -748,7 +746,7 @@ public abstract class AbstractSagaRollbackTck {
             this.blocker = target.plans().compile(target.plans().newDefinition("blocker-" + round)
                     .step("await", _ -> FlowOutcome.PARK, null)
                     .step("hold", _ -> {
-                        other.record();
+                        other.recordCurrent();
                         awaitLatch(release);
                         return FlowOutcome.CONTINUE;
                     }, null)
