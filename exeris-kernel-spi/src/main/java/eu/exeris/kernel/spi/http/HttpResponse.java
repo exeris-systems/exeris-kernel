@@ -19,6 +19,12 @@ import java.util.Objects;
  * {@link HttpExchange#respond(HttpResponse)} and releases it after the wire write
  * completes.
  *
+ * <h2>Header Charset</h2>
+ * <p>The header fields of a response a client engine read from the wire hold one char per octet as
+ * received (ISO-8859-1). The fields of a response a server sends are written one octet per char, on
+ * HTTP/1.1 and HTTP/2 alike, under the rule {@link HttpHeader} states;
+ * {@link HttpExchange#respond(HttpResponse)} refuses a field that rule does not allow.
+ *
  * <h2>Valhalla Readiness</h2>
  * <p>Standard {@code record}. No identity operations ({@code ==},
  * {@code System.identityHashCode()}, {@code synchronized}) on instances.

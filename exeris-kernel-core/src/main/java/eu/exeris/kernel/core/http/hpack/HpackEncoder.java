@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.core.http.hpack;
 
+import eu.exeris.kernel.core.http.HttpFieldOctets;
 import eu.exeris.kernel.core.http.hpack.huffman.Huffman;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
@@ -26,6 +27,12 @@ import java.lang.foreign.ValueLayout;
  *   <li>No match → §6.2.1 Literal with Incremental Indexing (new name)</li>
  *   <li>Sensitive fields → §6.2.3 Literal Never Indexed</li>
  * </ul>
+ *
+ * <h2>Charset</h2>
+ * <p>A string literal is written one octet per char (ISO-8859-1), under the rule of
+ * {@link HttpFieldOctets}. A field that rule refuses is refused before anything is written and before
+ * the dynamic table changes. A caller encoding a block of several fields has to check all of them
+ * first: a block abandoned after an insertion leaves the table out of step with the peer's.
  *
  * <h2>Huffman</h2>
  * <p>String literals are Huffman-encoded when the encoded form is shorter than the
@@ -69,11 +76,14 @@ public final class HpackEncoder {
      * @param value     header field value
      * @param sensitive {@code true} to use Never Indexed representation (§6.2.3)
      * @return new byte position after encoding
+     * @throws IllegalArgumentException if {@link HttpFieldOctets} refuses the name or the value;
+     *                                  nothing is written and the dynamic table is unchanged
      */
     @SuppressWarnings("PMD.AssignmentInOperand")
     public long encodeHeader(MemorySegment output, long pos, String name, String value,
                              boolean sensitive) {
         if (sensitive) {
+            requireWritable(name, value);
             return encodeLiteralNeverIndexed(output, pos, name, value);
         }
 
@@ -85,6 +95,9 @@ public final class HpackEncoder {
             return encodeIndexed(output, pos, index);
         }
 
+        // A full match needs no check: it equals a static entry or one this method has checked and
+        // inserted, and it writes an index, none of the field's chars.
+        requireWritable(name, value);
         long cursor = pos;
         if (index > 0) {
             cursor = encodeInteger(output, cursor, 0x40, 6, index);
@@ -124,6 +137,11 @@ public final class HpackEncoder {
     // Internal encoding
     // =========================================================================
 
+    private static void requireWritable(String name, String value) {
+        HttpFieldOctets.requireName(name);
+        HttpFieldOctets.requireValue(value);
+    }
+
     private static long encodeIndexed(MemorySegment output, long pos, int index) {
         return encodeInteger(output, pos, 0x80, 7, index);
     }
@@ -146,17 +164,16 @@ public final class HpackEncoder {
     }
 
     private long encodeString(MemorySegment output, long pos, String str) {
-        int rawLength = HpackUtf8.byteLength(str);
+        int rawLength = str.length();
         if (!useHuffman) {
             long cursor = encodeInteger(output, pos, 0x00, 7, rawLength);
-            HpackUtf8.writeToSegment(str, output, cursor);
-            return cursor + rawLength;
+            return HttpFieldOctets.writeValue(str, output, cursor);
         }
 
         try (LoanedBuffer scratch = allocator.allocateNetwork(rawLength * 2 + 8)) {
             MemorySegment scratchSeg = scratch.segment();
             MemorySegment rawSeg = scratchSeg.asSlice(0, rawLength);
-            HpackUtf8.writeToSegment(str, rawSeg, 0);
+            HttpFieldOctets.writeValue(str, rawSeg, 0);
             long huffLen = Huffman.encodedLength(rawSeg);
 
             if (huffLen < rawLength) {

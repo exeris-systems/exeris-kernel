@@ -119,6 +119,10 @@ public interface HttpExchange {
      *
      * @param response response to write; must not be {@code null}
      * @throws IllegalStateException if {@code respond} has already been called on this exchange
+     * @throws IllegalArgumentException if a header name or value cannot be written under the rule
+     *         {@link HttpHeader} states. Nothing is sent, the body is released and the exchange stays
+     *         unanswered, so another response can still be given; a handler that lets the exception
+     *         escape is answered as for any other failure
      * @implSpec An implementation takes ownership of a non-null {@link HttpResponse#body()} and
      *           releases that {@link eu.exeris.kernel.spi.memory.LoanedBuffer} exactly once, after
      *           the write completes — on the failure path as well, or the segment never returns to

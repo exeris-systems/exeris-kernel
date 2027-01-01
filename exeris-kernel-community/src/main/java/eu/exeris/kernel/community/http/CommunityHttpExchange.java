@@ -107,6 +107,7 @@ final class CommunityHttpExchange implements HttpExchange {
     public void respond(HttpResponse response) {
         Objects.requireNonNull(response, "response must not be null");
         claimResponse();
+        CommunityHttpResponseFields.requireWritable(response, responded);
         respondInternalClaimed(response);
     }
 
