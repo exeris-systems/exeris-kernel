@@ -84,7 +84,7 @@ permissions:
 jobs:
   docs:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/docs-lint.yml@bfa9b96ad8161c462062f85cd1afe8fa7bae62d2 # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/docs-lint.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     with:
       # ramp, not strict: in ramp the gate fails only on files the pull request touches, so a pull
       # request is answerable for what it edits and not for a backlog it did not create. Flip to
@@ -96,10 +96,10 @@ jobs:
       section-check: false
   commits:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/commit-lint.yml@bfa9b96ad8161c462062f85cd1afe8fa7bae62d2 # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/commit-lint.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
   pr-body:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/pr-body-check.yml@bfa9b96ad8161c462062f85cd1afe8fa7bae62d2 # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/pr-body-check.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
   # The L2 review of ADR-085 §J.33, published under the organisation's identity by ADR-087 §B.
   #
   # `needs` puts it after the gates it complements and `l1-results` hands it their conclusions.
@@ -121,7 +121,7 @@ jobs:
   review:
     needs: [docs, commits, pr-body]
     if: ${{ always() && github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/review.yml@bfa9b96ad8161c462062f85cd1afe8fa7bae62d2 # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/review.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     with:
       # The publish job is the required one. The produce job never is, because a review that
       # crashed has to reach the step that notices it produced nothing.
@@ -175,9 +175,29 @@ jobs:
       # THE ROUTINE IN PARTS, each part its own model run, composed into one verdict and one
       # comment with a section per part. `pr` runs on every pull request, and so does `repo`, which
       # is the extension above together with the check output: the four scripts run for that part
-      # alone. `docs`, `records` and `code-docs` run only where the diff has their files. A part
+      # alone. `docs`, `records`, `code-docs` and `code` run only where the diff has their files. A part
       # that leaves no verdict makes the check red, so the review cannot shrink without saying so.
       review-in-parts: true
+      # THE SECURITY PART reads the diff as an attacker would, on a model of its own. ADVISORY: its
+      # findings are published with their severity and decide nothing, and a run that leaves no
+      # verdict is reported as `unavailable` and does not make the check red. Its vote is a separate
+      # input, `security-blocking`, which waits for a false-positive rate measured here; the shared
+      # repository's README states how many pull requests that takes.
+      security-review: true
+      # Where a defect is a security defect: what parses bytes from the network, what owns native
+      # memory, what authenticates, encrypts or isolates a tenant, and the licence contract. A glob
+      # matches the whole path and `*` crosses directories. `[!t]` leaves the TCK out, whose
+      # contracts sit under the same package names and ship no listener. A pull request outside
+      # these paths gets the part from the `security-review` label, applied before `needs-review`.
+      security-paths: |
+        exeris-kernel-[!t]*/src/main/java/*/http/*
+        exeris-kernel-[!t]*/src/main/java/*/websocket/*
+        exeris-kernel-[!t]*/src/main/java/*/transport/*
+        exeris-kernel-[!t]*/src/main/java/*/memory/*
+        exeris-kernel-[!t]*/src/main/java/*/crypto/*
+        exeris-kernel-[!t]*/src/main/java/*/security/*
+        exeris-kernel-[!t]*/src/main/java/*/persistence/*
+        exeris-kernel-core/src/main/java/*/contract/*
       # `mandatory-gates` is left at the routine's own three, which are the three gate jobs in this
       # file. The Javadoc gate lives in `javadoc.yml`, and naming it here would tie the verdict to a
       # job in another workflow; whether a merge requires that gate is the rulesets' decision.
@@ -206,7 +226,7 @@ jobs:
   # rule can name, and it posts nothing to the pull request.
   judge:
     if: ${{ github.event.action == 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/judge-review.yml@bfa9b96ad8161c462062f85cd1afe8fa7bae62d2 # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/judge-review.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     secrets:
       exeris_bot_app_id: ${{ secrets.EXERIS_BOT_APP_ID }}
       exeris_bot_private_key: ${{ secrets.EXERIS_BOT_PRIVATE_KEY }}

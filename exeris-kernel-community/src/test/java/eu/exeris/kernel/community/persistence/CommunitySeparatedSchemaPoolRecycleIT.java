@@ -5,6 +5,8 @@
 package eu.exeris.kernel.community.persistence;
 
 import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
+import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
@@ -28,6 +30,7 @@ import java.sql.Statement;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Integration: a pooled connection recycled between tenants resolves unqualified names in the
@@ -90,7 +93,7 @@ class CommunitySeparatedSchemaPoolRecycleIT {
     @BeforeAll
     static void startEngine() {
         bootstrapSchemas(POSTGRES);
-        engine = createSingleConnectionEngine(POSTGRES);
+        engine = createSingleConnectionEngine(POSTGRES, true);
         engine.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
     }
 
@@ -150,6 +153,44 @@ class CommunitySeparatedSchemaPoolRecycleIT {
         }
     }
 
+    @Nested
+    @DisplayName("persistence.rlsEnabled is the precondition for a separated schema")
+    class Precondition {
+
+        @Test
+        @DisplayName("flag off: refused, so the default schema does not answer for the tenant")
+        void refusedWithTheFlagOff() {
+            try (PersistenceEngine off = createSingleConnectionEngine(POSTGRES, false)) {
+                assertThatThrownBy(() -> readScalar(off, CTX_A, "SELECT value FROM docs"))
+                        .isInstanceOfSatisfying(PersistenceProviderException.class, refusal -> {
+                            assertThat(refusal.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5006);
+                            assertThat(refusal.getCause()).hasMessageContaining("persistence.rlsEnabled");
+                        });
+            }
+        }
+
+        @Test
+        @DisplayName("flag off with the interceptor registered by hand: refused all the same")
+        void refusedWithTheFlagOffAndAManualInterceptor() {
+            try (PersistenceEngine off = createSingleConnectionEngine(POSTGRES, false)) {
+                off.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
+
+                assertThatThrownBy(() -> readScalar(off, CTX_A, "SELECT value FROM docs"))
+                        .isInstanceOf(PersistenceProviderException.class);
+            }
+        }
+
+        @Test
+        @DisplayName("flag on: served from the tenant's schema")
+        void servedFromTheTenantSchemaWithTheFlagOn() {
+            try (PersistenceEngine on = createSingleConnectionEngine(POSTGRES, true)) {
+                on.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
+
+                assertThat(readScalar(on, CTX_A, "SELECT value FROM docs")).isEqualTo(ROW_A);
+            }
+        }
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================
@@ -159,8 +200,12 @@ class CommunitySeparatedSchemaPoolRecycleIT {
     }
 
     private static String readScalar(StorageContext context, String sql) {
+        return readScalar(engine, context, sql);
+    }
+
+    private static String readScalar(PersistenceEngine target, StorageContext context, String sql) {
         return ScopedValue.where(KernelProviders.STORAGE_CONTEXT, context).call(() -> {
-            try (PersistenceConnection conn = engine.openConnection(context);
+            try (PersistenceConnection conn = target.openConnection(context);
                  QueryResult result = conn.executeQuery(sql)) {
                 assertThat(result.next()).as("query returned no row: %s", sql).isTrue();
                 return result.row().getString(0);
@@ -168,7 +213,8 @@ class CommunitySeparatedSchemaPoolRecycleIT {
         });
     }
 
-    private static PersistenceEngine createSingleConnectionEngine(PostgreSQLContainer container) {
+    private static PersistenceEngine createSingleConnectionEngine(PostgreSQLContainer container,
+                                                                  boolean rlsEnabled) {
         PersistenceConfig config = new PersistenceConfig(
                 container.getJdbcUrl(),
                 APP_USER,
@@ -178,7 +224,7 @@ class CommunitySeparatedSchemaPoolRecycleIT {
                 5_000L,
                 60_000L,
                 600_000L,
-                true,
+                rlsEnabled,
                 false,          // perTenantPooling — the default, and what makes tenants share
                 false,
                 0,

@@ -106,7 +106,7 @@ class CommunityDedicatedPoolBuildTest {
             awaitParkedInRegistry(slow, blocked);
 
             assertThat(requests(engine, dedicated("other"), 1).getFirst().outcome()).isNull();
-            assertThat(requests(engine, ImmutableStorageContext.separatedSchema("t", "PUBLIC"), 1)
+            assertThat(requests(engine, ImmutableStorageContext.shared("t"), 1)
                     .getFirst().outcome()).isNull();
             assertThat(requests(engine, eu.exeris.kernel.spi.context.KernelProviders.storageContextOrSystem(), 1).getFirst().outcome()).isNull();
             assertThat(blocked).allMatch(request -> request.thread.isAlive());

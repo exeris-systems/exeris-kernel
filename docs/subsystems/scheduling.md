@@ -184,6 +184,7 @@ kernel decided this.
 | Guard | What it holds |
 |---|---|
 | `AbstractJobSchedulerTck` | The contract above, bound per driver. Every timing case advances virtual time; `advanceTime` is abstract rather than defaulted-to-sleep, so a binding cannot pass the suite while sitting on real time. |
+| `AbstractBootedSchedulingTck` | The same contract in a kernel the bootstrap assembled: both scheduling slots are bound, a job runs under its submitter's tenant, and stopping the kernel waits for a run in flight. |
 | `CronSyntaxTest` | The accepted subset and its boundary, in the SPI — including that a six-field Quartz expression is a field-count error rather than a schedule shifted by a factor of sixty. |
 | `CommunityCronScheduleTest` | What a valid expression means: rollover, steps, lists, the `0`/`7` Sunday aliases, the day-of-month/day-of-week union, leap day, and UTC interpretation. |
 | `CommunityJobJfrTest` | All three events commit, and a refusal carries `EX-JOB-9001` rather than looking like a crash. |
