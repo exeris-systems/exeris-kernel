@@ -5,10 +5,13 @@
 package eu.exeris.kernel.core.flow;
 
 import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.events.EventDescriptor;
+import eu.exeris.kernel.spi.events.EventPayload;
 import eu.exeris.kernel.spi.exceptions.flow.FlowEngineException;
 import eu.exeris.kernel.spi.flow.FlowEngineCapabilities;
 import eu.exeris.kernel.spi.flow.FlowEngineConfig;
 import eu.exeris.kernel.spi.flow.IdempotencyGuard;
+import eu.exeris.kernel.spi.flow.ChoreographyDecision;
 import eu.exeris.kernel.spi.flow.model.FlowContext;
 import eu.exeris.kernel.spi.flow.model.FlowDefinition;
 import eu.exeris.kernel.spi.flow.model.FlowExecutionPlan;
@@ -32,6 +35,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -139,8 +143,7 @@ class CoreFlowRuntimeRollbackTest {
         IdempotencyGuard guard = new ReleaseCountingGuard(releases);
         FlowContext context = context("rollback-close-in-write-" + blockingAttempt);
 
-        CoreFlowEngine engine = ScopedValue.where(KernelProviders.IDEMPOTENCY_GUARD, guard)
-                .call(() -> started(store));
+        CoreFlowEngine engine = started(store, guard);
         try {
             schedule(engine, context, _ -> FlowOutcome.CONTINUE);
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
@@ -153,6 +156,73 @@ class CoreFlowRuntimeRollbackTest {
         assertThat(store.exists(context.instanceIdMost(), context.instanceIdLeast()))
                 .as("the saga never had a row").isFalse();
         assertThat(releases).as("a kept claim would skip the step when it is run again").hasValue(1);
+    }
+
+    @ParameterizedTest(name = "the interrupted step ends with {0}")
+    @ValueSource(strings = {"CONTINUE", "PARK", "FAIL", "an exception"})
+    @DisplayName("close() releases the step claims, so a guard that outlives the engine skips nothing")
+    void claimsOfAClosingRunAreReleased(String ending) throws Exception {
+        FakeStore store = new FakeStore(null, () -> new IllegalStateException("never refused"));
+        IdempotencyGuard durableGuard = new CoreIdempotencyGuard();
+        FlowContext context = context("close-claims-" + ending);
+        AtomicInteger runs = new AtomicInteger();
+        FlowStepAction interrupted = _ -> {
+            if (runs.incrementAndGet() > 1) {
+                return FlowOutcome.CONTINUE;
+            }
+            entered.countDown();
+            try {
+                return blockUntilInterrupted();
+            } catch (IllegalStateException e) {
+                if ("an exception".equals(ending)) {
+                    throw e;
+                }
+                return FlowOutcome.valueOf(ending);
+            }
+        };
+
+        CoreFlowEngine closed = started(store, durableGuard);
+        try {
+            closed.scheduler().schedule(interruptible(closed, interrupted), context);
+            assertThat(eventually(() -> closed.stats().parkedFlows() == 1 && closed.stats().activeFlows() == 0))
+                    .isTrue();
+            closed.scheduler().wake(context);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            closed.close();
+        }
+        assertThat(store.state(context)).as("the interrupted step left no row").isEqualTo(FlowState.PARKED);
+
+        try (CoreFlowEngine restarted = started(store, durableGuard)) {
+            interruptible(restarted, interrupted);
+            restarted.scheduler().wake(context);
+            assertThat(eventually(() -> store.state(context) == FlowState.COMPLETED)).isTrue();
+        }
+        assertThat(runs).as("no row says that the step had finished").hasValue(2);
+    }
+
+    @Test
+    @DisplayName("a choreography Start for a COMPENSATING row finishes the rollback and runs no step")
+    void startFinishesAnInterruptedRollback() {
+        FakeStore store = new FakeStore(null, () -> new IllegalStateException("never refused"));
+        FlowContext context = context("rollback-start");
+        Instant now = Instant.now();
+        store.save(new FlowSnapshot(context.instanceIdMost(), context.instanceIdLeast(), "rollback",
+                FlowDefinition.INITIAL_VERSION, 2, Optional.of("boom"), FlowState.COMPENSATING,
+                now, now.plus(Duration.ofHours(1)), new int[] {0, 1}, new String[] {"a", "b"}, 2,
+                new byte[0], FlowSnapshot.SCHEMA_VERSION_INITIAL));
+
+        try (CoreFlowEngine engine = started(store)) {
+            FlowExecutionPlan plan = engine.plans().compile(definition(engine, _ -> FlowOutcome.CONTINUE));
+            FlowChoreographyBridge bridge = new FlowChoreographyBridge(
+                    _ -> new ChoreographyDecision.Start(plan, context.instanceIdMost(), context.instanceIdLeast()),
+                    engine.scheduler(), engine.runtime());
+            bridge.handle(new EventDescriptor(1L, 2L, 3L, 4L, 0, 0, 0L), EventPayload.empty());
+
+            assertThat(eventually(() -> store.state(context) == FlowState.FAILED_ROLLEDBACK)).isTrue();
+            assertThat(compensated).containsExactly("b", "a");
+            assertThat(engine.stats().stepExecutions()).as("steps run").isZero();
+        }
     }
 
     @Test
@@ -221,6 +291,15 @@ class CoreFlowRuntimeRollbackTest {
         }
     }
 
+    /** Parks, then runs the step under test; the last step keeps its CONTINUE from ending the saga. */
+    private static FlowExecutionPlan interruptible(CoreFlowEngine engine, FlowStepAction step) {
+        return engine.plans().compile(engine.plans().newDefinition("rollback")
+                .step("await", _ -> FlowOutcome.PARK, null)
+                .step("work", step, null)
+                .step("after", _ -> FlowOutcome.CONTINUE, null)
+                .build());
+    }
+
     private static FlowExecutionPlan plan(CoreFlowEngine engine, String name,
                                           FlowStepAction first, FlowStepAction second) {
         return engine.plans().compile(engine.plans().newDefinition(name)
@@ -230,9 +309,8 @@ class CoreFlowRuntimeRollbackTest {
     }
 
     /** Two compensated steps, then a failing one and one that must never run. */
-    private void schedule(CoreFlowEngine engine, FlowContext context,
-                          FlowStepAction lastCompensation) {
-        FlowDefinition definition = engine.plans().newDefinition("rollback")
+    private FlowDefinition definition(CoreFlowEngine engine, FlowStepAction lastCompensation) {
+        return engine.plans().newDefinition("rollback")
                 .step("a", _ -> FlowOutcome.CONTINUE, _ -> {
                     compensated.add("a");
                     return FlowOutcome.CONTINUE;
@@ -247,7 +325,10 @@ class CoreFlowRuntimeRollbackTest {
                 }, null)
                 .step("ship", _ -> FlowOutcome.CONTINUE, null)
                 .build();
-        engine.scheduler().schedule(engine.plans().compile(definition), context);
+    }
+
+    private void schedule(CoreFlowEngine engine, FlowContext context, FlowStepAction lastCompensation) {
+        engine.scheduler().schedule(engine.plans().compile(definition(engine, lastCompensation)), context);
     }
 
     private void join() throws InterruptedException {
@@ -290,6 +371,10 @@ class CoreFlowRuntimeRollbackTest {
 
     private static CoreFlowEngine started(FlowSnapshotStore store) {
         return started(store, FlowEngineConfig.defaults("defaults").maxConcurrentFlows());
+    }
+
+    private static CoreFlowEngine started(FlowSnapshotStore store, IdempotencyGuard guard) {
+        return ScopedValue.where(KernelProviders.IDEMPOTENCY_GUARD, guard).call(() -> started(store));
     }
 
     private static CoreFlowEngine started(FlowSnapshotStore store, int maxConcurrentFlows) {

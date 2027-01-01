@@ -20,7 +20,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Map;
 
-/** The versioned store refuses a stale write, which the heap store does not. */
+/** The store whose rows outlive the process; its refusals and conflicts come from a real database. */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Community: Saga rollback TCK over JdbcFlowSnapshotStore (PostgreSQL)")

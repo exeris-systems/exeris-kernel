@@ -35,14 +35,24 @@ final class FlowDeferredWakeFailedEvent extends Event {
     @Description("Flow plan definition name")
     /* default */ String definitionName;
 
+    @Label("Instance ID Most")
+    @Description("Most-significant bits of the instance whose wake has to be sent again")
+    /* default */ long instanceIdMost;
+
+    @Label("Instance ID Least")
+    @Description("Least-significant bits of the instance whose wake has to be sent again")
+    /* default */ long instanceIdLeast;
+
     @Label("Exception Type")
     @Description("Class name of the failure. Type only — a saga's failure message can carry the "
             + "business payload it was processing.")
     /* default */ String exceptionType;
 
-    /* default */ static void emit(String definitionName, Throwable failure) {
+    /* default */ static void emit(String definitionName, FlowKey key, Throwable failure) {
         FlowDeferredWakeFailedEvent event = new FlowDeferredWakeFailedEvent();
         event.definitionName = definitionName;
+        event.instanceIdMost = key.instanceIdMost();
+        event.instanceIdLeast = key.instanceIdLeast();
         event.exceptionType = failure.getClass().getName();
         event.commit();
     }

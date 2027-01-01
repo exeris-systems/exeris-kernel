@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -38,7 +39,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
@@ -54,10 +54,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       or not the snapshot store accepts a write.</li>
  *   <li><b>Restart</b> — a saga persisted as {@link FlowState#COMPENSATING} finishes its rollback and
  *       never executes a step again.</li>
- *   <li><b>Close</b> — {@link FlowEngine#close()} leaves a saga as it was last persisted.</li>
- *   <li><b>Capacity</b> — a wake refused at {@code maxConcurrentFlows} leaves the saga parked and
- *       wakeable, and one wake passes one park.</li>
+ *   <li><b>Close</b> — {@link FlowEngine#close()} neither compensates the saga it interrupts nor ends
+ *       it: a restart runs the interrupted step again.</li>
+ *   <li><b>Capacity</b> — a wake that finds no free slot loses no saga. The engine may refuse it, to
+ *       be sent again, or keep it; either way the saga passes no more parks than wakes were sent.</li>
  * </ol>
+ *
+ * <p>The cases over a {@link FaultInjectingFlowSnapshotStore} hold for an engine on a store without
+ * durable execution, which is what that store reports whatever it wraps. An engine that owns its rows
+ * through a lease waits for the store instead (ADR-116 obligation 3.6).
  *
  * @since 1.0
  * @see AbstractSagaRecoveryTck
@@ -292,27 +297,30 @@ public abstract class AbstractSagaRollbackTck {
 
         @Test
         @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("scheduling a COMPENSATING row again runs no forward step and finishes the rollback")
+        @DisplayName("scheduling a COMPENSATING row that no engine owns finishes the rollback and runs no step")
         void scheduleOnCompensatingRowNeverResumesForward() {
-            Rollback rollback = crashMidRollback();
-            FlowEngine rebuilt = newEngine();
-            extraEngines.add(rebuilt);
-            rebuilt.start();
+            Rollback rollback = new Rollback();
+            rollback.release.countDown();
+            snapshotStore().save(interruptedRollback(rollback.ctx));
 
-            rebuilt.scheduler().schedule(rebuilt.plans().compile(rollback.definition(rebuilt)), rollback.ctx);
-            assertThat(awaitCondition(() -> snapshotStore()
-                    .load(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast())
-                    .map(row -> row.state().isTerminal()).orElse(false), 5)).as("terminal row").isTrue();
-            rollback.workers.seen.remove(rollback.crashed.get());
+            engine.scheduler().schedule(engine.plans().compile(rollback.definition(engine)), rollback.ctx);
+            assertThat(awaitCondition(() -> loadSnapshot(rollback.ctx).orElseThrow().state().isTerminal(), 5))
+                    .as("the rollback ends").isTrue();
             rollback.workers.join();
 
-            FlowState end = loadSnapshot(rollback.ctx).orElseThrow().state();
-            String observed = "failingStepRuns=" + rollback.failingStepRuns.get()
-                    + " laterStepRuns=" + rollback.laterStepRuns.get()
-                    + " compensationStarts=" + rollback.compensationStarts.get() + " endState=" + end;
-            assertThat(rollback.laterStepRuns.get()).as(observed).isZero();
-            assertThat(rollback.failingStepRuns.get()).as(observed).isEqualTo(1);
-            assertThat(end).as(observed).isEqualTo(FlowState.FAILED_ROLLEDBACK);
+            assertThat(loadSnapshot(rollback.ctx).orElseThrow().state()).isEqualTo(FlowState.FAILED_ROLLEDBACK);
+            assertThat(rollback.compensationStarts.get()).as("compensations").isEqualTo(1);
+            assertThat(rollback.failingStepRuns.get()).as("runs of the step that had failed").isZero();
+            assertThat(rollback.laterStepRuns.get()).as("steps run forward").isZero();
+        }
+
+        /** The row an engine left when it died after "charge" failed and before "reserve" was undone. */
+        private FlowSnapshot interruptedRollback(FlowContext ctx) {
+            Instant now = Instant.now();
+            return new FlowSnapshot(ctx.instanceIdMost(), ctx.instanceIdLeast(), ctx.definitionName(),
+                    FlowDefinition.INITIAL_VERSION, 1, Optional.of("charge"), FlowState.COMPENSATING,
+                    now, now.plus(Duration.ofHours(1)), new int[] {0}, new String[] {"reserve"}, 1,
+                    new byte[0], FlowSnapshot.SCHEMA_VERSION_INITIAL);
         }
 
         @Test
@@ -359,7 +367,6 @@ public abstract class AbstractSagaRollbackTck {
 
             private final FlowContext ctx = newContext("mid-rollback-saga");
             private final Workers workers = new Workers();
-            private final AtomicReference<Thread> crashed = new AtomicReference<>();
             private final AtomicInteger failingStepRuns = new AtomicInteger();
             private final AtomicInteger laterStepRuns = new AtomicInteger();
             private final AtomicInteger compensationStarts = new AtomicInteger();
@@ -371,7 +378,6 @@ public abstract class AbstractSagaRollbackTck {
                         .step("reserve", _ -> FlowOutcome.CONTINUE, _ -> {
                             workers.record();
                             if (compensationStarts.incrementAndGet() == 1) {
-                                crashed.set(Thread.currentThread());
                                 inCompensation.countDown();
                                 awaitLatch(release);
                             }
@@ -400,62 +406,100 @@ public abstract class AbstractSagaRollbackTck {
         }
     }
 
-    /** A parked checkpoint survives a close that interrupts the step running after it. */
+    /** A close is not a failure of the step it interrupts. */
     @Nested
     @DisplayName("close() while a resumed step is running")
     class CloseDuringRunningStep {
 
-        @Test
+        @ParameterizedTest(name = "throws on interrupt: {0}")
+        @ValueSource(booleans = {false, true})
         @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("control: a step that handles the interrupt leaves the PARKED row")
-        void stepThatHandlesInterruptKeepsRow() {
-            run(false);
+        @DisplayName("nothing is compensated, and the saga can still be resumed")
+        void interruptedStepIsNotCompensated(boolean throwsOnInterrupt) {
+            InterruptedSaga saga = closeDuringShip(throwsOnInterrupt);
+
+            FlowState row = loadSnapshot(saga.ctx).orElseThrow().state();
+            assertThat(row.isTerminal() || row == FlowState.COMPENSATING)
+                    .as("the row can be resumed: %s", row).isFalse();
+            assertThat(saga.compensated.get()).as("compensations").isZero();
         }
 
         @Test
         @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("a step that throws when interrupted leaves the PARKED row and runs no compensation")
-        void stepThatThrowsOnInterruptKeepsRow() {
-            run(true);
+        @DisplayName("a step that throws when interrupted runs again after a restart, and the saga completes")
+        void interruptedStepRunsAgainAfterRestart() {
+            InterruptedSaga saga = closeDuringShip(true);
+
+            FlowEngine rebuilt = newEngine();
+            extraEngines.add(rebuilt);
+            rebuilt.start();
+            FlowExecutionPlan plan = rebuilt.plans().compile(saga.definition(rebuilt, true));
+            if (loadSnapshot(saga.ctx).orElseThrow().state() == FlowState.PARKED) {
+                rebuilt.scheduler().wake(saga.ctx.instanceIdMost(), saga.ctx.instanceIdLeast());
+            } else {
+                rebuilt.scheduler().schedule(plan, saga.ctx);
+            }
+
+            assertThat(awaitCondition(() -> loadSnapshot(saga.ctx).orElseThrow().state()
+                    == FlowState.COMPLETED, 5)).as("the saga completes").isTrue();
+            saga.workers.join();
+            assertThat(saga.shipRuns.get()).as("runs of the interrupted step").isEqualTo(2);
+            assertThat(saga.compensated.get()).as("compensations").isZero();
         }
 
-        private void run(boolean throwsOnInterrupt) {
-            FlowContext ctx = newContext("close-saga");
-            Workers workers = new Workers();
-            CountDownLatch entered = new CountDownLatch(1);
-            AtomicInteger compensated = new AtomicInteger();
-            FlowDefinition def = engine.plans().newDefinition("close-saga")
-                    .step("reserve", _ -> { workers.record(); return FlowOutcome.CONTINUE; },
-                            _ -> { compensated.incrementAndGet(); return FlowOutcome.CONTINUE; })
-                    .step("await-payment", _ -> FlowOutcome.PARK, null)
-                    .step("ship", _ -> {
-                        workers.record();
-                        entered.countDown();
-                        try {
-                            new CountDownLatch(1).await();
-                        } catch (InterruptedException e) {
-                            if (throwsOnInterrupt) {
-                                throw new IllegalStateException("interrupted", e);
-                            }
-                        }
-                        return FlowOutcome.PARK;
-                    }, null)
-                    .build();
-            engine.scheduler().schedule(engine.plans().compile(def), ctx);
-            assertThat(awaitCondition(() -> snapshotExists(ctx), 5)).isTrue();
-            workers.join();
-            engine.scheduler().wake(ctx);
-            awaitLatch(entered);
+        private InterruptedSaga closeDuringShip(boolean throwsOnInterrupt) {
+            InterruptedSaga saga = new InterruptedSaga();
+            engine.scheduler().schedule(engine.plans().compile(saga.definition(engine, throwsOnInterrupt)), saga.ctx);
+            assertThat(awaitCondition(() -> snapshotExists(saga.ctx)
+                    && loadSnapshot(saga.ctx).orElseThrow().state() == FlowState.PARKED, 5)).isTrue();
+            saga.workers.join();
+            engine.scheduler().wake(saga.ctx);
+            awaitLatch(saga.inShip);
 
             engine.close();
             engine = null;
-            workers.join();
+            saga.workers.join();
+            return saga;
+        }
 
-            FlowState row = loadSnapshot(ctx).orElseThrow().state();
-            String observed = "throwsOnInterrupt=" + throwsOnInterrupt + " row=" + row
-                    + " compensations=" + compensated.get();
-            assertThat(row).as(observed).isEqualTo(FlowState.PARKED);
-            assertThat(compensated.get()).as(observed).isZero();
+        /** Parks once, then blocks in "ship" the first time that step runs. */
+        private final class InterruptedSaga {
+
+            private final FlowContext ctx = newContext("close-saga");
+            private final Workers workers = new Workers();
+            private final CountDownLatch inShip = new CountDownLatch(1);
+            private final AtomicInteger shipRuns = new AtomicInteger();
+            private final AtomicInteger compensated = new AtomicInteger();
+
+            private FlowDefinition definition(FlowEngine target, boolean throwsOnInterrupt) {
+                return target.plans().newDefinition("close-saga")
+                        .step("reserve", _ -> {
+                            workers.record();
+                            return FlowOutcome.CONTINUE;
+                        }, _ -> {
+                            compensated.incrementAndGet();
+                            return FlowOutcome.CONTINUE;
+                        })
+                        .step("await-payment", _ -> FlowOutcome.PARK, null)
+                        .step("ship", _ -> ship(throwsOnInterrupt), null)
+                        .build();
+            }
+
+            private FlowOutcome ship(boolean throwsOnInterrupt) {
+                workers.record();
+                if (shipRuns.incrementAndGet() > 1) {
+                    return FlowOutcome.CONTINUE;
+                }
+                inShip.countDown();
+                try {
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    if (throwsOnInterrupt) {
+                        throw new IllegalStateException("interrupted", e);
+                    }
+                }
+                return FlowOutcome.PARK;
+            }
         }
     }
 
@@ -508,8 +552,15 @@ public abstract class AbstractSagaRollbackTck {
                     == FlowState.FAILED_ROLLEDBACK, 5)).as("the rollback ends").isTrue();
             workers.join();
 
-            assertThat(finished).as("compensations run by the rebuilt engine")
-                    .isEqualTo(afterClose == FlowState.COMPENSATING ? List.of("book", "reserve") : List.of());
+            if (afterClose == FlowState.FAILED_ROLLEDBACK) {
+                assertThat(finished).as("nothing was owed").isEmpty();
+            } else if ("book".equals(blockedIn) && throwsOnInterrupt) {
+                assertThat(finished).as("book was not undone, so it runs again").containsExactly("book", "reserve");
+            } else {
+                // An engine that checkpoints each compensation does not repeat the one that finished.
+                assertThat(finished).as("reserve is owed; repeating book is allowed")
+                        .isIn(List.of("reserve"), List.of("book", "reserve"));
+            }
             assertThat(forward.get()).as("steps run, none after the restart").isEqualTo(3);
         }
 
@@ -531,10 +582,13 @@ public abstract class AbstractSagaRollbackTck {
         }
     }
 
-    /** A wake refused for capacity loses nothing: it can be repeated once a slot is free. */
+    /** A wake that finds no free slot loses nothing, whether the engine refuses it or keeps it. */
     @Nested
     @DisplayName("Wake at maxConcurrentFlows")
     class WakeAtCapacity {
+
+        /** Longer than the recovery interval of an engine that picks a kept wake up from its store. */
+        private static final int KEPT_WAKE_SECONDS = 45;
 
         @Test
         @Timeout(value = 30, unit = TimeUnit.SECONDS)
@@ -544,23 +598,23 @@ public abstract class AbstractSagaRollbackTck {
         }
 
         @Test
-        @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("direct wake refused at capacity, durable row: the saga can be woken later")
-        void refusedDirectWakeWithRow() {
+        @Timeout(value = 90, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake at capacity, durable row: the saga resumes exactly once")
+        void directWakeWithRow() {
             directWake(snapshotStore(), true);
         }
 
         @Test
-        @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("direct wake refused at capacity, persistence off: the saga can be woken later")
-        void refusedDirectWakeWithoutRow() {
+        @Timeout(value = 90, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake at capacity, persistence off: the saga resumes exactly once")
+        void directWakeWithoutRow() {
             directWake(null, true);
         }
 
         @Test
-        @Timeout(value = 30, unit = TimeUnit.SECONDS)
-        @DisplayName("direct wake refused at capacity, PARK write refused: the saga can be woken later")
-        void refusedDirectWakeWithRefusedParkWrite() {
+        @Timeout(value = 90, unit = TimeUnit.SECONDS)
+        @DisplayName("direct wake at capacity, PARK write refused: the saga resumes exactly once")
+        void directWakeWithRefusedParkWrite() {
             directWake(new FaultInjectingFlowSnapshotStore(snapshotStore(), FlowState.PARKED, 100), true);
         }
 
@@ -591,61 +645,58 @@ public abstract class AbstractSagaRollbackTck {
             assertThat(awaitCondition(() -> !parked.seen.isEmpty(), 5)).isTrue();
             parked.join();
 
-            Throwable refusal = null;
+            boolean kept = false;
             if (full) {
                 small.scheduler().schedule(blockerPlan, newContext("blocker"));
                 awaitLatch(blockerIn);
-                refusal = Assertions.catchThrowable(() -> small.scheduler().wake(ctx));
-                assertThat(refusal).as("wake at capacity is refused").isNotNull();
+                kept = tryWake(small, ctx);
+                assertThat(post.get()).as("there is no slot to resume in").isZero();
                 release.countDown();
                 blockerWorkers.join();
             }
-            Throwable second = Assertions.catchThrowable(() -> small.scheduler().wake(ctx));
-            if (second == null) {
-                assertThat(awaitCondition(() -> post.get() == 1, 5)).isTrue();
-                resumed.join();
+            if (!kept) {
+                assertThat(tryWake(small, ctx)).as("the saga is still there to be woken").isTrue();
             }
-            String observed = "first=" + (refusal == null ? null : refusal.getMessage())
-                    + " second=" + (second == null ? "accepted" : second.getMessage()) + " post=" + post.get()
-                    + " parkedFlows=" + small.stats().parkedFlows();
-            assertThat(second).as(observed).isNull();
-            assertThat(post.get()).as(observed).isEqualTo(1);
+            assertThat(awaitCondition(() -> post.get() == 1, KEPT_WAKE_SECONDS)).as("the saga resumes").isTrue();
+            resumed.join();
+            assertThat(awaitCondition(() -> small.stats().activeFlows() == 0, 5)).isTrue();
+            assertThat(post.get()).as("resumed exactly once").isEqualTo(1);
         }
 
         /**
-         * The deferred refusal is a race between the draining run's re-launch and another schedule,
-         * so it is repeated until the other schedule wins at least once.
+         * The case is a race between the draining run's re-launch and another wake, so it is repeated
+         * until the other wake has taken the slot at least once.
          */
         @Test
         @Timeout(value = 60, unit = TimeUnit.SECONDS)
-        @DisplayName("deferred wake refused at capacity, persistence off: the saga is kept, and one wake resumes it once")
-        void refusedDeferredWakeWithoutRow() {
+        @DisplayName("deferred wake that finds no slot, persistence off: the saga is not lost and passes no park for free")
+        void deferredWakeWithoutRow() {
             deferred(null);
         }
 
         @Test
         @Timeout(value = 60, unit = TimeUnit.SECONDS)
-        @DisplayName("deferred wake refused at capacity, durable row: the saga is kept, and one wake resumes it once")
-        void refusedDeferredWakeWithRow() {
+        @DisplayName("deferred wake that finds no slot, durable row: the saga is not lost and passes no park for free")
+        void deferredWakeWithRow() {
             deferred(snapshotStore());
         }
 
         private void deferred(FlowSnapshotStore store) {
             FlowEngine small = started(store, 1);
-            int refusals = 0;
-            for (int round = 0; round < 400 && refusals < 5; round++) {
+            int provoked = 0;
+            for (int round = 0; round < 400 && provoked < 5; round++) {
                 DeferredRound current = new DeferredRound(small, round);
-                if (current.deferredWakeWasRefused()) {
-                    refusals++;
-                    current.assertOneWakePassesOnePark();
+                if (current.deferredWakeFoundNoSlot()) {
+                    provoked++;
+                    current.assertNotLostAndNoParkPassedForFree();
                 }
             }
-            assertThat(refusals).as("the refusal was provoked").isPositive();
+            assertThat(provoked).as("the race was provoked").isPositive();
         }
     }
 
     /**
-     * One saga with two parks, and parked blockers whose wakes compete for the only slot while the
+     * One saga with three parks, and parked blockers whose wakes compete for the only slot while the
      * saga leaves its first run. A wake of a parked instance reads no store, so the blockers retry
      * fast enough to meet that moment whatever store is bound.
      */
@@ -665,6 +716,7 @@ public abstract class AbstractSagaRollbackTck {
         private final CountDownLatch refusedOnce = new CountDownLatch(BLOCKERS);
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger secondPark = new AtomicInteger();
+        private final AtomicInteger thirdPark = new AtomicInteger();
         private final AtomicInteger post = new AtomicInteger();
 
         private DeferredRound(FlowEngine target, int round) {
@@ -680,6 +732,11 @@ public abstract class AbstractSagaRollbackTck {
                     .step("await-2", _ -> {
                         again.record();
                         secondPark.incrementAndGet();
+                        return FlowOutcome.PARK;
+                    }, null)
+                    .step("await-3", _ -> {
+                        again.record();
+                        thirdPark.incrementAndGet();
                         return FlowOutcome.PARK;
                     }, null)
                     .step("post", _ -> {
@@ -699,7 +756,7 @@ public abstract class AbstractSagaRollbackTck {
         }
 
         /** Wakes the saga inside its first step, then lets its re-launch race the blocker. */
-        private boolean deferredWakeWasRefused() {
+        private boolean deferredWakeFoundNoSlot() {
             List<FlowContext> blockers = parkBlockers();
             target.scheduler().schedule(saga, ctx);
             awaitLatch(inStep);
@@ -711,14 +768,14 @@ public abstract class AbstractSagaRollbackTck {
             awaitLatch(refusedOnce);
             leave.countDown();
             first.join();
-            boolean refused = isParked() && secondPark.get() == 0;
+            boolean noSlot = isParked() && secondPark.get() == 0;
             release.countDown();
             assertThat(awaitCondition(() -> competitors.stream().noneMatch(Thread::isAlive), 10)).isTrue();
             other.join();
-            if (!refused) {
+            if (!noSlot) {
                 awaitSecondPark();
             }
-            return refused;
+            return noSlot;
         }
 
         private List<FlowContext> parkBlockers() {
@@ -744,12 +801,15 @@ public abstract class AbstractSagaRollbackTck {
             }
         }
 
-        private void assertOneWakePassesOnePark() {
+        /** Two wakes were sent in all: the second park is reached, and the third is never passed. */
+        private void assertNotLostAndNoParkPassedForFree() {
             awaitIdle();
             assertThat(tryWake(target, ctx)).as("the saga is still there to be woken").isTrue();
             awaitSecondPark();
-            assertThat(isParked()).as("it waits at the second park for a wake of its own").isTrue();
-            assertThat(post.get()).as("steps past the second park").isZero();
+            awaitIdle();
+            assertThat(awaitCondition(this::isParked, 5)).as("it waits for a further wake").isTrue();
+            assertThat(thirdPark.get()).as("visits to the third park").isLessThanOrEqualTo(1);
+            assertThat(post.get()).as("steps past the third park").isZero();
         }
 
         private void awaitSecondPark() {

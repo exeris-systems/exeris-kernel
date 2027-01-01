@@ -153,15 +153,17 @@ This is the step for an application that runs flows with compensations.
 2. **A saga without a row is no longer compensated at close**, with persistence off or before its first
    park. Nothing recovers it: schedule it again after the restart, and it runs from its first step.
 3. **Finish interrupted rollbacks at startup.** A `COMPENSATING` row is finished by scheduling its
-   instance under the definition version it names; it used to run forward. Nothing lists such rows
-   through the SPI. `docs/subsystems/flow.md`, *Compensation Failure Handling*, has the query for
-   `JdbcFlowSnapshotStore`. **Rows left `COMPENSATING` by 0.13:** 0.13 may have run some or all of the
-   compensations on the stack, and scheduling the row runs all of them. Where they are not idempotent,
-   check each row by hand first.
+   instance under the definition version it names; it used to run forward. `docs/subsystems/flow.md`,
+   *Compensation Failure Handling*, shows how to find such rows with `FlowSnapshotStore.listResumable`.
+   **Rows left `COMPENSATING` by 0.13:** scheduling the row, or a redelivered `Start` for it, runs every
+   compensation on its stack, including any that 0.13 already ran. The stack may also omit steps that
+   0.13 ran after the rollback was interrupted, and those are not compensated. Check these rows by hand
+   before a producer can send a `Start` for them.
 4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack.
 5. **Send a refused wake again.** A `wake` refused at `maxConcurrentFlows` leaves the saga parked. A wake
    that was accepted while a run held the instance and then found no slot is dropped with
-   `eu.exeris.kernel.flow.DeferredWakeFailed`; the next wake resumes the saga by one park, not two.
+   `eu.exeris.kernel.flow.DeferredWakeFailed`, which names the instance; the next wake resumes the saga
+   by one park, not two.
 6. **Bind `AbstractSagaRollbackTck`** if you maintain a flow engine or a snapshot store of your own. Its
    two methods are abstract; `AbstractSagaRecoveryTck` asks for nothing new.
 

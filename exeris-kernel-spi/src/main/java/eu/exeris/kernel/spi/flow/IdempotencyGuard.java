@@ -26,7 +26,8 @@ package eu.exeris.kernel.spi.flow;
  * and must be safe for concurrent claims from any of them.
  * <p><b>Ownership:</b> the guard owns the claims it records; a claim is held from the winning
  * {@link #tryClaimStep} until {@link #releaseInstance} for that instance, which the engine calls
- * when the instance reaches a terminal state. Callers release nothing else.
+ * when the instance reaches a terminal state and when a closing engine stops running it before one.
+ * Callers release nothing else.
  *
  * @implSpec Implementations must be thread-safe and support concurrent claims — two threads racing
  *           on the same {@code (instanceIdMost, instanceIdLeast, stepIndex)} tuple must produce
@@ -54,10 +55,12 @@ public interface IdempotencyGuard {
 
     /**
      * Drops every claim recorded for the instance, so the guard stops carrying state for a flow
-     * that has finished.
+     * that has finished, and does not skip a step that a close interrupted.
      *
-     * <p>The engine calls this when the instance reaches a terminal state. Afterwards
-     * {@link #tryClaimStep} returns {@code true} again for every step index of this instance.
+     * <p>The engine calls this when the instance reaches a terminal state, and when its run ends
+     * under {@link FlowEngine#close()} without reaching one: the last step may not be recorded in any
+     * snapshot, so the next engine has to run it again. Afterwards {@link #tryClaimStep} returns
+     * {@code true} again for every step index of this instance.
      *
      * @param instanceIdMost  most-significant bits of the flow instance UUID
      * @param instanceIdLeast least-significant bits of the flow instance UUID

@@ -32,7 +32,7 @@ last-verified: 2026-09-25
 
 > **Note:** `FlowOutcome.COMPLETE` provides a direct short-circuit path: a step can return `COMPLETE` to transition the flow immediately to `FlowState.COMPLETED` without executing any remaining steps.
 > **Note:** `FlowBootstrapSelectedEvent` is emitted by `FlowBootstrap.loadWithProvider()` before `start()`. `FlowEngine.close()` emits `FlowEngineShutdownEvent` after runtime close and its bounded shutdown join, so the JFR payload reflects the stable shutdown counter view captured when `close()` completes. Promptly interrupted workers may still finalize snapshots afterward without changing that counter snapshot.
-> **Note (shutdown semantics):** `close()` is **not** an unbounded graceful drain — it interrupts in-flight flows and joins each worker within a bounded per-thread deadline (`CoreFlowRuntime.interruptAndJoinRunningThreads`, currently 5s/thread). PARKED checkpoints persisted before `close()` survive for restart recovery (see `AbstractSagaRecoveryTck.RestartUnderLoad`); in-flight RUNNING progress past the last checkpoint may be lost. **A close is not a step failure:** a step that throws or returns `FAIL` once `close()` has begun is not compensated, not counted as failed and writes no row, so the saga stays as last persisted; its step claims are released, so the interrupted step runs again after a restart. A saga that never parked has no row: nothing of it is compensated or recovered unless the application schedules it again. A rollback in progress stops as described under *Compensation Failure Handling*. A worker abandoned past that join belongs to a now-closed runtime — a lifecycle write-fence in `persistSnapshot` (`!isActiveLifecycle && !isTerminal`) prevents such a straggler from overwriting the `COMPLETED` row a rebuilt runtime owns with a `PARKED` (non-terminal) checkpoint, so a finished saga is not offered as parked again across a restart (regression: `CoreFlowRuntimeStaleWriteFenceTest`). **Known constraint:** the per-thread join is iterated sequentially, so the aggregate worst case is N×5s under wedged-interrupt, not 5s. A future `closeTimeoutNanos` config (aggregate-bounded join) is a candidate follow-up — not yet implemented. A durability/shutdown-cost JMH benchmark is deferred to `exeris-benchmarks` (backlog).
+> **Note (shutdown semantics):** `close()` is **not** an unbounded graceful drain — it interrupts in-flight flows and joins each worker within a bounded per-thread deadline (`CoreFlowRuntime.interruptAndJoinRunningThreads`, currently 5s/thread). PARKED checkpoints persisted before `close()` survive for restart recovery (see `AbstractSagaRecoveryTck.RestartUnderLoad`); in-flight RUNNING progress past the last checkpoint may be lost. **A close is not a step failure:** a step that throws or returns `FAIL` once `close()` has begun is not compensated, not counted as failed and writes no row, so the saga stays as last persisted. A `PARK` or `CONTINUE` returned after that point is not recorded either. However the run ends, the instance's step claims are released, so the step runs again after a restart even under an `IdempotencyGuard` that outlives the engine. A saga that never parked has no row: nothing of it is compensated or recovered unless the application schedules it again. A rollback in progress stops as described under *Compensation Failure Handling*. A worker abandoned past that join belongs to a now-closed runtime — a lifecycle write-fence in `persistSnapshot` (`!isActiveLifecycle && !isTerminal`) prevents such a straggler from overwriting the `COMPLETED` row a rebuilt runtime owns with a `PARKED` (non-terminal) checkpoint, so a finished saga is not offered as parked again across a restart (regression: `CoreFlowRuntimeStaleWriteFenceTest`). **Known constraint:** the per-thread join is iterated sequentially, so the aggregate worst case is N×5s under wedged-interrupt, not 5s. A future `closeTimeoutNanos` config (aggregate-bounded join) is a candidate follow-up — not yet implemented. A durability/shutdown-cost JMH benchmark is deferred to `exeris-benchmarks` (backlog).
 
 ## Boundaries
 
@@ -92,7 +92,9 @@ runs once, in reverse order. The `COMPENSATING` write before the first compensat
 `FAILED_ROLLEDBACK` write after the last are each attempted twice, unspaced, and every refusal emits
 `FlowSnapshotPersistFailedEvent`; after the second the rollback goes on. What a refused write costs is the
 record: after a restart the row still says what it said before (`PARKED`, `COMPENSATING`, or nothing), and
-the saga is resumed from that.
+the saga is resumed from that. This includes a version conflict. If another engine advanced the row, both may
+compensate, or one may compensate while the other runs on. Until #671, one instance must be worked on by one
+engine at a time.
 
 **Compensations are at-least-once across a crash or a close.** The engine writes no checkpoint between
 compensations, so a rollback that a restart interrupts is run again from the top of the stack, including
@@ -108,19 +110,35 @@ instance runs the compensations on its stack and ends it `FAILED_ROLLEDBACK`; no
 the definition version the row names, as for any other row. `wake` and `lookupParked` do not see the row:
 a wake is refused `NOT_PARKED`. `park` on an instance that is rolling back is ignored.
 
-**Nothing finds that row for you.** The engine scans no table at start, and `FlowSnapshotStore.listParked()`
-returns `PARKED` rows only, so an application that does not keep its instance ids has no SPI call that lists
-interrupted rollbacks. With `JdbcFlowSnapshotStore` query the table once at startup, before anything else
-schedules, and schedule each row under its id and definition version:
+**Nothing runs that row for you.** The engine scans no table at start, and `listParked()` returns `PARKED`
+rows only. On a store whose `supportsDurableExecution()` is `true`, which both Community stores are, an
+application that does not keep its instance ids pages through `listResumable` once at startup, after it has
+compiled its definitions, and schedules what was rolling back:
 
-```sql
-SELECT instance_id_most, instance_id_least, definition_name, definition_version
-  FROM exeris_saga_state WHERE state = 'COMPENSATING'
+```java
+Optional<UUID> after = Optional.empty();
+List<FlowResumableInstance> page;
+do {
+    page = store.listResumable(definitionNames, timeSource.wallTime(), after, 500);
+    for (FlowResumableInstance row : page) {
+        FlowSnapshot saga = row.snapshot();
+        if (saga.state() == FlowState.COMPENSATING) {
+            // planFor: the plan compiled for that definition version; contextFor: a context with the same id
+            engine.scheduler().schedule(planFor(saga.definitionName(), saga.definitionVersion()), contextFor(saga));
+        }
+        after = Optional.of(new UUID(saga.instanceIdMost(), saga.instanceIdLeast()));
+    }
+} while (page.size() == 500);
 ```
 
+`schedule` throws at `maxConcurrentFlows`, so the loop has to wait and repeat that row. Every row is flagged
+`stranded()`, because the engine writes through `save`, which takes no lease; the flag tells an unattended
+sweep to leave the row alone and does not stop this loop ([ADR-116](../adr/ADR-116-durable-flow-across-a-restart.md)
+A1). A row that 0.13 wrote may have some compensations behind it, and may lack steps that 0.13 ran after the
+rollback was interrupted: check those before you schedule them. The sweep itself (#867) is not built.
+
 Engines are not fenced against each other (#671): run this only while no other engine works on the same
-table, or a rollback in progress there is run a second time in parallel. A recovery sweep is part of
-[ADR-116](../adr/ADR-116-durable-flow-across-a-restart.md) (#867) and is not built.
+table, or a rollback in progress there is run a second time in parallel.
 
 **A per-step compensation failure does not stop the unwind.** `FlowCompensations.runOne` catches `Exception`
 around the compensation action and emits `FlowStepFailedEvent`, then continues to the next entry —
@@ -146,7 +164,7 @@ Step-level deduplication during crash-recovery replay and choreography re-wakes 
 
 - **ScopedValue binding:** `KernelProviders.IDEMPOTENCY_GUARD` (optional)
 - **Fallback:** `CoreIdempotencyGuard` (heap-based CAS per `(instanceId, stepIndex)` tuple)
-- **Lifecycle:** Per-instance guard entries are cleared on `releaseInstance()` at terminal state
+- **Lifecycle:** Per-instance guard entries are cleared on `releaseInstance()` at terminal state, and when `close()` ends a run before one
 
 Custom `IdempotencyGuard` implementations can be bound via the ScopedValue slot before calling `FlowEngine.submit()`.
 
@@ -196,7 +214,7 @@ That limit does not raise `ChoreographyStartIgnored`: a resumed durable row retu
 | `FlowSnapshotPersistFailedEvent` (since 0.12) | `eu.exeris.kernel.flow.SnapshotPersistFailed` | `FlowSnapshotWriter.save()`, i.e. `CoreFlowRuntime.persistSnapshot`'s call site, including the `COMPLETED` write of a bounded catalog — fires for **any** store failure, whichever binding is installed. Complements `FlowSnapshotSaveFailedEvent` rather than duplicating it: that one is emitted from inside `JdbcFlowSnapshotStore.save`'s try-with-resources **body**, so a failure raised by the resource expression itself (`engine.openConnection()` — pool exhaustion, acquire timeout) escapes every catch there and emitted nothing. A refused PARK, `COMPENSATING` or `FAILED_ROLLEDBACK` write is attempted twice and emits once per attempt; the instance then goes on ahead of its row. | `definitionName`, `state`, `stepIndex`, `instanceIdMost`, `instanceIdLeast`, `failureReason` |
 | `FlowDefinitionMigratedEvent` | `eu.exeris.kernel.flow.DefinitionMigrated` | `CoreFlowRuntime.restoreFromSnapshot()`, after `migrateIfNeeded` walks a parked saga onto a version this engine hosts and the migrated snapshot is persisted — one event per completed migration (all hops collapsed, not one per hop) | `engineName`, `definitionName`, `instanceIdMost`, `instanceIdLeast`, `fromVersion`, `toVersion`, `hops` |
 | `FlowProgressDisabledEvent` | `eu.exeris.kernel.flow.ProgressDisabled` | `FlowProgressPublisher.resolveFlowProgressOrdinal()`, once per engine, when every candidate ordinal in a bounded probe window collides with an already-registered event type — progress publication is then permanently disabled for that engine's lifetime | `eventTypeName`, `baseOrdinal`, `probeLimit` |
-| `FlowDeferredWakeFailedEvent` | `eu.exeris.kernel.flow.DeferredWakeFailed` | `CoreFlowRuntime.wake()` and `honourDeferredWake()` — a wake recorded while a run held the instance (see Deferred Wake, below) whose own run could not be launched; the instance is `PARKED` again, the recorded wake is dropped, and another has to be sent | `definitionName`, `exceptionType` |
+| `FlowDeferredWakeFailedEvent` | `eu.exeris.kernel.flow.DeferredWakeFailed` | `CoreFlowRuntime.wake()` and `honourDeferredWake()` — a wake recorded while a run held the instance (see Deferred Wake, below) whose own run could not be launched; the instance is `PARKED` again, the recorded wake is dropped, and another has to be sent | `definitionName`, `instanceIdMost`, `instanceIdLeast`, `exceptionType` |
 
 ---
 
@@ -303,7 +321,9 @@ The consequence was invisible, which is what made it dangerous. A choreography w
 
 Core records the refused wake on the instance under the same monitor that guards its scheduled flag, and the draining run re-submits it after releasing its own bookkeeping. Two refusals stay deliberately silent because neither loses work: a **terminal** instance has already finished, and a **superseded lifecycle generation** means the engine restarted underneath the run — re-launching there would overwrite the row the restarted engine owns rather than resume anything.
 
-That deferred re-submission (`launch`) can itself fail — most commonly `maxConcurrentFlows` already exhausted. `CoreFlowRuntime` does not let that escape uncaught: it emits `FlowDeferredWakeFailedEvent`, carrying the failure's exception type only, and puts the instance back to `PARKED`. The recorded wake is dropped, so the saga waits for another one: the engine does not retry when a slot frees.
+That deferred re-submission (`launch`) can itself fail — most commonly `maxConcurrentFlows` already exhausted. `CoreFlowRuntime` does not let that escape uncaught: it emits `FlowDeferredWakeFailedEvent`, carrying the instance id and the failure's exception type, and puts the instance back to `PARKED`.
+
+**Known deviation: that recorded wake is dropped.** The contract above and ADR-116 obligation 3.9 require it to be kept, and the caller, which returned long ago, cannot be told. Until the engine keeps it (#671 for durable stores), the saga waits for another wake: watch `FlowDeferredWakeFailedEvent` and send it again for the instance it names. The engine does not retry when a slot frees.
 
 **One wake passes one park.** A run that leaves a park answers every wake recorded for the instance up to then, so wakes for the same park coalesce, and a wake that was refused or dropped is not kept to pass the next park. A direct `wake()` refused at `maxConcurrentFlows` throws and leaves the saga parked, in memory and with or without a durable row; send it again once a slot is free.
 
@@ -382,7 +402,7 @@ The same defaults apply to the outbox-orchestrator pump and the RLS-interceptor 
 | `AbstractFlowSchedulerTck` | `exeris-kernel-tck` | Scheduler contract: schedule, cancel, peek parked, drain |
 | `AbstractFlowChoreographyTck` | `exeris-kernel-tck` | Choreography mapper registration and event-driven wake; a repeated Start for a running, parked or completed instance is absorbed and runs no second flow (since 0.13) |
 | `AbstractSagaRecoveryTck` | `exeris-kernel-tck` | Crash-recovery replay semantics from snapshot store; bounded terminal catalogue (`BoundedTerminalCatalogFence`, over the `createBoundedEngine(int)` obligation a binding must override) - a finished flow is not run again, and a parked-then-completed one is not offered as parked, after eviction; a finished instance across an engine restart on the same store (`CompletedInstanceAcrossRestart`, unbounded catalogue) - not run again, not offered as parked, and a fresh instance still runs; restart-under-load (`restartLoadCount()`, default 16, concurrently scheduled flows, half of them driven to PARK; the parked half's checkpoints survive force-close, resume, and reach COMPLETED with no re-exec/orphans, counters reset and the rows end `COMPLETED`) (FLOW-110, `RestartUnderLoad`) |
-| `AbstractSagaRollbackTck` | `exeris-kernel-tck` | What a saga keeps when something interrupts it (since 1.0) — rollback under refused snapshot writes, restart in the middle of a rollback, `close()` during a step or a rollback, and wakes refused at `maxConcurrentFlows`; bound over the heap store and over `JdbcFlowSnapshotStore` on PostgreSQL |
+| `AbstractSagaRollbackTck` | `exeris-kernel-tck` | What a saga keeps when something interrupts it (since 1.0) — rollback under refused snapshot writes, restart in the middle of a rollback, `close()` during a step or a rollback, and wakes at `maxConcurrentFlows`; bound over the heap store and over `JdbcFlowSnapshotStore` on PostgreSQL |
 | `AbstractIdempotencyGuardTck` | `exeris-kernel-tck` | Step-level deduplication contract for `IdempotencyGuard` |
 | `AbstractFlowDefinitionVersioningTck` | `exeris-kernel-tck` | Definition versioning (since 0.11, ADR-064) — version coexistence and resume on the parked version (`Coexistence`); the four fail-closed refusals incl. the unhosted-definition non-refusal (`Refusals`); in-flight migration: single hop, chained hops, stop-at-first-hosted, missing link, throwing transform, unknown emitted step, out-of-range emitted compensation stack, duplicate registration, persistence before the resumed step runs (`Migration`); compensation-stack step identity (since 0.11, ADR-064 A5) — in-range entry addressing a different step, agreeing identities resuming, live stack with no identities, empty stack not treated as absent, transform emitting contradicted identities, transform refused before it runs on an unnamed stack, and identities the engine itself recorded round-tripping end to end (`StackIdentity`); the retained 0.10.0 `FlowSnapshot` constructor still failing closed (`StabilityCompatibility`); builder-declared versions (since 0.12, ADR-064 amendment) — the version reaching definition and compiled plan, and a sub-initial version refused at the call site that named it (`VersionThroughTheBuilder`) |
 | `FlowZeroAllocTck` | `exeris-kernel-tck` | Zero-allocation assertion on hot flow scheduling path |

@@ -567,7 +567,7 @@ final class CoreFlowRuntime { // NOPMD
             launch(instance, startStep);
         } catch (RuntimeException | Error refused) { //NOPMD AvoidCatchingGenericException — rethrown
             if (restoreParked(instance)) {
-                FlowDeferredWakeFailedEvent.emit(instance.definitionName(), refused);
+                FlowDeferredWakeFailedEvent.emit(instance.definitionName(), instance.key(), refused);
             }
             throw refused;
         }
@@ -909,13 +909,21 @@ final class CoreFlowRuntime { // NOPMD
                 }
             }
         } finally {
-            instance.markNotScheduled();
-            if (isCurrentLifecycle(instance)) {
-                decrementLifecycleCounterOnExit(queueDepth);
-                decrementLifecycleCounterOnExit(activeFlows);
+            try {
+                // Whatever its last step returned, a run that a close ends may have left that step
+                // unrecorded; a guard that outlives the engine would make recovery skip it.
+                if (!instance.isTerminal() && !isActiveLifecycle(instance)) {
+                    releaseInstanceClaims(instance, isStaleLifecycle(instance));
+                }
+            } finally {
+                instance.markNotScheduled();
+                if (isCurrentLifecycle(instance)) {
+                    decrementLifecycleCounterOnExit(queueDepth);
+                    decrementLifecycleCounterOnExit(activeFlows);
+                }
+                runningThreads.remove(Thread.currentThread());
+                honourDeferredWake(instance);
             }
-            runningThreads.remove(Thread.currentThread());
-            honourDeferredWake(instance);
         }
     }
 
@@ -947,7 +955,7 @@ final class CoreFlowRuntime { // NOPMD
             // This runs from runInstance()'s finally: an exception leaving here would replace whatever
             // the run was already failing with, so the event is the only trace of the lost wake.
             restoreParked(instance);
-            FlowDeferredWakeFailedEvent.emit(instance.definitionName(), failure);
+            FlowDeferredWakeFailedEvent.emit(instance.definitionName(), instance.key(), failure);
         }
     }
 
@@ -1180,15 +1188,11 @@ final class CoreFlowRuntime { // NOPMD
     }
 
     /**
-     * Rolls the instance back, unless the engine is closing.
-     *
-     * <p>A step that fails once the close has begun has most likely failed because of it. The
-     * instance is left as it was last persisted and its step claims are released, so that recovery
-     * runs the interrupted step again instead of skipping it.
+     * Rolls the instance back, unless the engine is closing: a step that fails then has most likely
+     * failed because of it, and the instance stays as last persisted for recovery to run it again.
      */
     private void fail(RuntimeFlowInstance instance, int stepIndex) {
         if (!isActiveLifecycle(instance)) {
-            releaseInstanceClaims(instance, isStaleLifecycle(instance));
             return;
         }
         synchronized (instance.monitor()) {
@@ -1200,8 +1204,7 @@ final class CoreFlowRuntime { // NOPMD
         try {
             FlowCheckpoint.persist(instance, stepIndex, compensatingAttempt);
         } finally {
-            // Also when the store throws an Error: the compensations are owed, and it propagates
-            // once they have run.
+            // The compensations are owed also when the store throws an Error, which then propagates.
             unwind(instance, stepIndex);
         }
     }
@@ -1213,9 +1216,6 @@ final class CoreFlowRuntime { // NOPMD
                 instance, rowOwesRollback, () -> !isActiveLifecycle(instance), () -> countCompensation(instance));
         if (finished) {
             finalizeFailedInstance(instance, stepIndex);
-        } else {
-            // The close can also win before the COMPENSATING write: the row then resumes a step.
-            releaseInstanceClaims(instance, isStaleLifecycle(instance));
         }
     }
 
