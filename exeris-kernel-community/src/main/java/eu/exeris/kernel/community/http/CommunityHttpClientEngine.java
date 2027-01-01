@@ -148,6 +148,7 @@ final class CommunityHttpClientEngine implements HttpClientEngine {
             throw new IllegalStateException("Client engine is not running");
         }
         CommunityHttpClientPeer peer = resolvePeer(request);
+        CommunityHttpClientRequestEncoder.requireWritableHeaders(request, peer.authority());
 
         CommunityHttpClientConnectionPool.PooledConnection pooled = connectionPool.acquire(peer.authority());
         if (pooled != null) {

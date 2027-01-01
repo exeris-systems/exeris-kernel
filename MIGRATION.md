@@ -142,6 +142,24 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 
 ---
 
+## 0.13.x → 1.0 — HTTP header fields are written as ISO-8859-1
+
+This is the step for a handler or a client caller that puts anything but printable ASCII into a header
+value.
+
+1. **Text outside ISO-8859-1 has to be encoded by you.** A value holding a char above `U+00FF`, such as
+   `Ł` or an emoji, was sent as UTF-8 on HTTP/2; `respond` now throws `IllegalArgumentException` on
+   both protocols, and so does `HttpClientEngine.send` for a request field. Use the encoding the field defines (RFC 8187 `filename*=`, percent-encoding), or,
+   where the peer expects raw UTF-8 octets, pass
+   `new String(text.getBytes(UTF_8), ISO_8859_1)`.
+2. **`U+0080`–`U+00FF` changes on the wire.** On HTTP/2 it was two UTF-8 octets and is now one. A value
+   echoed from a request needs nothing: it already holds one char per octet.
+3. **Control characters other than `HTAB` are refused**, on HTTP/2 as well as HTTP/1.1.
+4. **A client reads obs-text octets as `U+0080`–`U+00FF`**, not `U+FFFD`. A peer that sends UTF-8 is
+   re-read with `new String(value.getBytes(ISO_8859_1), UTF_8)`.
+
+---
+
 ## 0.13.x → 1.0 — the `DEDICATED` cases have a TCK suite of their own
 
 This is the step for a driver that binds `AbstractPersistenceEngineTck`.

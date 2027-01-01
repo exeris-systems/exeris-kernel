@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.http;
 
+import eu.exeris.kernel.core.http.HttpFieldOctets;
 import eu.exeris.kernel.core.http.http1.Http1ResponseEncoder;
 import eu.exeris.kernel.spi.http.HttpHeader;
 import eu.exeris.kernel.spi.http.HttpRequest;
@@ -42,6 +43,21 @@ final class CommunityHttpClientRequestEncoder {
 
     private CommunityHttpClientRequestEncoder() {
         // package-private static utility — never instantiated.
+    }
+
+    /**
+     * Refuses a request whose header section {@link #writeRequest} cannot write: a field of the
+     * request, or the effective authority when it is the one written as {@code Host}. The engine
+     * asks before it takes a connection, so a refusal reaches the caller as it is and costs no
+     * connection.
+     *
+     * @throws IllegalArgumentException if a name or value cannot be written
+     */
+    /* default */ static void requireWritableHeaders(HttpRequest request, String effectiveAuthority) {
+        HttpFieldOctets.requireFields(request.headers());
+        if (request.firstHeader(HEADER_HOST).isEmpty()) {
+            HttpFieldOctets.requireValue(effectiveAuthority);
+        }
     }
 
     /**
