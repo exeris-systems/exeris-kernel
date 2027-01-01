@@ -11,13 +11,14 @@ import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.Locale;
 
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 /**
- * Core helper for minimal POSIX errno inspection on retryable Berkeley socket paths.
+ * Classifies socket error values, and reads the thread's POSIX {@code errno} for a caller whose failing
+ * system call is made by a native library. A socket call made through {@link SyscallHandles} leaves its
+ * error in a {@link SyscallCallState} segment instead, which nothing can overwrite.
  *
  * @since 0.5
  */
@@ -46,7 +47,10 @@ public final class SyscallErrno {
     }
 
     /**
-     * Reads the current POSIX {@code errno} value when available.
+     * Reads the current POSIX {@code errno} value when available. The read is a downcall of its own, so
+     * whatever the thread runs after the failed call can overwrite the value first. The first use of this
+     * class resolves symbols and overwrites errno too, so a caller reads once before the call it wants to
+     * inspect.
      *
      * @return current errno, or {@code -1} when unavailable on this runtime
      */
@@ -64,51 +68,6 @@ public final class SyscallErrno {
         } catch (Throwable _) { 
                 // FFM invokeExact declares Throwable
             return -1;
-        }
-    }
-
-    /**
-     * Reads the current cross-platform socket error value when available.
-     *
-     * @param handles resolved Core socket seam handles
-     * @return current socket error, or {@code -1} when unavailable on this runtime
-     */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    public static int currentSocketErrno(SyscallHandles handles) {
-        if (!IS_WINDOWS) {
-            return currentPosixErrno();
-        }
-        if (handles == null || !handles.hasSocketLastError()) {
-            return -1;
-        }
-        try {
-            return (int) handles.socketLastError().invokeExact();
-        } catch (Throwable _) {
-            return -1;
-        }
-    }
-
-    /**
-     * Runs the errno readers once, so that their first use, which initialises this class and links the
-     * downcalls, cannot happen between a failed syscall and the read of its errno: that first use
-     * resolves symbols and overwrites errno. {@link SyscallHandles} calls it when it is constructed, and
-     * a handle is the only way to issue a syscall whose errno is read afterwards.
-     *
-     * <p>The Windows reader is a handle the caller supplies, so it is passed in; the POSIX reader needs
-     * none. Reading is harmless: the value is discarded.
-     *
-     * @param socketLastError the Windows {@code WSAGetLastError} handle, or {@code null}
-     */
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    /* default */ static void warmUp(MethodHandle socketLastError) {
-        currentPosixErrno();
-        if (socketLastError != null) {
-            try {
-                // the value is meaningless here; the call is what links the downcall
-                Objects.requireNonNull(String.valueOf((int) socketLastError.invokeExact()));
-            } catch (Throwable _) {
-                // a reader that cannot be invoked here is reported by the read that needs it
-            }
         }
     }
 

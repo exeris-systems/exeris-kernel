@@ -43,6 +43,14 @@ class SyscallDowncallPinTest {
                 .as("no other alternatives group exists").isEmpty();
     }
 
+    @Test
+    @DisplayName("exactly the send and recv rows capture the call state")
+    void onlySendAndRecvCaptureCallState() {
+        assertThat(Arrays.stream(SyscallDowncall.values()).filter(SyscallDowncall::capturesCallState).toList())
+                .containsExactly(SyscallDowncall.POSIX_SEND, SyscallDowncall.POSIX_RECV,
+                        SyscallDowncall.WINDOWS_SEND, SyscallDowncall.WINDOWS_RECV);
+    }
+
     private static Platform expectedPlatform(SyscallDowncall row) {
         return row.name().startsWith("WINDOWS_") ? Platform.WINDOWS : Platform.POSIX;
     }
