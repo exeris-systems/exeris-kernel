@@ -41,6 +41,7 @@ final class CommunityHikariSupport {
 
     private static final String LOGIN_TIMEOUT = "loginTimeout";
     private static final Pattern URL_LOGIN_TIMEOUT = Pattern.compile("[?&]loginTimeout=([^&]*)");
+    private static final Duration LONGEST_LOGIN_TIMEOUT = Duration.ofDays(365);
 
     private final HikariDataSource pool;
 
@@ -109,7 +110,8 @@ final class CommunityHikariSupport {
     /**
      * The login limit in force for a dedicated datasource: the {@code loginTimeout} of a PostgreSQL
      * URL, else that of its properties, else {@code defaultSeconds}. A value that states no limit
-     * counts as none stated, so what is derived from the result stays finite.
+     * counts as none stated, and a longer one than {@link #LONGEST_LOGIN_TIMEOUT} counts as that, so
+     * what is derived from the result stays finite and fits in nanoseconds.
      */
     /* default */ static Duration loginTimeout(PersistenceConfig config, int defaultSeconds) {
         String stated = null;
@@ -122,7 +124,7 @@ final class CommunityHikariSupport {
         }
         if (stated != null) {
             try {
-                long millis = (long) (Float.parseFloat(stated) * 1000);
+                long millis = Math.min((long) (Float.parseFloat(stated) * 1000), LONGEST_LOGIN_TIMEOUT.toMillis());
                 if (millis > 0) {
                     return Duration.ofMillis(millis);
                 }

@@ -322,6 +322,8 @@ class CommunityDedicatedPoolBuildTest {
                 .isEqualTo(Duration.ofSeconds(10));
         assertThat(loginLimit("jdbc:h2:mem:x", twenty)).as("not this driver's setting")
                 .isEqualTo(Duration.ofSeconds(10));
+        assertThat(loginLimit(postgres, Map.of("loginTimeout", "Infinity"))).as("fits in nanoseconds")
+                .isEqualTo(Duration.ofDays(365));
     }
 
     private static Duration loginLimit(String url, Map<String, String> properties) {
