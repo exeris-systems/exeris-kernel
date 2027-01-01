@@ -57,9 +57,9 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ### Added — verification
 
-- **`AbstractPersistenceStatementTck`** holds a persistence engine to addressing parameters by number: ascending, swapped and repeated placeholders, every binder against a repeated number, and a refused gap. A binding outside this repository runs these cases against its own engine. Community binds it on H2 and PostgreSQL.
 - **`AbstractSeparatedSchemaPreconditionTck`** holds an engine with `rlsEnabled=false` to refusing `SEPARATED_SCHEMA` with `EX-PERS-5006` while it still serves `SHARED` and system contexts. Community binds it; an out-of-repo engine has to.
 - **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.
+- **`AbstractPersistenceStatementTck`** holds a persistence engine to addressing parameters by number: ascending, swapped and repeated placeholders, every binder against a repeated number, and a refused gap. A binding outside this repository runs these cases against its own engine. Community binds it on H2 and PostgreSQL.
 - **`AbstractDurableFlowSnapshotStoreTck`** holds a durable snapshot store to the ADR-116 operations. Community binds it for the heap store and for the JDBC store on H2 and PostgreSQL.
 - **`AbstractDedicatedRoutingTck`** holds an engine to `DEDICATED` routing over a shared and two dedicated databases it tells apart: every factory is abstract and no case is skipped. It covers which database each key reaches, write separation, `EX-PERS-5006` for an unconfigured or absent key, interceptor invocation, the `TransactionalExecutor` path, `connectionAffinity` and `close()`. Community binds it on H2 (default build) and PostgreSQL. `PersistenceEngine` Javadoc now states the routing, refusal and post-`close()` rules the suite asserts.
 - **`AbstractHttpHeaderCharsetTck`** pins the header field charset on the wire over HTTP/1.1 and HTTP/2; `HttpHeader`, `HttpRequest`, `HttpResponse` and `HttpExchange` state it. Community binds it.
