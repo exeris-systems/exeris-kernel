@@ -71,13 +71,6 @@ count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 **A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
 either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
-## 0.13.x → 1.0 — TLS sessions count against the memory budget
-
-This is the step for a deployment that serves or dials TLS and sizes `memory.offHeapBudgetBytes`
-closely. Each TLS connection's session memory, at least 4 KiB, is now part of the kernel allocator's
-live bytes, so allocator statistics read higher and memory pressure starts sooner. Add it to the
-budget for your peak connection count.
-
 ---
 
 ## 0.13.x → 1.0 — `SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`
@@ -162,6 +155,15 @@ A data-modifying statement run through `executeQuery` outside a transaction is n
    it has deferred constraints; its four cases are skipped otherwise.
 4. **`AbstractTransactionalExecutorTck`: a stub engine must commit a standalone `executeUpdate`.**
    A new case writes inside `query()`, throws, and counts the row.
+
+---
+
+## 0.13.x → 1.0 — TLS sessions count against the memory budget
+
+This is the step for a deployment that serves or dials TLS and sizes `memory.offHeapBudgetBytes`
+closely. Each TLS connection's session memory, at least 4 KiB, is now part of the kernel allocator's
+live bytes, so allocator statistics read higher and memory pressure starts sooner. Add it to the
+budget for your peak connection count.
 
 ---
 

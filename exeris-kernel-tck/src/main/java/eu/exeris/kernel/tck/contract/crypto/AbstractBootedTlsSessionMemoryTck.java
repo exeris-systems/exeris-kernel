@@ -45,6 +45,7 @@ public abstract class AbstractBootedTlsSessionMemoryTck extends AbstractBootedKe
     private static final Set<String> SUBSYSTEMS = Set.of("crypto", "http");
 
     /** What the body needs of the booted listener. */
+    @FunctionalInterface
     private interface Body {
         void run(int port) throws Exception;
     }
