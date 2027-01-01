@@ -47,7 +47,8 @@ class CommunitySeparatedSchemaPreconditionTest {
     void flagOffRefusesWithoutAcquiring() {
         try (CommunityPersistenceEngine engine = engine(false, false);
              PersistenceConnection _ = engine.openConnection(ImmutableStorageContext.GLOBAL)) {
-            // The pool holds one connection, and it is taken. An acquire would time out as EX-PERS-5002; the refusal is EX-PERS-5006.
+            // The pool holds one connection, and it is taken: an acquire would time out as
+            // EX-PERS-5002, while the refusal is EX-PERS-5006.
             assertRefused(() -> engine.openConnection(SEPARATED).close(), "persistence.rlsEnabled");
         }
     }
