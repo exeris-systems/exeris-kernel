@@ -32,6 +32,14 @@ class KeyGuardTest {
     }
 
     @Test
+    @DisplayName("text that is no number is left to the delegate")
+    void textIsLeftToTheDelegate() {
+        assertThat(KeyGuard.exceedsByte("x1")).isFalse();
+        assertThat(KeyGuard.loses("x1", false)).isFalse();
+        assertThat(KeyGuard.loses("1.2.3", true)).isFalse();
+    }
+
+    @Test
     @DisplayName("leading zeros do not count as digits")
     void leadingZerosDoNotCount() {
         String zeros = "0".repeat(1_000);

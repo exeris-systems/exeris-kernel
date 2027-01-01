@@ -89,8 +89,13 @@ final class KeyGuard extends KeyDeserializer {
         return loses(key, FLOATS.contains(target));
     }
 
+    // Text that is no number exceeds nothing here; the delegate says what is wrong with it.
     /* default */ static boolean exceedsByte(String key) {
-        return hasMoreDigitsThan(BYTE_DIGITS, key) || new BigInteger(key).bitLength() >= Byte.SIZE;
+        try {
+            return hasMoreDigitsThan(BYTE_DIGITS, key) || new BigInteger(key).bitLength() >= Byte.SIZE;
+        } catch (NumberFormatException _) {
+            return false;
+        }
     }
 
     /* default */ static boolean loses(String key, boolean narrow) {
@@ -98,7 +103,12 @@ final class KeyGuard extends KeyDeserializer {
             return hasMoreDigitsThan(narrow ? FLOAT_DIGITS : DOUBLE_DIGITS, key)
                     || !NumberGuards.holds(new BigInteger(key), narrow);
         }
-        double value = Double.parseDouble(key);
+        double value;
+        try {
+            value = Double.parseDouble(key);
+        } catch (NumberFormatException _) {
+            return false;
+        }
         boolean infinite = narrow ? Float.isInfinite((float) value) : Double.isInfinite(value);
         // "Infinity" itself is a value; only digits can overflow into it.
         return infinite && key.chars().anyMatch(Character::isDigit);
