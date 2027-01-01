@@ -8,7 +8,7 @@ import eu.exeris.kernel.spi.exceptions.ExerisKernelException;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 
 /**
- * Thrown when dual-write graph synchronization fails.
+ * Thrown when a graph write, or its commit, fails.
  *
  * <h2>rawArgs Binary Layout (Enterprise Glass-Box)</h2>
  * <pre>

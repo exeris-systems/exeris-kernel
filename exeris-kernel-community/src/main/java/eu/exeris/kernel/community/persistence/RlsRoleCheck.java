@@ -100,7 +100,8 @@ final class RlsRoleCheck {
      *
      * @param pool          the pool to take one connection from
      * @param providerId    provider id carried into the exception
-     * @param connectionUrl the pool's URL, sanitised by the exception factory
+     * @param connectionUrl what the failure names the pool by: its URL, sanitised by the exception
+     *                      factory, or a label where the URL must not be carried
      * @return the attributes, or empty when the database is not PostgreSQL
      * @throws PersistenceProviderException {@code EX-PERS-5001} when the probe cannot run
      */

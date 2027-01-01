@@ -794,8 +794,7 @@ public final class KernelErrorCodes {
     public static final String EX_GRPH_5002 = "EX-GRPH-5002";
 
     /**
-     * Graph dual-write sync failure: relational change could not be reflected
-     * in the graph structure.
+     * Graph sync failure: a graph write, or its commit, failed.
      *
      * <p><b>rawArgs layout for Glass-Box:</b>
      * <ul>

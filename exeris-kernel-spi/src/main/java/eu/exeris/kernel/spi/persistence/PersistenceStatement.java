@@ -191,18 +191,28 @@ public interface PersistenceStatement extends AutoCloseable {
 
     /**
      * Executes the statement with the parameters bound so far and returns a result set
-     * positioned before the first row.
+     * positioned before the first row. Outside an explicit transaction, what is committed is
+     * defined under {@linkplain PersistenceConnection Transaction Control}.
      *
      * @return query result cursor; caller MUST close
+     * @throws eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException
+     *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} on a SQL,
+     *         protocol or I/O failure, or if the commit of a standalone write fails
      * @implNote Enterprise sends the Parse/Bind/Describe/Execute/Sync pipeline; Community
-     *           delegates to JDBC {@code PreparedStatement.executeQuery()}.
+     *           delegates to JDBC {@code PreparedStatement.executeQuery()} and, for a write it
+     *           recognises outside a transaction, reads the whole result and commits before it
+     *           returns.
      */
     QueryResult executeQuery();
 
     /**
-     * Executes the bound DML statement (INSERT, UPDATE, DELETE).
+     * Executes the bound DML statement (INSERT, UPDATE, DELETE). Outside an explicit transaction,
+     * what is committed is defined under {@linkplain PersistenceConnection Transaction Control}.
      *
      * @return number of rows affected
+     * @throws eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException
+     *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003} on a SQL,
+     *         protocol or I/O failure, or if the commit of a standalone write fails
      */
     long executeUpdate();
 
