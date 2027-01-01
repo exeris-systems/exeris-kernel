@@ -88,7 +88,7 @@ eu.exeris.kernel.core.http
     HpackEncoder.java               ← RFC 7541 §6 header block encoder
     HpackDynamicTable.java          ← RFC 7541 §4 FIFO dynamic table
     HpackStaticTable.java           ← RFC 7541 Appendix A, 61 entries
-    HpackUtf8.java                  ← UTF-8 validation helpers
+    HpackUtf8.java                  ← UTF-8 validation helpers (removed, see Amendments 2026-12-31)
   http2/
     Http2FrameParser.java           ← Wire → FrameHeader (zero-copy)
     Http2FrameEncoder.java          ← FrameHeader → wire

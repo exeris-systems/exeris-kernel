@@ -115,7 +115,6 @@ public abstract class AbstractHttpHeaderCharsetTck {
      * Creates the contract; subclasses supply the provider under test via {@link #createProvider()}.
      */
     public AbstractHttpHeaderCharsetTck() {
-        // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
         super();
     }
 
