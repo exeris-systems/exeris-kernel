@@ -272,6 +272,14 @@ publisher in the lockstep `exeris-tooling` PR:
   primitive-only constraint; codec seam placement).
 - ROADMAP §"Events: Binding-Agnostic `topic` Concept" (v0.10) — the sibling events item to sequence with.
 
+## Amendments
+
+### 2027-01-01 — a failed `decode` is recorded
+
+`CommunityEventPayloadDecodeFailedEvent` joins the encode event. Since 1.0 a payload value of the wrong
+type is refused ([ADR-052](ADR-052-community-json-mapper-customization-seam.md) amendment A1), and the
+refusal can otherwise reach only a handler whose failure nobody receives.
+
 ## Engineering Protocol
 
 1. **ADR number reserved** in `exeris-docs/adr-index.md` (046), Status Accepted (register discipline —

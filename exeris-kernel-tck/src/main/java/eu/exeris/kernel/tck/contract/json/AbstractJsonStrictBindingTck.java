@@ -75,7 +75,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * <p>The accepted cases pin what stays legal: an integer into a wider or decimal type, ISO-8601 strings,
  * UUIDs and enum names into their types, an integer into {@code Year} and {@code Month}, and the strings
  * {@code "NaN"}, {@code "Infinity"} and {@code "-Infinity"} into a floating-point type, which are how
- * those values are written. {@link #readsWhatReleased013CodecsWrote()} pins the wire form of the 0.13.x
+ * those values are written. {@link #readsTheWireFormOfEarlierCodecs()} pins the wire form of the 0.13.x
  * codecs, for stored events and older peers.
  *
  * <p>The codecs under test are the ones the driver wires by default, not ones assembled for the test.
@@ -744,7 +744,7 @@ public abstract class AbstractJsonStrictBindingTck {
     }
 
     @Test
-    void readsWhatReleased013CodecsWrote() {
+    void readsTheWireFormOfEarlierCodecs() {
         String wire = """
                 {"i":"2024-01-02T03:04:05.123456789Z","o":"2024-01-02T03:04:05+01:00",\
                 "z":"2024-01-02T03:04:05+01:00","ld":"2024-01-02","ldt":"2024-01-02T03:04:00","lt":"03:04:00",\
