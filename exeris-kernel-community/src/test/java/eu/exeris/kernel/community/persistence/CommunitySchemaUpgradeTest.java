@@ -143,6 +143,35 @@ class CommunitySchemaUpgradeTest {
     }
 
     @Nested
+    @DisplayName("The durability columns (ADR-116) over a row written before them")
+    class DurabilityColumns {
+
+        @Test
+        @DisplayName("read as no scope, no trace, no time state, no lease and no recorded wake")
+        void backfillEmpty() throws SQLException {
+            Database ds = databaseAtV07();
+
+            upgrade(ds);
+
+            try (Connection c = ds.dataSource().getConnection();
+                 Statement s = c.createStatement();
+                 ResultSet r = s.executeQuery("SELECT isolation_strategy, isolation_key, isolation_schema, "
+                         + "isolation_datasource_key, shared_scope_key, trace_parent, trace_state, "
+                         + "causation_id, due_at, suspended_at, lease_until, lease_owner, "
+                         + "step_attempts, wake_pending FROM " + SAGA_TABLE)) {
+                assertThat(r.next()).isTrue();
+                for (int column = 1; column <= 12; column++) {
+                    assertThat(r.getObject(column))
+                            .as("column %s", r.getMetaData().getColumnName(column))
+                            .isNull();
+                }
+                assertThat(r.getInt("step_attempts")).isZero();
+                assertThat(r.getBoolean("wake_pending")).isFalse();
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("The upgrade path onto the ledger itself")
     class OntoTheLedger {
 
@@ -164,7 +193,7 @@ class CommunitySchemaUpgradeTest {
                             + "ledger's version column is TEXT, so a SQL sort gives 0.10.0 before "
                             + "0.5.0. Apply order is the runner's job and has its own test; what "
                             + "this one is about is that nothing was skipped")
-                    .containsExactlyInAnyOrder("0.5.0", "0.7.0", "0.10.0", "0.11.0", "0.11.1", "0.11.2", "0.13.0");
+                    .containsExactlyInAnyOrder("0.5.0", "0.7.0", "0.10.0", "0.11.0", "0.11.1", "0.11.2", "0.13.0", "1.0.0");
             assertThat(rowCount(ds.dataSource(), SAGA_TABLE))
                     .as("re-applying over an existing row must not duplicate or drop it")
                     .isEqualTo(1);

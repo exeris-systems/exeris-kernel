@@ -9,6 +9,8 @@ import eu.exeris.kernel.spi.events.EventEngine;
 import eu.exeris.kernel.spi.flow.model.FlowContext;
 import eu.exeris.kernel.spi.flow.model.FlowSnapshot;
 import eu.exeris.kernel.spi.flow.model.FlowState;
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
+import eu.exeris.kernel.spi.telemetry.TraceContext;
 
 import eu.exeris.kernel.spi.time.TimeSource;
 
@@ -58,6 +60,7 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
     private final AtomicBoolean scheduled = new AtomicBoolean(false);
     private final Object monitor = new Object();
     private final RuntimeFlowContext contextView;
+    private final Carried carried;
     @SuppressWarnings("java:S3077") // safe publication; the referent owns its thread-safety
     private volatile CoreFlowExecutionPlan plan;
     @SuppressWarnings("java:S3077") // safe publication; the referent owns its thread-safety
@@ -120,6 +123,7 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
      * @param compensationStack   the compensation stack, shared by reference with the surrounding instance
      * @param stackPointer        the number of live entries at the bottom of {@code compensationStack}
      * @param schemaVersion       the optimistic-lock version to seed {@link #schemaVersion()} with
+     * @param carried             the snapshot components this runtime only carries
      */
     @SuppressWarnings("java:S6218")
     private record Seed(FlowKey key,
@@ -132,7 +136,22 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
                         long timeoutNanos,
                         int[] compensationStack,
                         int stackPointer,
-                        long schemaVersion) { }
+                        long schemaVersion,
+                        Carried carried) { }
+
+    /**
+     * The snapshot components this runtime does not act on. They go back into every snapshot as they
+     * were loaded, so a write from a restored instance does not erase what the row holds.
+     */
+    private record Carried(Optional<ImmutableStorageContext> scope,
+                           Optional<Instant> dueAt,
+                           Optional<Instant> suspendedAt,
+                           int stepAttempts,
+                           Optional<TraceContext> traceContext) {
+
+        private static final Carried NONE =
+                new Carried(Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.empty());
+    }
 
     private RuntimeFlowInstance(Seed seed, TimeSource timeSource) {
         this.timeSource = timeSource;
@@ -148,6 +167,7 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
         this.compensationStack = seed.compensationStack();
         this.stackPointer = seed.stackPointer();
         this.schemaVersion = new AtomicLong(seed.schemaVersion());
+        this.carried = seed.carried();
     }
 
     private static RuntimeFlowInstance newInstance(TimeSource time, Seed seed) {
@@ -173,7 +193,8 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
                 timeoutNanos,
                 new int[Math.max(4, plan.stepCount())],
                 0,
-                FlowSnapshot.SCHEMA_VERSION_INITIAL
+                FlowSnapshot.SCHEMA_VERSION_INITIAL,
+                Carried.NONE
         ));
     }
 
@@ -207,7 +228,9 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
                 timeoutNanos,
                 compensationStack,
                 snapshot.stackPointer(),
-                snapshot.schemaVersion()
+                snapshot.schemaVersion(),
+                new Carried(snapshot.scope(), snapshot.dueAt(), snapshot.suspendedAt(),
+                        snapshot.stepAttempts(), snapshot.traceContext())
         ));
     }
 
@@ -400,7 +423,12 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
                 compensationStepNames(),
                 stackPointer,
                 EMPTY_OPAQUE_STATE,
-                schemaVersion.get()
+                schemaVersion.get(),
+                carried.scope(),
+                carried.dueAt(),
+                carried.suspendedAt(),
+                carried.stepAttempts(),
+                carried.traceContext()
         );
     }
 

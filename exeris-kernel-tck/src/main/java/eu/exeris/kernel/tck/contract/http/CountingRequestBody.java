@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * TCK fixture: an outbound request body that counts every {@link #close()} made on it, so a
  * contract case can assert that {@link eu.exeris.kernel.spi.http.HttpClientEngine#send} neither
  * closed nor retained the body it was handed; {@link #assertStillOwnedByCaller} is that assertion.
+ * A case judging who releases a response body hands one to {@code respond} and reads
+ * {@link #closeCalls()}.
  *
  * <p>The body is backed by an on-heap segment, which {@link LoanedBuffer#segment()} permits; it
  * takes no memory from an allocator, so the contract that uses it needs none bound. Reference

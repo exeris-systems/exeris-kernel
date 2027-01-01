@@ -13,7 +13,7 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * JFR event emitted by {@link GraphSyncService} when a dual-write synchronization fails
+ * JFR event emitted by {@link GraphSyncService} when a graph write, or its commit, fails
  * and EX-GRPH-5003 is about to be raised.
  *
  * <h2>JFR-First Contract</h2>

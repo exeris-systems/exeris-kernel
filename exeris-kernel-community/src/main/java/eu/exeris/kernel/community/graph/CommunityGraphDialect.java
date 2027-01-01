@@ -9,6 +9,10 @@ import eu.exeris.kernel.spi.graph.model.GraphEdgeDescriptor;
 import eu.exeris.kernel.spi.graph.model.GraphHop;
 import eu.exeris.kernel.spi.graph.model.GraphNodeDescriptor;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -43,6 +47,10 @@ final class CommunityGraphDialect implements GraphDialect {
     private static final Pattern CYPHER_IDENTIFIER_PATTERN = Pattern.compile("^[A-Za-z]\\w*$");
     private static final int INITIAL_PATH_BUFFER_CAPACITY = 512;
     private static final int SINGLE_STEP = 1;
+    /** PostgreSQL's identifier limit ({@code NAMEDATALEN - 1}); it truncates longer names silently. */
+    private static final int MAX_SQL_IDENTIFIER_LENGTH = 63;
+    private static final String TARGET_INDEX_SUFFIX = "_target_id_idx";
+    private static final int TARGET_INDEX_HASH_BYTES = 8;
     private final String graphName;
     private final Mode mode;
 
@@ -255,6 +263,61 @@ final class CommunityGraphDialect implements GraphDialect {
                     PRIMARY KEY (id)
                 )
                 """;
+    }
+
+    /**
+     * Generates the DDL for the index on an edge table's {@code target_id} (SQL/PGQ mode), or a
+     * comment string (Cypher mode). The primary key leads with {@code source_id}, so this index is
+     * what serves a lookup of an edge's other end.
+     *
+     * <p>A separate statement rather than part of {@link #buildCreateEdgeTable}, because
+     * {@code CREATE TABLE IF NOT EXISTS} leaves an existing table as it is. PostgreSQL checks that
+     * the caller owns the table before it looks at {@code IF NOT EXISTS}, and locks the table
+     * against writes, so a caller looks for an existing index first.
+     *
+     * @return the DDL statement, or a Cypher comment when in Cypher mode
+     * @throws IllegalArgumentException in SQL/PGQ mode, if {@code edge}'s table name does
+     *         not match {@code [A-Za-z][A-Za-z0-9_]*}
+     */
+    /* default */ String buildCreateTargetIndex(GraphEdgeDescriptor edge) {
+        if (mode == Mode.CYPHER) {
+            return "// Cypher backend traverses relationships from either end without a table index";
+        }
+        return "CREATE INDEX IF NOT EXISTS %s ON %s (target_id)"
+                .formatted(targetIndexName(edge.tableName()), edge.tableName());
+    }
+
+    /**
+     * Name of the {@code target_id} index of {@code tableName}: at most 63 characters, the same
+     * for every spelling PostgreSQL folds to the same table, and different for different tables.
+     *
+     * <p>A short table name keeps the readable form {@code <table>_target_id_idx}, which is below
+     * 63 characters. A longer one is cut and carries a hash of the table name, and is exactly 63
+     * characters, so the two forms cannot produce the same name.
+     *
+     * @param tableName the edge table, as the descriptor spells it
+     * @return the lower-case index name
+     * @throws IllegalArgumentException if {@code tableName} does not match
+     *         {@code [A-Za-z][A-Za-z0-9_]*}
+     */
+    /* default */ static String targetIndexName(String tableName) {
+        String folded = requireSqlIdentifier(tableName).toLowerCase(Locale.ROOT);
+        String table = folded.substring(0, Math.min(folded.length(), MAX_SQL_IDENTIFIER_LENGTH));
+        if (table.length() + TARGET_INDEX_SUFFIX.length() < MAX_SQL_IDENTIFIER_LENGTH) {
+            return table + TARGET_INDEX_SUFFIX;
+        }
+        String hash = shortHash(table);
+        int kept = MAX_SQL_IDENTIFIER_LENGTH - TARGET_INDEX_SUFFIX.length() - hash.length() - 1;
+        return table.substring(0, kept) + '_' + hash + TARGET_INDEX_SUFFIX;
+    }
+
+    private static String shortHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));
+            return HexFormat.of().formatHex(digest, 0, TARGET_INDEX_HASH_BYTES);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required of every Java platform", e);
+        }
     }
 
     /**
