@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * TCK: an engine whose configuration has {@code rlsEnabled=false} refuses a
- * {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context, and serves the other contexts
- * as before.
+ * {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context, and serves {@code SHARED}
+ * and system contexts.
  *
  * <p>The strategy arrives with each {@code StorageContext}, so the refusal is a property of opening a
  * connection and not of booting the engine. No case is skipped by an assumption: every persistence
