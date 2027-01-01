@@ -114,10 +114,21 @@ segments exclusively through the `MemoryAllocator` SPI. This ensures that graph-
 - **Tracked** by `LeakTracker` and `WatermarkManager` (preventing silent OOM).
 - **Auditable** via JFR Telemetry (`CryptoContextAllocEvent` equivalent for graph slabs).
 
-### 4. Dual-Write Consistency
+### 4. Graph Sync
 
-Built-in `GraphSyncService` orchestration ensures that relational state changes in L1 are atomically reflected
-in L2 graph structure — or rolled back together on failure (`EX-GRPH-5003`).
+`GraphSyncService` applies one node or edge write to the graph in a `GraphSession` it opens for that call.
+A failure of the write or of its commit is reported as `EX-GRPH-5003`; a failure to open the session or to
+begin its transaction propagates as thrown, without that code.
+
+The service does not coordinate with the relational transaction: it does not enlist the caller's L1 write and
+does not roll it back. The `beginTransaction`, `commit` and `rollback` it calls belong to the graph session. On
+Cypher they delimit a transaction on the graph server; on SQL/PGQ they do nothing, so the statement has no
+transaction boundary of its own and takes that of the connection it runs on. That connection can be the
+request's own. If an L1 transaction is open on it, a successful graph write commits or rolls back with that
+transaction, and on PostgreSQL a failed one leaves the transaction able only to roll back: catching the
+exception does not save the L1 write. A caller that needs the two writes to agree must compensate or retry.
+
+No kernel code calls the service.
 
 Both the Cypher and SQL/PGQ backends remove the node and its connected edges on `deleteNode`. On
 SQL/PGQ, connected edges in registered edge tables whose descriptor names the deleted node's label on
@@ -140,7 +151,7 @@ fails the call and nothing is deleted.
    bound `GraphDialect` builds for a traversal or shortest-path request, and only tests call it: no
    session or backend instantiates it, and the Community backends call `GraphDialect` methods
    (`buildMatchQuery`, `buildMultiHopQuery`) themselves (see Core Philosophy §1 above).
-2. Manage the `GraphSyncService` for cross-subsystem consistency.
+2. Provide `GraphSyncService`, a single-write helper with failure telemetry.
 3. Execute shortest-path algorithms (Dijkstra, Yen's k-shortest) via the pluggable `PathFinder` SPI.
    BFS traversal (`traverseBreadthFirst`, `streamBfsJson`) is the single-hop case of `traversePath`,
    pushed down as one dialect-generated query per call (see the Cycle Detection section below).
@@ -156,7 +167,7 @@ fails the call and nothing is deleted.
 |:---------------|:--------------------------|:---------------------------------------------------------------------|
 | `EX-GRPH-5001` | Engine Bootstrap Failure  | `[0] String providerName, [1] String reason`                         |
 | `EX-GRPH-5002` | Query Execution Failure   | `[0] String queryType, [1] String detail`                            |
-| `EX-GRPH-5003` | Dual-Write Sync Failure   | `[0] String edgeType, [1] String detail`                             |
+| `EX-GRPH-5003` | Graph Sync Failure        | `[0] String edgeType, [1] String detail`                             |
 | `EX-GRPH-5004` | Path Not Found            | `[0] long sourceMost, [1] long sourceLeast, [2] long targetMost, [3] long targetLeast` |
 | `EX-GRPH-5005` | Excessive Allocation      | `[0] String driverName, [1] long bytesAllocated, [2] long bytesXfer` — Reserved: declared as `ExcessiveAllocationException` (`eu.exeris.kernel.spi.exceptions.graph.ExcessiveAllocationException`); nothing throws it |
 
@@ -305,6 +316,39 @@ Scoping holds only when every registered node and edge table exists in the tenan
 them under each tenant context or provisions them per tenant. `DEDICATED` fails with an error on a missing table.
 
 Guarded: the four traversal methods (`traverseBreadthFirst`, `streamBfsJson`, `traversePath`, `streamPathJson`). Not guarded: writes, `getRootNode`, `findShortestPath`.
+
+### Edge table indexes (SQL/PGQ)
+
+An edge table's primary key is `(source_id, target_id)`, which serves lookups from the source end. `INCOMING`
+and `BOTH` traversal and `deleteNode` look edges up by `target_id`, so Community `registerEdges` also leaves
+each registered edge table with an index led by `target_id`. In Cypher mode it does nothing.
+
+| State of the table | What `registerEdges` does |
+|:---|:---|
+| A valid btree or hash index, not partial, has `target_id` as its first column, under any name | Nothing: no index DDL, so no lock and no ownership requirement |
+| No such index, and the role is a member of the table's owning role and has `CREATE` on its schema | `CREATE INDEX IF NOT EXISTS <name> ON <table> (target_id)` |
+| No such index, and the role lacks either of the two | Logs one warning with the statement to run, and continues |
+| Such an index exists but is marked invalid | Logs one warning and creates nothing: the index is still being built by `CREATE INDEX CONCURRENTLY`, or that build failed and it has to be dropped |
+| The name is held by another relation | PostgreSQL skips the statement; a warning says so |
+
+Any other failure, a `lock_timeout` or `statement_timeout` during the build included, fails `registerEdges`.
+The table examined is the one the connection's `search_path` resolves, so under `SEPARATED_SCHEMA` it is the
+tenant's.
+
+The name is `<table>_target_id_idx` in lower case. For a table name longer than 48 characters it is the first
+32 characters of the table name, a hash of the name and `_target_id_idx`, 63 characters in all, because
+PostgreSQL cuts a longer identifier silently and two tables could then ask for one name.
+
+**Building the index on a large table.** The build that `registerEdges` runs blocks `INSERT`, `UPDATE` and
+`DELETE` on the table until it finishes; reads continue. To avoid that, build the index beforehand, once per
+schema or database that holds the table, outside a transaction block:
+
+```sql
+CREATE INDEX CONCURRENTLY follows_edges_target_id_idx ON follows_edges (target_id);
+```
+
+`registerEdges` then finds it and issues no index DDL. A concurrent build that fails leaves an invalid index;
+drop it with `DROP INDEX CONCURRENTLY` and build it again.
 
 ---
 

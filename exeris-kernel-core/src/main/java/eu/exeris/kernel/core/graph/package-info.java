@@ -13,8 +13,9 @@
  *       {@link eu.exeris.kernel.spi.graph.GraphDialect} builds for a traversal or shortest-path
  *       request. It is not wired into any session or backend: the graph backends build the
  *       queries they execute through the dialect themselves, and only tests call this class</li>
- *   <li>{@link eu.exeris.kernel.core.graph.GraphSyncService} — dual-write consistency
- *       orchestrator ensuring L1 Persistence changes are reflected in L2 graph</li>
+ *   <li>{@link eu.exeris.kernel.core.graph.GraphSyncService} — single-write helper that
+ *       applies one node or edge change to the L2 graph, with failure telemetry; it does not
+ *       coordinate with the L1 transaction</li>
  *   <li>{@link eu.exeris.kernel.core.graph.AlgoOrchestrator} — delegates Dijkstra,
  *       BFS, and K-shortest traversals to pluggable
  *       {@link eu.exeris.kernel.spi.graph.algorithm.PathFinder} implementations</li>

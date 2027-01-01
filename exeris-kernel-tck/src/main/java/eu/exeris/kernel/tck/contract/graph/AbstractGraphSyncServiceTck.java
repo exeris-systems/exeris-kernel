@@ -22,7 +22,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
- * TCK: Abstract base for L1→L2 dual-write contract verification via {@link GraphEngine}.
+ * TCK: Abstract base for the write, rollback and failure contract of {@link GraphSession}, via
+ * {@link GraphEngine}.
  *
  * <h2>What this TCK asserts</h2>
  * <ul>
@@ -51,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  *
  * @since 0.5
  */
-@DisplayName("TCK: GraphSession contract — dual-write, rollback, session-level operations")
+@DisplayName("TCK: GraphSession contract — writes, rollback, session-level operations")
 public abstract class AbstractGraphSyncServiceTck {
 
     /**

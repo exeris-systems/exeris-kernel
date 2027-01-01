@@ -548,5 +548,67 @@ class CommunityGraphDialectTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
-}
 
+    @Nested
+    @DisplayName("target_id index DDL")
+    class TargetIndex {
+
+        private static final String SUFFIX = "_target_id_idx";
+
+        @Test
+        @DisplayName("statement indexes target_id of the edge table, if not already there")
+        void statement() {
+            GraphEdgeDescriptor edge = GraphEdgeDescriptor.create("User", "FOLLOWS", "User");
+            assertThat(dialect.buildCreateTargetIndex(edge))
+                    .isEqualTo("CREATE INDEX IF NOT EXISTS follows_edges_target_id_idx ON follows_edges (target_id)");
+        }
+
+        @Test
+        @DisplayName("name folds case as PostgreSQL folds the unquoted table name")
+        void nameFoldsCase() {
+            assertThat(CommunityGraphDialect.targetIndexName("Follows_Edges"))
+                    .isEqualTo(CommunityGraphDialect.targetIndexName("follows_edges"))
+                    .isEqualTo("follows_edges_target_id_idx");
+        }
+
+        @Test
+        @DisplayName("name stays readable up to a 48-character table name")
+        void readableForm() {
+            String table = "t".repeat(48);
+            assertThat(CommunityGraphDialect.targetIndexName(table)).isEqualTo(table + SUFFIX).hasSize(62);
+        }
+
+        @Test
+        @DisplayName("longer table names give distinct, deterministic names of 63 characters")
+        void longNamesStayDistinct() {
+            String first = CommunityGraphDialect.targetIndexName("t".repeat(60) + "_a");
+            String second = CommunityGraphDialect.targetIndexName("t".repeat(60) + "_b");
+            assertThat(first).hasSize(63).endsWith(SUFFIX)
+                    .isEqualTo(CommunityGraphDialect.targetIndexName("T".repeat(60) + "_A"));
+            assertThat(second).hasSize(63).isNotEqualTo(first);
+            assertThat(CommunityGraphDialect.targetIndexName("t".repeat(49))).hasSize(63);
+        }
+
+        @Test
+        @DisplayName("names that PostgreSQL truncates to one table give one name")
+        void truncatedTableNamesShareTheName() {
+            assertThat(CommunityGraphDialect.targetIndexName("t".repeat(63) + "_a"))
+                    .isEqualTo(CommunityGraphDialect.targetIndexName("t".repeat(63) + "_b"));
+        }
+
+        @Test
+        @DisplayName("an invalid table name is refused")
+        void invalidTableName() {
+            assertThatThrownBy(() -> CommunityGraphDialect.targetIndexName("e; DROP TABLE x"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("Cypher mode yields a comment, not DDL")
+        void cypher() {
+            CommunityGraphDialect cypher = new CommunityGraphDialect(GRAPH_NAME, "neo4j");
+            assertThat(cypher.buildCreateTargetIndex(GraphEdgeDescriptor.create("User", "FOLLOWS", "User")))
+                    .startsWith("//");
+        }
+    }
+}

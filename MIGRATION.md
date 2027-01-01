@@ -94,6 +94,53 @@ This is the step for an application that uses the Community JSON codecs: request
 
 ---
 
+## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
+
+This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
+`FlowSnapshot` apart. **The engine does not use the lease operations yet**: the columns are added and
+the store can write them, while the engine saves and restores instances as before.
+
+1. **Stop every 0.13 engine that shares the database, then migrate, then start 1.0.** A 0.13 engine
+   does not know about leases.
+2. **Apply `V1.0.0__add_saga_durability.sql`.** Start once with `persistence.runMigrations=true`,
+   under a role that may `ALTER` `exeris_saga_state` and create indexes on it, or apply
+   `db/migration/V1.0.0__add_saga_durability.sql` from the `exeris-kernel-community` jar yourself.
+   Without it the boot fails, naming the missing columns. Existing rows are not rewritten by hand:
+   they read as having no scope, trace context, timer, attempts or lease.
+3. **Migrate tenant-routed tables too.** `JdbcFlowSnapshotStore` opens its connections under the
+   context bound on the calling thread, so with `SEPARATED_SCHEMA` or `DEDICATED` isolation
+   `exeris_saga_state` can also live in a tenant's schema or database. Apply the same script there:
+   `persistence.runMigrations` and the boot check reach only the table that a connection opened
+   without a tenant context resolves.
+4. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
+   `suspendedAt`, `stepAttempts`, `traceContext`. Construction needs no change. A store of your own
+   needs none either; it inherits `supportsDurableExecution() == false`. If it wraps another store it
+   inherits `false` until it delegates the new methods.
+5. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
+   `schemaVersion` the second time, or gets `EX-FLOW-7002`.
+
+---
+
+## 0.13.x → 1.0 — graph edge tables get an index on `target_id`
+
+In SQL/PGQ mode, Community `registerEdges` creates an index on `target_id` for each registered edge table
+that has none. No code changes. Two things happen on the first start after the upgrade.
+
+**The build blocks writes.** While PostgreSQL builds the index, `INSERT`, `UPDATE` and `DELETE` on that table
+wait, and so does `registerEdges`. For a large table, build the index before upgrading, once per schema
+(`SEPARATED_SCHEMA`) or database (`DEDICATED`) that holds the table, outside a transaction block:
+
+```sql
+CREATE INDEX CONCURRENTLY follows_edges_target_id_idx ON follows_edges (target_id);
+```
+
+Registration counts any valid btree or hash index, not partial, whose first column is `target_id`, whatever
+its name, and then issues no index DDL. A concurrent build that fails leaves an invalid index, which does not
+count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
+
+**A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
+either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from
@@ -126,6 +173,26 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — a row-returning write outside a transaction is committed
+
+A data-modifying statement run through `executeQuery` outside a transaction is now persisted (see
+`CHANGELOG.md`). Steps 1 and 2 are for an application, steps 3 and 4 for an out-of-repo TCK binding.
+
+1. **Run a write that returns many rows inside `executeManaged`.** A standalone one is read into
+   memory in full before the commit, with no bound, so a large `DELETE ... RETURNING *` can fail
+   with `OutOfMemoryError` and leave nothing deleted. Inside a transaction the cursor is kept.
+2. **Do not run a standalone `executeQuery` write while a standalone cursor or `FOR UPDATE` lock is
+   open on the same connection.** The commit releases the locks, and the cursor fails at its next
+   fetch from the server. Wrap such a loop in `executeManaged`.
+3. **`AbstractPersistenceEngineTck`: check the statement hooks against your database.** Override
+   `rowReturningInsertSql` and `rowReturningDeleteSql` if it spells them differently, and return an
+   empty value only if `executeQuery` cannot run such a statement. Override `commitFailingWrite` if
+   it has deferred constraints; its four cases are skipped otherwise.
+4. **`AbstractTransactionalExecutorTck`: a stub engine must commit a standalone `executeUpdate`.**
+   A new case writes inside `query()`, throws, and counts the row.
+
+---
+
 ## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
 
 This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a
@@ -142,6 +209,18 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
    `telemetry.traceSamplingRatio` that is not a number in `[0.0, 1.0]`, or a set
    `telemetry.inboundTracePolicy` other than `CONTINUE`, `TRUSTED` or `RESTART`, fails the boot with
    `EX-CFG-1002`.
+
+---
+
+## 0.13.x → 1.0 — the `DEDICATED` cases have a TCK suite of their own
+
+This is the step for a driver that binds `AbstractPersistenceEngineTck`.
+
+1. **Remove the overrides** of `createEngineWithDedicatedConfig`,
+   `createEngineWithDedicatedRlsEnabledConfig` and `dedicatedKey`; they no longer exist.
+2. **A driver that supports `DEDICATED` binds `AbstractDedicatedRoutingTck`.** Its Javadoc lists what
+   the binding supplies: a shared and two dedicated databases, each seeded with a marker row, two engine
+   factories and a `TransactionalExecutor` factory.
 
 ---
 

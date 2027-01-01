@@ -48,9 +48,40 @@ final class JdbcQueryResult implements QueryResult {
         this.closed      = false;
     }
 
-    /* default */ static JdbcQueryResult execute(Connection conn, String sql) throws SQLException {
+    /**
+     * Runs {@code sql} on a statement the returned result owns. When {@code commitWrite} is set, the
+     * whole result is read and {@code completion} runs before this returns.
+     */
+    /* default */ static JdbcQueryResult execute(Connection conn,
+                                                 String sql,
+                                                 boolean commitWrite,
+                                                 JdbcPersistenceStatement.WriteCompletion completion)
+            throws SQLException {
         try (StatementOwner owner = StatementOwner.open(conn)) {
-            return new JdbcQueryResult(owner.statement().executeQuery(sql), owner.release());
+            if (commitWrite) {
+                // The whole result: the commit destroys the portal a fetch size would open.
+                owner.statement().setFetchSize(0);
+            }
+            JdbcQueryResult result =
+                    new JdbcQueryResult(owner.statement().executeQuery(sql), owner.release());
+            if (commitWrite) {
+                result.completeWrite(completion);
+            }
+            return result;
+        }
+    }
+
+    /**
+     * Commits the write that produced this result. A failed commit closes the result and
+     * propagates, so no rows of a write that did not happen reach the caller.
+     */
+    /* default */ void completeWrite(JdbcPersistenceStatement.WriteCompletion completion)
+            throws SQLException {
+        try {
+            completion.afterWrite();
+        } catch (SQLException commitFailure) {
+            close();
+            throw commitFailure;
         }
     }
 

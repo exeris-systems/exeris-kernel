@@ -196,6 +196,22 @@ credentials, so it is probed before it is first used and refused at its first re
 remembered. A probe that cannot run is refused with `EX-PERS-5001`, even with the consent. Not detected:
 a later `SET ROLE`, and the table-owner exemption of a table that is not `FORCE`'d.
 
+**A dedicated pool is built on first use, once per datasource key.** Requests that arrive during the
+build wait for it and share its pool or its failure. Other datasource keys, tenant pools, the shared
+pool and `close()` do not wait for it, and a build that ends after the engine has closed closes its
+pool and throws `IllegalStateException`. A failed build is not remembered, so the next request tries
+again. The pool is named `exeris-community-dedicated-<key>`.
+
+**The first connect is bounded, separately from `connectionTimeoutMs`.** A PostgreSQL datasource that
+sets no `loginTimeout` of its own gets 10 seconds; one in the URL wins over one in the datasource's
+properties. The driver's limit covers connecting only, not queries on an established connection. A
+request waiting for another's build gives up 2 seconds after that limit with `EX-PERS-5002`, as it
+does if its thread is interrupted (the interrupt flag stays set), and `close()` releases it at once.
+Other drivers get no property, so their building request is bounded only by the driver, and requests
+waiting for it give up after 12 seconds. pgjdbc abandons a connect that outlives `loginTimeout`
+without closing it: against a server that stays silent, each attempt leaves one driver thread and
+socket behind until the server drops the connection.
+
 ### Writes pin the scope tag (ADR-012 §4c.2, since 0.13)
 
 The reference owner policy pins the shared-scope tag of a written row as well as its owner, so a row's
@@ -317,6 +333,45 @@ at its default of `false` a Dedicated-Schema request is served from the pool a S
 last used. Skipping the tenant key there leaves the predecessor's value in place for any RLS policy on
 a table the request touches. The same reasoning is why Shared and Dedicated Database both `RESET
 search_path`: a setting a strategy never writes is not a setting it is free to ignore.
+
+---
+
+### Dedicated datasources (`DEDICATED`)
+
+A `DEDICATED` context is served from the datasource that `PersistenceConfig.dedicatedDataSources()`
+holds under its `dataSourceKey()`. A key that is absent or not configured fails with `EX-PERS-5006`;
+the shared database does not stand in. `AbstractDedicatedRoutingTck` is the contract suite.
+
+**A booted Community kernel has no dedicated datasource.** The `persistence` subsystem reads no
+configuration key for `dedicatedDataSources`, so under it every `DEDICATED` context is refused. The map
+is available to code that builds the engine itself, through
+`PersistenceProvider.createEngine(PersistenceConfig)`.
+
+---
+
+## What a Standalone Statement Commits (since 1.0)
+
+Outside an explicit transaction, a data-modifying statement is committed when its execute method
+returns normally, whether it returns a count (`executeUpdate`) or rows (`executeQuery`, such as
+`INSERT ... RETURNING`). If the commit fails, the method throws and returns no result. Inside a
+transaction nothing is committed before `commit()`.
+
+The Community driver tells a write from a read by the statement text: `INSERT INTO`, `MERGE INTO`,
+`DELETE FROM` (unless `delete` follows `SELECT`, `DISTINCT`, `ALL`, a comma or a period, where it is a
+column), `UPDATE` other than a `FOR [NO KEY] UPDATE` locking clause, or a `CALL` that opens a
+statement. Literals, quoted identifiers and comments are skipped.
+
+| Statement run through `executeQuery`, no transaction | Outcome |
+|:--|:--|
+| A recognised write, also inside a `WITH` clause or `EXPLAIN ANALYZE` | The whole result is read into heap, without a bound, then committed, at one extra round trip. |
+| A plain `SELECT` or `WITH`, `SELECT ... FOR UPDATE` | No commit. The server-side cursor stays. |
+| A write the text does not show, such as `SELECT writing_fn()` | Not committed: closing the connection rolls it back without an error. A later standalone write on the same connection commits it. |
+| An unquoted column named `update` in a `SELECT` | Treated as a write: one extra commit, result read in full. |
+
+- **`query()` is not read-only.** Each recognised write commits on its own and stays committed if the
+  callback throws afterwards. Use `executeManaged` for atomicity and for functions that write.
+- **A commit ends earlier cursors.** A standalone result still open on the same connection fails at
+  its next fetch from the server, after a commit by `executeQuery` or `executeUpdate`.
 
 ---
 
@@ -539,7 +594,9 @@ shed) are covered by the Community admission tests.
 
 **Privacy note for `EX-PERS-5001`:** The `sanitizedConnectionUrl` field MUST have the `user:password@` userinfo
 segment stripped before capture. Emitting raw credentials constitutes a CWE-532 violation. See
-`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment.
+`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment. A failed role probe of a
+dedicated pool puts `dedicated datasource <key>` in that field and no part of the URL, because query
+parameters can carry credentials.
 
 **Lifecycle note for `EX-PERS-5006`:** A connection that triggered this code MUST NOT be returned to the pool.
 The engine must discard it immediately to prevent a poisoned connection from serving future requests.
@@ -825,7 +882,7 @@ infinite retry storms.
 - **Pool Exhaustion:** `EX-PERS-5002` is thrown with correct `rawArgs` when all connections are in use.
 - **No Provider:** `EX-PERS-5007` is thrown at bootstrap when no `PersistenceProvider` is on the classpath.
 
-**TCK abstract class set (10 named here):** `AbstractPersistenceEngineTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 15 `*Tck` classes; six are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`.
+**TCK abstract class set (11 named here):** `AbstractPersistenceEngineTck`, `AbstractDedicatedRoutingTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 17 `*Tck` classes; seven are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractNestedTransactionTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`.
 
 ---
 
