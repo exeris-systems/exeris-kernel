@@ -30,6 +30,13 @@ import java.util.Optional;
  * Streams arrive as soon as the listener is up, which can be before {@code kernelMain} runs, so a handler
  * that needs another provider has to tolerate not having it yet.
  *
+ * <p><b>Allocation:</b> none of its own, apart from the {@link Optional} that
+ * {@link #transportStreamHandler()} returns.
+ * <p><b>Thread confinement:</b> any thread. The slot is visible to the thread that bound it and to
+ * threads that inherit its bindings.
+ * <p><b>Ownership:</b> the application owns the handler. The kernel keeps a reference until the
+ * transport has stopped, and does not close it.
+ *
  * @since 1.0
  */
 public final class TransportKernelProviders {
