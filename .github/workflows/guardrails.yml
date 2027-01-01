@@ -84,7 +84,7 @@ permissions:
 jobs:
   docs:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/docs-lint.yml@f500a8bc766438bc2b0d15df9bf77ce10115459b # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/docs-lint.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     with:
       # ramp, not strict: in ramp the gate fails only on files the pull request touches, so a pull
       # request is answerable for what it edits and not for a backlog it did not create. Flip to
@@ -96,10 +96,10 @@ jobs:
       section-check: false
   commits:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/commit-lint.yml@f500a8bc766438bc2b0d15df9bf77ce10115459b # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/commit-lint.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
   pr-body:
     if: ${{ github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/pr-body-check.yml@f500a8bc766438bc2b0d15df9bf77ce10115459b # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/pr-body-check.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
   # The L2 review of ADR-085 §J.33, published under the organisation's identity by ADR-087 §B.
   #
   # `needs` puts it after the gates it complements and `l1-results` hands it their conclusions.
@@ -121,7 +121,7 @@ jobs:
   review:
     needs: [docs, commits, pr-body]
     if: ${{ always() && github.event.action != 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/review.yml@f500a8bc766438bc2b0d15df9bf77ce10115459b # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/review.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     with:
       # The publish job is the required one. The produce job never is, because a review that
       # crashed has to reach the step that notices it produced nothing.
@@ -226,7 +226,7 @@ jobs:
   # rule can name, and it posts nothing to the pull request.
   judge:
     if: ${{ github.event.action == 'closed' }}
-    uses: exeris-systems/.github/.github/workflows/judge-review.yml@f500a8bc766438bc2b0d15df9bf77ce10115459b # exeris-systems/.github@main
+    uses: exeris-systems/.github/.github/workflows/judge-review.yml@2759d089c2010a1a3f0765a2d2fe8621172a8ed5 # exeris-systems/.github@main
     secrets:
       exeris_bot_app_id: ${{ secrets.EXERIS_BOT_APP_ID }}
       exeris_bot_private_key: ${{ secrets.EXERIS_BOT_PRIVATE_KEY }}
