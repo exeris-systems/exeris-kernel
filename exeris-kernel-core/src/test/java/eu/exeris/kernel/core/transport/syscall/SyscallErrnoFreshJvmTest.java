@@ -14,17 +14,17 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The errno of the first failed syscall in a JVM is the syscall's own, not the one left by initialising
- * the errno reader. The class initialises on its first use, so the case runs in a fresh child JVM where
- * nothing has touched it before the first failure.
+ * The error captured by the first failed socket call of a JVM is the call's own. Linking and class
+ * initialisation run on a first use and overwrite errno, so the case runs in a fresh child JVM where
+ * nothing has happened before the first failure.
  */
-@DisplayName("SyscallErrno: the first errno read of a JVM belongs to the failed call")
+@DisplayName("SyscallCallState: the first failed socket call of a JVM captures its own error")
 class SyscallErrnoFreshJvmTest {
 
     @Test
-    @DisplayName("a send that fails first in a fresh JVM reports its own errno")
+    @DisplayName("a send that fails first in a fresh JVM captures its own error")
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    void firstFailedSendReportsItsOwnErrno() throws Exception {
+    void firstFailedSendCapturesItsOwnError() throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         ProcessBuilder builder = new ProcessBuilder(
                 java.toString(),

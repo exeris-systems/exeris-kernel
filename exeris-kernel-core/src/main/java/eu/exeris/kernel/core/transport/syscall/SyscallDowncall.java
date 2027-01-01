@@ -112,6 +112,15 @@ enum SyscallDowncall {
         return anyOf;
     }
 
+    /**
+     * Whether the row is linked with captured call state, so that its handle takes a
+     * {@link SyscallCallState} segment before the native arguments. These are the calls whose failure is
+     * classified by the error they leave.
+     */
+    /* default */ boolean capturesCallState() {
+        return this == POSIX_SEND || this == POSIX_RECV || this == WINDOWS_SEND || this == WINDOWS_RECV;
+    }
+
     /** Names of the alternatives groups a row can belong to. */
     /* default */ static final class Group {
 

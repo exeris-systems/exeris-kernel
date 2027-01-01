@@ -332,6 +332,19 @@ search_path`: a setting a strategy never writes is not a setting it is free to i
 
 ---
 
+### Dedicated datasources (`DEDICATED`)
+
+A `DEDICATED` context is served from the datasource that `PersistenceConfig.dedicatedDataSources()`
+holds under its `dataSourceKey()`. A key that is absent or not configured fails with `EX-PERS-5006`;
+the shared database does not stand in. `AbstractDedicatedRoutingTck` is the contract suite.
+
+**A booted Community kernel has no dedicated datasource.** The `persistence` subsystem reads no
+configuration key for `dedicatedDataSources`, so under it every `DEDICATED` context is refused. The map
+is available to code that builds the engine itself, through
+`PersistenceProvider.createEngine(PersistenceConfig)`.
+
+---
+
 ## Request Session and the Scope Key
 
 One HTTP request is one connection — **on a route that returns promptly**. `CommunityHttpRequestDispatcher`
@@ -838,7 +851,7 @@ infinite retry storms.
 - **Pool Exhaustion:** `EX-PERS-5002` is thrown with correct `rawArgs` when all connections are in use.
 - **No Provider:** `EX-PERS-5007` is thrown at bootstrap when no `PersistenceProvider` is on the classpath.
 
-**TCK abstract class set (10 named here):** `AbstractPersistenceEngineTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 17 `*Tck` classes; eight are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`, `AbstractNestedTransactionTck`, `AbstractSeparatedSchemaPreconditionTck`.
+**TCK abstract class set (11 named here):** `AbstractPersistenceEngineTck`, `AbstractDedicatedRoutingTck`, `AbstractPersistenceProviderTck`, `AbstractPersistenceEngineAdmissionControlTck`, `AbstractOutboxGuaranteeTck`, `AbstractEventStoreTck`, `AbstractEntityCodecTck`, `PersistenceCarrierPinningTck`, `PersistenceIsolationLeakTck`, `PersistenceZeroAllocTck`, `AbstractRowCursorThroughputBenchmark` (JMH, lives in `tck/perf`, not `tck/contract/persistence`). The `tck/contract/persistence` package itself holds 18 `*Tck` classes; eight are not named above: `AbstractConnectionInterceptorInitTck`, `AbstractNestedTransactionTck`, `AbstractRowCursorTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractSeparatedSchemaPreconditionTck`, `AbstractSharedScopeAccessMatrixTck`, `AbstractTransactionalExecutorTck`.
 
 ---
 

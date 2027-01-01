@@ -147,7 +147,7 @@ public final class CoreSyscallLoader {
         MethodHandle close = req(linker, ws2, SyscallDowncall.WINDOWS_CLOSESOCKET);
 
         java.lang.invoke.MethodType sendRecvType = java.lang.invoke.MethodType.methodType(
-                long.class, long.class, MemorySegment.class, int.class, int.class);
+                long.class, MemorySegment.class, long.class, MemorySegment.class, int.class, int.class);
 
         MethodHandle sendRaw = req(linker, ws2, SyscallDowncall.WINDOWS_SEND);
         MethodHandle send = java.lang.invoke.MethodHandles.explicitCastArguments(sendRaw, sendRecvType);
@@ -238,6 +238,8 @@ public final class CoreSyscallLoader {
             throw new IllegalStateException(
                     "[CoreSyscallLoader] Required socket symbol not found: '" + downcall.symbol() + "'.");
         }
-        return linker.downcallHandle(addr.get(), downcall.descriptor());
+        return downcall.capturesCallState()
+                ? linker.downcallHandle(addr.get(), downcall.descriptor(), SyscallCallState.captureOption())
+                : linker.downcallHandle(addr.get(), downcall.descriptor());
     }
 }
