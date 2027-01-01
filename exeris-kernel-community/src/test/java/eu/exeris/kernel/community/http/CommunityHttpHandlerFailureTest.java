@@ -160,7 +160,12 @@ class CommunityHttpHandlerFailureTest {
     void controlCharactersInAnHttp2PathDoNotReachTheLogRecord() throws IOException {
         String path = "/orders/7\r\nforged entry\u0000\u007f?token=query-secret";
 
-        Observed observed = observe(http2Request(path), exchange -> {
+        byte[] request = Http2Frames.concat(
+                Http2Frames.PREFACE,
+                Http2Frames.emptySettings(),
+                Http2Frames.headers(1, Http2Frames.hostileRequestBlock(path), true));
+
+        Observed observed = observe(request, exchange -> {
             throw new IllegalStateException("x");
         });
 
@@ -254,14 +259,10 @@ class CommunityHttpHandlerFailureTest {
     }
 
     private static byte[] http2Request() {
-        return http2Request(TARGET);
-    }
-
-    private static byte[] http2Request(String target) {
         return Http2Frames.concat(
                 Http2Frames.PREFACE,
                 Http2Frames.emptySettings(),
-                Http2Frames.headers(1, Http2Frames.requestBlock(ALLOCATOR, "GET", target), true));
+                Http2Frames.headers(1, Http2Frames.requestBlock(ALLOCATOR, "GET", TARGET), true));
     }
 
     /** The first HEADERS frame written, nine-byte frame header included. */

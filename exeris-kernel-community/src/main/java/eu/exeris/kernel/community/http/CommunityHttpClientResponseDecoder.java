@@ -227,7 +227,7 @@ final class CommunityHttpClientResponseDecoder {
         if (canonical != null) {
             return canonical;
         }
-        return new HttpStatus(code, CommunityHttpBufferOps.asciiString(segment, reasonStart, reasonEnd));
+        return new HttpStatus(code, CommunityHttpBufferOps.octetString(segment, reasonStart, reasonEnd));
     }
 
     private static HttpStatus resolveEmptyReasonHttpStatus(int code) {

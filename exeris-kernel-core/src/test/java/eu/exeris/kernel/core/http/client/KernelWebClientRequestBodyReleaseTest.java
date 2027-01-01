@@ -161,6 +161,31 @@ class KernelWebClientRequestBodyReleaseTest {
     }
 
     @Test
+    @DisplayName("send refuses the request: it surfaces at once, the policy is not asked, the body is released")
+    void refusedRequestSurfacesWithoutConsultingThePolicy() {
+        IllegalArgumentException refusal = new IllegalArgumentException("unwritable header field");
+        Supplier<HttpResponse> refused = () -> {
+            throw refusal;
+        };
+        ProgrammedEngine engine = new ProgrammedEngine(List.of(refused, text(200, "created")));
+        List<Integer> consulted = new ArrayList<>();
+        HttpRetryPolicy retryOnce = (request, outcome, attemptIndex) -> {
+            consulted.add(attemptIndex);
+            return attemptIndex == 0 ? RetryDecision.retryAfter(0L) : RetryDecision.giveUp();
+        };
+
+        KernelWebClient client = client(engine, HttpClientRequestEnricher.noop(), retryOnce);
+
+        assertThatThrownBy(() -> client.post("/widget", "cogwheel", String.class)).isSameAs(refusal);
+
+        assertThat(consulted).as("attempts put to the retry policy").isEmpty();
+        assertThat(engine.received).as("sends").hasSize(1);
+        assertThat(allocator.allocated()).as("the request body was encoded once").isEqualTo(1);
+        assertThat(allocator.outstanding()).as("buffers still held after the call").isZero();
+        assertThat(allocator.everyBufferClosedExactlyOnce()).as("no buffer released twice").isTrue();
+    }
+
+    @Test
     @DisplayName("an enricher that throws: the encoded body is released and nothing is sent")
     void enricherFailureReleasesBody() {
         ProgrammedEngine engine = new ProgrammedEngine(List.of());

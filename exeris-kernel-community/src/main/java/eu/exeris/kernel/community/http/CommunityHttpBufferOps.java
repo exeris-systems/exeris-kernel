@@ -78,12 +78,15 @@ import java.nio.charset.StandardCharsets;
         return (value & 0xFF) <= ' ';
     }
 
-    /** Decodes {@code [startInclusive, endExclusive)} as US-ASCII into a new {@link String}. */
-    /* default */ static String asciiString(MemorySegment segment, long startInclusive, long endExclusive) {
+    /**
+     * Decodes {@code [startInclusive, endExclusive)} into a new {@link String}, one char per octet
+     * (ISO-8859-1), so {@code getBytes(ISO_8859_1)} returns the octets received.
+     */
+    /* default */ static String octetString(MemorySegment segment, long startInclusive, long endExclusive) {
         int length = Math.toIntExact(endExclusive - startInclusive);
         byte[] bytes = new byte[length];
         MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, startInclusive, bytes, 0, length);
-        return new String(bytes, StandardCharsets.US_ASCII);
+        return new String(bytes, StandardCharsets.ISO_8859_1);
     }
 
     /**

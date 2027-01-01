@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.http;
 
+import eu.exeris.kernel.core.http.HttpFieldOctets;
 import eu.exeris.kernel.core.http.hpack.HpackDynamicTable;
 import eu.exeris.kernel.core.http.hpack.HpackEncoder;
 import eu.exeris.kernel.core.http.http2.Http2ErrorCode;
@@ -1198,6 +1199,9 @@ final class Http2ConnectionWriter {
     // CloseResource: the body is only measured, and belongs to the response.
     @SuppressWarnings("PMD.CloseResource")
     private long encodeResponseHeaders(MemorySegment target, HttpResponse response) {
+        // The whole section is checked before the first field: the encoder's table is shared with
+        // the peer, and an insertion from a block that is never sent would put the two out of step.
+        HttpFieldOctets.requireFields(response.headers());
         long position = encoder.encodeHeader(
                 target, 0, HEADER_STATUS, Integer.toString(response.status().code()), false);
 

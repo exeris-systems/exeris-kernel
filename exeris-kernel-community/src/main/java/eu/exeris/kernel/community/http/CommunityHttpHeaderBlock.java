@@ -79,7 +79,7 @@ import java.util.List;
 
     private static String fieldName(MemorySegment segment, long start, long end) {
         String known = CanonicalHeaderNames.resolve(segment, start, end);
-        return known != null ? known : CommunityHttpBufferOps.asciiString(segment, start, end);
+        return known != null ? known : CommunityHttpBufferOps.octetString(segment, start, end);
     }
 
     /**
@@ -123,7 +123,7 @@ import java.util.List;
             if (collectHeaders) {
                 headers.add(new HttpHeader(
                         fieldName(segment, nameStart, nameEnd),
-                        CommunityHttpBufferOps.asciiString(segment, valueStart, valueEnd)));
+                        CommunityHttpBufferOps.octetString(segment, valueStart, valueEnd)));
             }
             cursor = lineEnd + 2;
         }
