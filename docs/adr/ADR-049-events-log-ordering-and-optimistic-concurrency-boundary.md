@@ -1,11 +1,21 @@
+---
+title: "ADR-049: Events Log-Ordering & Optimistic-Concurrency Boundary — the durable log owns append-with-expected-version"
+type: adr
+slug: adr/ADR-049
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-049: Events Log-Ordering & Optimistic-Concurrency Boundary — the durable log owns append-with-expected-version
 
 | Attribute       | Value                                                                                                                                                                                       |
 |:----------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **ADR #**       | **049** (reserved 2026-07-01 in `exeris-docs/adr-index.md`).                                                                                                                              |
-| **Status**      | **Accepted** — decision-only slice on the kernel v0.10 train. This slice ships the decision (this ADR), the `events.md` boundary record, and the `EventStreamAppender` contract Javadoc. The SPI signature change, the `EX-EVENT-6008` error code, and the TCK bindings are the deferred **implementation slice** (still v0.10). Reaches `main` with the 0.10 release. |
+| **Status**      | **Accepted**, upd. 2027-01-01 — decision-only slice on the kernel v0.10 train. This slice ships the decision (this ADR), the `events.md` boundary record, and the `EventStreamAppender` contract Javadoc. The SPI signature change, the `EX-EVENT-6008` error code, and the TCK bindings are the deferred **implementation slice** (still v0.10). Reaches `main` with the 0.10 release. |
 | **Deciders**    | Arkadiusz Przychocki                                                                                                                                                                       |
 | **Date**        | 2026-07-01                                                                                                                                                                                 |
+| **Amended**     | 2027-01-01 — an `ANY_VERSION` append is never refused for losing a race (see the note on obligation 3) |
 | **Scope**       | kernel/events                                                                                                                                                                             |
 | **Owning Repo** | `exeris-kernel`                                                                                                                                                                            |
 | **Driven By**   | The "one log, four views" sourcing/streaming fundament (v0.10 ROADMAP §"Events: Log-Ordering & Optimistic-Concurrency Boundary"); the gate on v0.12 KV-as-projection + distributed; downstream dogfooding (2026-06). |

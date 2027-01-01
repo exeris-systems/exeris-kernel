@@ -330,6 +330,12 @@
     "justification": "Behaviour on the Community OIDC driver (ADR-040 Amendment A1): a fetched JWKS entry is installed only when its use is absent or sig, its alg is absent or the one its key type verifies (RS256 for an RSA key, EdDSA for an Ed25519 key), and no other installed entry publishes its kid; each installed key verifies only that algorithm, and an Ed25519 key now verifies EdDSA tokens. Before 0.13 use and alg were ignored and the last of two entries with one kid won, so an RSA key declaring RSA-OAEP or RS512, a key with use enc, and a kid two installable keys share verified RS256 tokens that are now denied with EX-SEC-2002. No signature changes: the static RSAPublicKey map constructors and the initialKeys parameter keep their types and pin each key to RS256. Community class, so this entry is a record for the release notes and is not read by the SPI compatibility gate."
   },
   {
+    "signature": "eu.exeris.kernel.tck.contract.events.AbstractEventStreamAppenderTck",
+    "since": "1.0",
+    "adr": "ADR-049",
+    "justification": "TCK contract: two cases are added, no abstract method. 32 concurrent ANY_VERSION appends to one stream all commit at contiguous sequences, and 32 appends at one expectedVersion have one winner. A binding outside this repository that limits how often ANY_VERSION retries fails the first. The SPI signature and its javadoc are unchanged. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
+  },
+  {
     "signature": "eu.exeris.kernel.community.kafka.KafkaEventEngine#close()",
     "since": "0.13",
     "adr": "ADR-101",
