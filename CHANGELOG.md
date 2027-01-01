@@ -56,7 +56,7 @@ Format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ### Added — verification
 
-- **`AbstractBootedTlsSessionMemoryTck`** holds a booted TLS listener to drawing session memory from the kernel allocator and returning it on close. A binding outside this repository implements `runBooted`, and overrides `transportBytesPerTlsConnection` if its transport buffers TLS and cleartext connections differently.
+- **`AbstractBootedTlsSessionMemoryTck`** holds a booted TLS listener to drawing session memory from the kernel allocator and returning it on close. A binding outside this repository implements `boot`, `listenerConfig` and `clientContext`, and overrides `transportBytesPerTlsConnection` if its transport buffers TLS and cleartext connections differently.
 - **`AbstractSeparatedSchemaPreconditionTck`** holds an engine with `rlsEnabled=false` to refusing `SEPARATED_SCHEMA` with `EX-PERS-5006` while it still serves `SHARED` and system contexts. Community binds it; an out-of-repo engine has to.
 - **`AbstractNestedTransactionTck`** holds an executor to the nested-call rule over an engine that pins a connection and one that does not. Community binds both.
 - **`AbstractDurableFlowSnapshotStoreTck`** holds a durable snapshot store to the ADR-116 operations. Community binds it for the heap store and for the JDBC store on H2 and PostgreSQL.

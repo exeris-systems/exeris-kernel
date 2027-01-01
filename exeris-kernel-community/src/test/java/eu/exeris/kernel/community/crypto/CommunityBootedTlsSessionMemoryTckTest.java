@@ -4,9 +4,8 @@
  */
 package eu.exeris.kernel.community.crypto;
 
+import eu.exeris.kernel.community.testkit.runtime.BootedKernel;
 import eu.exeris.kernel.community.transport.TlsTestCertificate;
-import eu.exeris.kernel.core.bootstrap.KernelBootstrap;
-import eu.exeris.kernel.spi.bootstrap.BootstrapSelector;
 import eu.exeris.kernel.tck.contract.crypto.AbstractBootedTlsSessionMemoryTck;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordingFile;
@@ -18,13 +17,13 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 import java.io.InputStream;
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,10 +33,14 @@ class CommunityBootedTlsSessionMemoryTckTest extends AbstractBootedTlsSessionMem
     @TempDir
     Path material;
 
+    private TlsTestCertificate generated;
+
     @Test
     @DisplayName("accepting a TLS connection builds no allocator")
     void allocatorsBuiltPerAcceptedConnection() throws Exception {
-        runBooted(true, (port, context) -> {
+        SSLContext context = clientContext();
+        int port = freePort();
+        boot(listenerConfig(port, true), Set.of("crypto", "http"), health -> {
             Path dump = material.resolve("trace.jfr");
             try (Recording recording = new Recording()) {
                 recording.enable("jdk.MethodTrace").with("filter",
@@ -63,52 +66,41 @@ class CommunityBootedTlsSessionMemoryTckTest extends AbstractBootedTlsSessionMem
     }
 
     @Override
-    protected void runBooted(boolean tls, Listener body) throws Exception {
-        TlsTestCertificate certificate =
-                TlsTestCertificate.generateInto(Files.createTempDirectory(material, "tls"));
+    protected void boot(BootSpec spec) throws Exception {
+        BootedKernel.boot(spec);
+    }
+
+    @Override
+    protected Map<String, String> listenerConfig(int port, boolean tls) throws Exception {
+        Map<String, String> config = new LinkedHashMap<>();
+        config.put("http.mode", "SERVER");
+        config.put("http.bindHost", "127.0.0.1");
+        config.put("http.port", Integer.toString(port));
+        if (tls) {
+            config.put("transport.certPath", certificate().certificate().toString());
+            config.put("transport.keyPath", certificate().privateKey().toString());
+        }
+        return config;
+    }
+
+    @Override
+    protected SSLContext clientContext() throws Exception {
         KeyStore trust = KeyStore.getInstance(KeyStore.getDefaultType());
         trust.load(null, null);
-        try (InputStream in = Files.newInputStream(certificate.certificate())) {
+        try (InputStream in = Files.newInputStream(certificate().certificate())) {
             trust.setCertificateEntry("leaf", CertificateFactory.getInstance("X.509").generateCertificate(in));
         }
         TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         factory.init(trust);
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, factory.getTrustManagers(), null);
+        return context;
+    }
 
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
+    private TlsTestCertificate certificate() throws Exception {
+        if (generated == null) {
+            generated = TlsTestCertificate.generateInto(material);
         }
-        Map<String, String> settings = new LinkedHashMap<>();
-        settings.put("exeris.http.mode", "SERVER");
-        settings.put("exeris.http.bindHost", "127.0.0.1");
-        settings.put("exeris.http.port", Integer.toString(port));
-        if (tls) {
-            settings.put("exeris.transport.certPath", certificate.certificate().toString());
-            settings.put("exeris.transport.keyPath", certificate.privateKey().toString());
-        }
-        settings.forEach(System::setProperty);
-        Throwable[] failure = new Throwable[1];
-        try {
-            KernelBootstrap.builder()
-                    .selector(BootstrapSelector.forNames("crypto", "http"))
-                    .build()
-                    .boot(() -> {
-                        try {
-                            body.accept(port, context);
-                        } catch (Throwable t) {
-                            failure[0] = t;
-                        }
-                    });
-        } finally {
-            settings.keySet().forEach(System::clearProperty);
-        }
-        if (failure[0] instanceof Error error) {
-            throw error;
-        }
-        if (failure[0] != null) {
-            throw new IllegalStateException(failure[0]);
-        }
+        return generated;
     }
 }

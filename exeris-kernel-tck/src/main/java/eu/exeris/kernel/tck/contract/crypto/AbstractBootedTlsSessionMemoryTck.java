@@ -8,6 +8,7 @@ import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.memory.AllocationHint;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.memory.MemoryStats;
+import eu.exeris.kernel.tck.contract.bootstrap.booted.AbstractBootedKernelTck;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
@@ -33,24 +36,47 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @since 1.0
  */
-public abstract class AbstractBootedTlsSessionMemoryTck {
+public abstract class AbstractBootedTlsSessionMemoryTck extends AbstractBootedKernelTck {
 
     private static final int CONNECTIONS = 40;
     private static final long QUIET_NANOS = TimeUnit.SECONDS.toNanos(1);
     private static final long DEADLINE_NANOS = TimeUnit.SECONDS.toNanos(30);
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
+    private static final Set<String> SUBSYSTEMS = Set.of("crypto", "http");
 
-    /** What the body needs of a booted TLS listener on 127.0.0.1. */
-    @FunctionalInterface
-    protected interface Listener {
-        void accept(int port, SSLContext clientContext) throws Exception;
+    /** What the body needs of the booted listener. */
+    private interface Body {
+        void run(int port) throws Exception;
+    }
+
+    private void listening(boolean tls, Body body) throws Exception {
+        int port = freePort();
+        boot(listenerConfig(port, tls), SUBSYSTEMS, health -> body.run(port));
+    }
+
+    /** Creates the contract. */
+    public AbstractBootedTlsSessionMemoryTck() {
+        super();
     }
 
     /**
-     * Boots a kernel serving TLS, or cleartext when {@code tls} is false, and runs the body inside
-     * the kernel's scope. The client context is unused for a cleartext listener.
+     * Configuration, without a source prefix, under which the booted kernel listens on
+     * {@code 127.0.0.1:port}, serving TLS when {@code tls} is {@code true} and cleartext otherwise.
+     *
+     * @param port the port to listen on
+     * @param tls  whether the listener serves TLS
+     * @return the configuration
+     * @throws Exception if the certificate material cannot be prepared
      */
-    protected abstract void runBooted(boolean tls, Listener body) throws Exception;
+    protected abstract Map<String, String> listenerConfig(int port, boolean tls) throws Exception;
+
+    /**
+     * A client context that trusts the certificate {@link #listenerConfig} configures.
+     *
+     * @return the context
+     * @throws Exception if it cannot be built
+     */
+    protected abstract SSLContext clientContext() throws Exception;
 
     /**
      * Kernel-allocator bytes the transport holds for one idle TLS connection besides its session
@@ -67,7 +93,7 @@ public abstract class AbstractBootedTlsSessionMemoryTck {
     @Test
     @DisplayName("control: the kernel allocator counts a session-sized allocation")
     void allocatorCounts() throws Exception {
-        runBooted(true, (port, context) -> {
+        listening(true, port -> {
             MemoryAllocator allocator = KernelProviders.MEMORY_ALLOCATOR.get();
             long before = allocator.stats().allocationCount();
             allocator.allocate(AllocationHint.SESSION).close();
@@ -123,7 +149,8 @@ public abstract class AbstractBootedTlsSessionMemoryTck {
     /** Kernel-allocator bytes held by {@link #CONNECTIONS} idle connections, and after they close. */
     private long[] held(boolean tls) throws Exception {
         long[] out = new long[2];
-        runBooted(tls, (port, context) -> {
+        SSLContext context = tls ? clientContext() : null;
+        listening(tls, port -> {
             MemoryAllocator allocator = KernelProviders.MEMORY_ALLOCATOR.get();
             // One connection first, so what a listener builds once is in the baseline.
             connect(tls, port, context).close();
