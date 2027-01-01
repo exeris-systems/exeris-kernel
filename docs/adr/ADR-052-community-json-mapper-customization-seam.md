@@ -3,9 +3,10 @@
 | Attribute       | Value                                                                                                       |
 |:----------------|:------------------------------------------------------------------------------------------------------------|
 | **ADR #**       | **052** (reserved 2026-07-19 in `exeris-docs/adr-index.md`).                                                 |
-| **Status**      | **Accepted** — target **v0.10.1**. Per-repo (`exeris-kernel`); no `exeris-tooling` / enterprise lockstep.   |
+| **Status**      | **Accepted** (2026-07-19, upd. 2027-01-01) — target **v0.10.1**. Per-repo (`exeris-kernel`); no `exeris-tooling` / enterprise lockstep.   |
 | **Deciders**    | Arkadiusz Przychocki                                                                                         |
 | **Date**        | 2026-07-19                                                                                                   |
+| **Amended**     | 2027-01-01 — reading is strict: a JSON value of the wrong type is refused in every scope (amendment A1) |
 | **Scope**       | kernel/community (per-repo)                                                                                  |
 | **Owning Repo** | `exeris-kernel`                                                                                              |
 | **Compliance**  | The Wall (ADR-006); No Waste Compute; Java-26 idioms (ServiceLoader model, immutable carriers); extends the body/event codec lineage (ADR-009 / ADR-034 / ADR-036 / ADR-046) |

@@ -3,9 +3,10 @@
 | Attribute       | Value                                                                                                    |
 |:----------------|:---------------------------------------------------------------------------------------------------------|
 | **ADR #**       | **046** (reserved 2026-06-29 in `exeris-docs/adr-index.md`). |
-| **Status**      | **Accepted** — kernel SPI + Community driver + TCK on the v0.10 train (PR #222); **bootstrap slot-binding + encode-failure JFR** landed in PR-A.1. Reaches `main` with the 0.10 release. Remaining lockstep: the `exeris-tooling` `KernelEventGenerator` publisher rewrite (PR-B) + the codec-resolution JFR (emitted by the publisher, its runtime home). |
+| **Status**      | **Accepted** (2026-06-29, upd. 2027-01-01) — kernel SPI + Community driver + TCK on the v0.10 train (PR #222); **bootstrap slot-binding + encode-failure JFR** landed in PR-A.1. Reaches `main` with the 0.10 release. Remaining lockstep: the `exeris-tooling` `KernelEventGenerator` publisher rewrite (PR-B) + the codec-resolution JFR (emitted by the publisher, its runtime home). |
 | **Deciders**    | Arkadiusz Przychocki                                                                                      |
 | **Date**        | 2026-06-29 (drafted 2026-06-28; accepted on implementation)                                              |
+| **Amended**     | 2027-01-01 — a failed `decode` is recorded as `CommunityEventPayloadDecodeFailedEvent` |
 | **Scope**       | kernel/events (per-repo; lockstep cross-repo coordination with `exeris-tooling` for the generated publisher) |
 | **Owning Repo** | `exeris-kernel`                                                                                           |
 | **Driven By**   | The EV1 generated-event-payload lever (`@DomainEvent` payload realization) — its runtime half is blocked by a missing kernel seam |
