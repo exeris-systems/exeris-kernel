@@ -14,13 +14,22 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Core: Dual-write consistency orchestrator for L1 Persistence → L2 Graph synchronization.
+ * Core: single-write helper that applies one node or edge change to the L2 graph, with failure
+ * telemetry.
  *
- * <h2>Responsibility (graph.md §4 Dual-Write Consistency)</h2>
- * <p>When a relational state change occurs in L1 (e.g., a new "User FOLLOWS User" row
- * is inserted), this service ensures the corresponding edge or node is atomically reflected
- * in the L2 Graph structure. If the graph write fails, the operation is rolled back and
- * {@link GraphSyncException} (EX-GRPH-5003) is emitted via JFR.
+ * <h2>Responsibility (graph.md §4 Graph Sync)</h2>
+ * <p>Each operation runs one write in a {@link GraphSession} it opens for that call. If the
+ * write or its commit throws a {@link RuntimeException}, the service calls
+ * {@link GraphSession#rollback()} and throws {@link GraphSyncException} (EX-GRPH-5003). A
+ * failure to open the session or to begin its transaction propagates as thrown.
+ *
+ * <p>The service does not coordinate with the relational transaction: it does not enlist the
+ * caller's L1 write and does not roll it back. The transaction calls belong to the graph session,
+ * and what they cover depends on the backend: a backend may treat them as no-ops, in which case
+ * the write takes the transaction boundary of the connection it runs on. If that is the
+ * connection of an open L1 transaction, the two commit or roll back together, and a failed graph
+ * write can leave that transaction able only to roll back. A caller that needs
+ * the relational and graph writes to agree must compensate or retry.
  *
  * <h2>Cross-Subsystem Boundary (The Wall)</h2>
  * <p>This class operates exclusively via SPI contracts:
@@ -31,9 +40,10 @@ import java.util.UUID;
  * <p>It has zero knowledge of JDBC, Bolt, io_uring, or any driver-level class.
  *
  * <h2>JFR-First</h2>
- * <p>Every sync operation (success and failure) emits a
- * {@link GraphSyncOperationEvent} for JFR telemetry. Failures additionally
- * trigger a {@link GraphSyncFailedEvent} carrying the edge type and rollback detail.
+ * <p>Every sync operation that reaches the engine (success and failure) emits a
+ * {@link GraphSyncOperationEvent} for JFR telemetry. A failed write or commit additionally
+ * triggers a {@link GraphSyncFailedEvent} carrying the edge type or node label and the cause's
+ * message.
  *
  * <h2>Thread Safety</h2>
  * <p>This class is stateless and safe to share across all Virtual Threads.
@@ -45,7 +55,8 @@ import java.util.UUID;
 // PMD.AvoidCatchingGenericException — suppressed at class level: this class is the L2 sync
 // boundary. Driver implementations may throw any RuntimeException (JDBC, Bolt, native).
 // Catching RuntimeException here is the architecturally correct boundary translation point:
-// all driver exceptions are wrapped into GraphSyncException (EX-GRPH-5003) with rollback.
+// a driver exception from the write or its commit is wrapped into GraphSyncException
+// (EX-GRPH-5003) after rollback() on the graph session.
 @SuppressWarnings("PMD.AvoidCatchingGenericException")
 public final class GraphSyncService {
 
@@ -64,7 +75,7 @@ public final class GraphSyncService {
     /**
      * Synchronises a node upsert from L1 Persistence into the L2 graph.
      *
-     * <p>Called after a successful relational INSERT or UPDATE so the graph node
+     * <p>For use after a successful relational INSERT or UPDATE, so that the graph node
      * reflects the current state. The caller retains ownership of {@code properties}
      * — this method does NOT close the buffer.
      *
@@ -132,10 +143,10 @@ public final class GraphSyncService {
     }
 
     /**
-     * Runs {@code action} inside its own transaction on a freshly opened {@link GraphSession},
-     * emitting a {@link GraphSyncOperationEvent} for the attempt and, on failure, rolling back
-     * and emitting a {@link GraphSyncFailedEvent} before wrapping the cause in a
-     * {@link GraphSyncException}.
+     * Runs {@code action} between {@code beginTransaction()} and {@code commit()} on a freshly
+     * opened {@link GraphSession}, emitting a {@link GraphSyncOperationEvent} for the attempt
+     * and, if the action or the commit throws, calling {@code rollback()} and emitting a
+     * {@link GraphSyncFailedEvent} before wrapping the cause in a {@link GraphSyncException}.
      *
      * @param operationType one of {@code NODE_UPSERT}, {@code NODE_DELETE}, {@code EDGE_UPSERT},
      *                       {@code EDGE_DELETE} — recorded on the JFR event
@@ -167,7 +178,7 @@ public final class GraphSyncService {
         }
     }
 
-    /** One write against an open {@link GraphSession}, run inside {@link #executeSync}'s transaction. */
+    /** One write against an open {@link GraphSession}, run by {@link #executeSync}. */
     @FunctionalInterface
     private interface SessionAction {
         void execute(GraphSession session);

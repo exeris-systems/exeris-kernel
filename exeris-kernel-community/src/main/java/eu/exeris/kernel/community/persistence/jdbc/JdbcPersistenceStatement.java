@@ -16,6 +16,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Community: {@link PersistenceStatement} backed by a JDBC {@link PreparedStatement}.
@@ -27,21 +28,35 @@ import java.util.UUID;
  * <h2>Parameter Indexing</h2>
  * <p>SPI uses zero-based indices. JDBC is one-based. All methods add {@code 1}.
  *
+ * <h2>Standalone writes</h2>
+ * <p>Outside an explicit transaction, a write is committed before {@code executeQuery} or
+ * {@code executeUpdate} returns. Such a query reads its whole result first: a server-side cursor
+ * does not survive the commit.
+ *
  * @since 0.5
  */
 @SuppressWarnings({"PMD.TooManyMethods", "PMD.CyclomaticComplexity"})
 final class JdbcPersistenceStatement implements PersistenceStatement {
 
     private final PreparedStatement prepStmt;
+    private final String sql;
+    private final BooleanSupplier inTransaction;
     private final WriteCompletion writeCompletion;
     private boolean closed;
+    private boolean writeResolved;
+    private boolean writes;
 
     /* default */ @FunctionalInterface interface WriteCompletion {
-        void afterExecuteUpdate() throws SQLException;
+        void afterWrite() throws SQLException;
     }
 
-    /* default */ JdbcPersistenceStatement(PreparedStatement prepStmt, WriteCompletion writeCompletion) {
+    /* default */ JdbcPersistenceStatement(PreparedStatement prepStmt,
+                                           String sql,
+                                           BooleanSupplier inTransaction,
+                                           WriteCompletion writeCompletion) {
         this.prepStmt = prepStmt;
+        this.sql = sql;
+        this.inTransaction = inTransaction;
         this.writeCompletion = writeCompletion;
         this.closed = false;
     }
@@ -187,8 +202,13 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public QueryResult executeQuery() {
         ensureOpen();
         try {
-            ResultSet resultSet = prepStmt.executeQuery();
-            return new JdbcQueryResult(resultSet, null);
+            boolean commitWrite = !inTransaction.getAsBoolean() && isWrite();
+            JdbcQueryResult result = new JdbcQueryResult(
+                    commitWrite ? executeFetchingAll() : prepStmt.executeQuery(), null);
+            if (commitWrite) {
+                result.completeWrite(writeCompletion);
+            }
+            return result;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
         }
@@ -199,7 +219,7 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
         ensureOpen();
         try {
             long updated = prepStmt.executeLargeUpdate();
-            writeCompletion.afterExecuteUpdate();
+            writeCompletion.afterWrite();
             return updated;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -217,6 +237,29 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
         } catch (SQLException _) {
             // Best-effort — idempotent per SPI contract
         }
+    }
+
+    /**
+     * Executes with the whole result read at once: a commit destroys the portal a fetch size would
+     * open. The statement's own fetch size is restored, so a later execution inside a transaction
+     * streams as before.
+     */
+    private ResultSet executeFetchingAll() throws SQLException {
+        int fetchSize = prepStmt.getFetchSize();
+        prepStmt.setFetchSize(0);
+        try {
+            return prepStmt.executeQuery();
+        } finally {
+            prepStmt.setFetchSize(fetchSize);
+        }
+    }
+
+    private boolean isWrite() {
+        if (!writeResolved) {
+            writes = SqlWriteDetector.isWrite(sql);
+            writeResolved = true;
+        }
+        return writes;
     }
 
     private void ensureOpen() {

@@ -421,6 +421,17 @@ The Community carrier transfers bytes from the network socket directly into off-
    `SocketChannelFdAccess.isRuntimeFdAccessAvailable()` and *not* `hasIoctlsocket()` (the Winsock
    model) hold. NIO always owns the selector and the accept path; only the data path moves.
 
+   **A failed `send` or `recv` is classified by the error that call captured.** Core links both with
+   `Linker.Option.captureCallState` (`errno`; `WSAGetLastError` on Windows), so the downcall stub
+   writes the error into a `SyscallCallState` segment before the thread runs Java again, and nothing
+   the JVM does between the call and the classification can change it. The capture segment is the
+   first argument of both handles. A stream on the seam owns two, one per direction, because `recv`
+   runs on its reactor while `send` runs on whichever thread holds the outbound side; a socket call
+   allocates nothing. Both are slices of one `LoanedBuffer`: the stream's teardown releases it, and
+   every call retains it while it runs, because the teardown can overlap a call that still writes its
+   segment. The other socket handles are used by the bootstrap
+   probes, which test the return value and read no error.
+
    The middle condition is the one an operator controls, and it is off by default. Measured on
    JDK 25.0.3-tem, `isRuntimeFdAccessAvailable()` returns `false` on a plain JVM and `true` under
    `--add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED`.
@@ -687,7 +698,7 @@ handler failure. The Community carrier also reports `EX-NET-4008` for a stream i
 down after a connection fault, because it marks those streams remote-closed.
 
 A send that fails because the peer ended the stream raises the signal as well, with the `EX-NET-4002`
-transport failure as its cause. The core-socket seam recognises the peer's end by the send's errno
+transport failure as its cause. The core-socket seam recognises the peer's end by the error the send captured
 (`EPIPE`, `ECONNRESET`) or by an end the carrier already observed. A TLS stream does the same through the
 errno that its fatal wrap status left: in fd-owner mode OpenSSL writes to the socket itself, and the engine
 reads errno once, right after `SSL_get_error` reports `SSL_ERROR_SYSCALL`. Windows does not read it, so

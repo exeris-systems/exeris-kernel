@@ -48,11 +48,14 @@ import java.lang.invoke.MethodHandle;
  * @param connect     {@code int connect(int sockfd, const sockaddr*, socklen_t)}
  * @param close       {@code int close(int fd)} on POSIX /
  *                    {@code int closesocket(SOCKET)} on Windows
- * @param send        {@code ssize_t send(int sockfd, const void*, size_t, int)}
- * @param recv        {@code ssize_t recv(int sockfd, void*, size_t, int)}
+ * @param send        {@code ssize_t send(int sockfd, const void*, size_t, int)}, taking a
+ *                    {@link SyscallCallState} segment first, which receives the call's error
+ * @param recv        {@code ssize_t recv(int sockfd, void*, size_t, int)}, taking a
+ *                    {@link SyscallCallState} segment first, which receives the call's error
  * @param fcntl           {@code int fcntl(int fd, int cmd, ...)} — POSIX only; {@code null} on Windows
  * @param ioctlsocket     {@code int ioctlsocket(SOCKET, long, u_long*)} — Windows only; {@code null} on POSIX
- * @param socketLastError {@code int WSAGetLastError(void)} — Windows only; {@code null} on POSIX
+ * @param socketLastError {@code int WSAGetLastError(void)} — Windows only; {@code null} on POSIX.
+ *                        {@code send} and {@code recv} do not need it: they capture their own error
  * @param wsaCleanup      {@code int WSACleanup(void)} — Windows only; {@code null} on POSIX.
  *                        Must be invoked to pair with {@code WSAStartup} before the owning arena is closed.
  * @since 0.5
@@ -71,13 +74,6 @@ public record SyscallHandles(
         MethodHandle socketLastError,
         MethodHandle wsaCleanup
 ) {
-
-    /**
-     * Initialises the errno readers before any handle can be used; see {@link SyscallErrno#warmUp}.
-     */
-    public SyscallHandles {
-        SyscallErrno.warmUp(socketLastError);
-    }
 
     /**
      * Returns {@code true} if non-blocking control is available through the

@@ -4,8 +4,13 @@
  */
 package eu.exeris.kernel.spi.flow.model;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 // ScopedValue is referenced in Javadoc only (@see KernelProviders#FLOW_SNAPSHOT_STORE)
 
@@ -42,6 +47,24 @@ import java.util.Optional;
  * (the flow's worker for step outcomes): at the PARK transition, at the start of compensation, at a
  * terminal transition and at a version migration. It never calls it on a catalogue eviction.
  *
+ * <h2>Durable execution (ADR-116)</h2>
+ * <p>A store whose {@link #supportsDurableExecution()} returns {@code true} also keeps, per row, a
+ * lease (owner and expiry) and a recorded wake, and implements {@link #create}, {@link #claim},
+ * {@link #checkpoint}, {@link #resume}, {@link #release}, {@link #renew}, {@link #signalWake} and
+ * {@link #listResumable}. Each of those, and {@link #load}, {@link #save} and {@link #delete}, is
+ * atomic against every other on the same row. The engine does not call the lease operations yet: it
+ * writes through {@link #save} only.
+ *
+ * <p>In their documentation a lease is <b>held</b> (an owner and an expiry in the future),
+ * <b>expired</b> (an owner and an expiry that has passed) or <b>free</b> (no owner); <b>unowned</b>
+ * means free or expired. <b>Store now</b> is the store's clock and judges leases; a {@code now}
+ * argument is the caller's wall time and judges {@link FlowSnapshot#dueAt()}. Freeing a lease clears
+ * the owner and sets the expiry to store now, never to nothing, so a row that was once leased stays
+ * distinguishable from one that never was. A {@code CREATED} row is treated as a {@code RUNNING} one.
+ *
+ * <p>A decorator around a capable store inherits {@code supportsDurableExecution() == false} until it
+ * delegates every method of this contract.
+ *
  * <p><b>Allocation:</b> allocates — {@link #load} and {@link #listParked()} materialise
  * {@link FlowSnapshot} carriers and the defensive array copies each one makes. A write may be
  * zero-copy in a binding that streams from the off-heap slab. Every method here is on the cold
@@ -61,11 +84,15 @@ import java.util.Optional;
  * @since 0.5
  * @see eu.exeris.kernel.spi.context.KernelProviders#FLOW_SNAPSHOT_STORE
  */
+// TooManyMethods: one method per operation of the ADR-116 store contract.
+@SuppressWarnings("PMD.TooManyMethods")
 public interface FlowSnapshotStore {
 
     /**
      * Writes the snapshot durably, so the instance it describes survives the process that produced
      * it. A row already held for the same instance is replaced.
+     *
+     * <p>Writes every snapshot column and never the lease or a recorded wake.
      *
      * @param snapshot the snapshot to persist; must not be {@code null}
      * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
@@ -134,5 +161,209 @@ public interface FlowSnapshotStore {
     default List<FlowSnapshot> listParked() {
         return List.of();
     }
-}
 
+    /**
+     * Whether this store implements the durable execution operations of ADR-116 and round-trips every
+     * {@link FlowSnapshot} component, {@code scope}, {@code dueAt}, {@code suspendedAt},
+     * {@code stepAttempts} and {@code traceContext} included.
+     *
+     * <p><b>Precondition:</b> none. <b>Writes:</b> nothing.
+     *
+     * @return {@code false} by default
+     * @implSpec A store returning {@code true} MUST override every one of {@link #create},
+     *           {@link #claim}, {@link #checkpoint}, {@link #resume}, {@link #release},
+     *           {@link #renew}, {@link #signalWake} and {@link #listResumable}.
+     * @since 1.0
+     */
+    default boolean supportsDurableExecution() {
+        return false;
+    }
+
+    /**
+     * Inserts the row of a new instance, leased to its creator.
+     *
+     * <p><b>Precondition:</b> no row for the instance. <b>Writes:</b> every snapshot column,
+     * {@code schemaVersion + 1}, the lease owner {@code ownerId}, an expiry of store now plus
+     * {@code leaseDuration}, and no recorded wake.
+     *
+     * @param snapshot      the instance to admit
+     * @param ownerId       the engine that takes the lease
+     * @param leaseDuration how long the lease holds without a {@link #renew}; positive
+     * @return {@code true} if the row was created, {@code false} if one already exists, in which case
+     *         nothing is written
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; whether the row was written is then unknown
+     * @since 1.0
+     */
+    default boolean create(FlowSnapshot snapshot, UUID ownerId, Duration leaseDuration) {
+        throw new UnsupportedOperationException(unsupported("create"));
+    }
+
+    /**
+     * Takes the lease of an unowned row that may run.
+     *
+     * <p><b>Precondition:</b> the row is unowned; it is not a {@code COMPENSATING} row that was never
+     * leased; and it is {@code RUNNING}, {@code CREATED} or {@code COMPENSATING}, or it is
+     * {@code PARKED} with a recorded wake or a {@code dueAt} at or before {@code now}. <b>Writes:</b>
+     * the lease owner, the expiry and {@code schemaVersion + 1}; nothing else.
+     *
+     * @param instanceIdMost  most-significant bits of the flow instance UUID
+     * @param instanceIdLeast least-significant bits of the flow instance UUID
+     * @param ownerId         the engine that takes the lease
+     * @param leaseDuration   how long the lease holds without a {@link #renew}; positive
+     * @param now             the caller's wall time, which judges {@code dueAt}
+     * @return the snapshot as it stands after the claim, or empty if the precondition fails
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; whether the lease was taken is then unknown
+     * @since 1.0
+     */
+    default Optional<FlowSnapshot> claim(long instanceIdMost, long instanceIdLeast,
+                                         UUID ownerId, Duration leaseDuration, Instant now) {
+        throw new UnsupportedOperationException(unsupported("claim"));
+    }
+
+    /**
+     * Writes the owner's next state of the instance.
+     *
+     * <p><b>Precondition:</b> the row's lease owner is {@code ownerId} and its version is
+     * {@code snapshot.schemaVersion()}; for a {@code PARKED} snapshot, also no recorded wake.
+     * <b>Writes:</b> every snapshot column and {@code schemaVersion + 1}; a {@code PARKED} or terminal
+     * snapshot frees the lease, any other state leaves it unchanged; a recorded wake is preserved.
+     *
+     * <p>A repeated write is accepted: a row already at {@code schemaVersion + 1} with the snapshot's
+     * state and the lease owner this write would leave is this write, committed earlier. It returns
+     * {@link FlowWriteResult#ACCEPTED} and writes nothing.
+     *
+     * @param snapshot the state to persist, carrying the version the caller holds
+     * @param ownerId  the engine writing
+     * @return accepted, wake pending (the row is the caller's but holds a wake and the snapshot is
+     *         {@code PARKED}) or conflict; only accepted means the row holds the snapshot
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; repeating the call then tells whether it had committed
+     * @since 1.0
+     */
+    default FlowWriteResult checkpoint(FlowSnapshot snapshot, UUID ownerId) {
+        throw new UnsupportedOperationException(unsupported("checkpoint"));
+    }
+
+    /**
+     * Consumes a park: writes the state the instance runs on with, and clears the recorded wake.
+     *
+     * <p><b>Precondition:</b> the row's lease owner is {@code ownerId}, its version is
+     * {@code snapshot.schemaVersion()}, and it is {@code PARKED}, or {@code RUNNING} with a recorded
+     * wake. <b>Writes:</b> as {@link #checkpoint}, and no recorded wake. This is the one operation that
+     * clears a wake.
+     *
+     * <p>A repeated write is accepted as {@link #checkpoint} accepts one.
+     *
+     * @param snapshot the state to persist, {@code RUNNING} or {@code COMPLETED}
+     * @param ownerId  the engine writing
+     * @return {@link FlowWriteResult#ACCEPTED} or {@link FlowWriteResult#CONFLICT}
+     * @throws IllegalArgumentException      if the snapshot is neither {@code RUNNING} nor
+     *                                       {@code COMPLETED}, on a store that implements this method
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; repeating the call then tells whether it had committed
+     * @since 1.0
+     */
+    default FlowWriteResult resume(FlowSnapshot snapshot, UUID ownerId) {
+        throw new UnsupportedOperationException(unsupported("resume"));
+    }
+
+    /**
+     * Gives up a lease without writing a state.
+     *
+     * <p><b>Precondition:</b> the row's lease owner is {@code ownerId} and its version is
+     * {@code schemaVersion}. <b>Writes:</b> frees the lease and writes {@code schemaVersion + 1}; sets
+     * {@code suspendedAt} only if a value is given, the row has none and it is {@code RUNNING},
+     * {@code CREATED} or {@code COMPENSATING}; no other column.
+     *
+     * @param instanceIdMost  most-significant bits of the flow instance UUID
+     * @param instanceIdLeast least-significant bits of the flow instance UUID
+     * @param ownerId         the engine releasing
+     * @param schemaVersion   the version the caller holds
+     * @param suspendedAt     the suspension time to record, or empty to record none
+     * @return whether the lease was released
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; whether the lease was released is then unknown
+     * @since 1.0
+     */
+    default boolean release(long instanceIdMost, long instanceIdLeast, UUID ownerId,
+                            long schemaVersion, Optional<Instant> suspendedAt) {
+        throw new UnsupportedOperationException(unsupported("release"));
+    }
+
+    /**
+     * Extends the leases an engine still owns, in one batch.
+     *
+     * <p><b>Precondition:</b> per id, the row's lease owner is {@code ownerId}, expired or not.
+     * <b>Writes:</b> an expiry of store now plus {@code leaseDuration}; not the version, so a renewal
+     * never conflicts with the owner's writes. Each row is atomic on its own; the batch is not.
+     *
+     * @param ownerId       the engine renewing
+     * @param leaseDuration how long each lease holds from now; positive
+     * @param instanceIds   the instance UUIDs the engine holds
+     * @return the ids renewed; an id that is not in it is no longer the caller's
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; which leases were extended is then unknown
+     * @since 1.0
+     */
+    default Set<UUID> renew(UUID ownerId, Duration leaseDuration, Collection<UUID> instanceIds) {
+        throw new UnsupportedOperationException(unsupported("renew"));
+    }
+
+    /**
+     * Records a wake on the row, whoever holds its lease.
+     *
+     * <p><b>Precondition:</b> the row is {@code RUNNING}, {@code CREATED} or {@code PARKED}.
+     * <b>Writes:</b> the recorded wake; not the version, so a wake never conflicts with the owner's
+     * writes. Wakes recorded before one {@link #resume} coalesce.
+     *
+     * @param instanceIdMost  most-significant bits of the flow instance UUID
+     * @param instanceIdLeast least-significant bits of the flow instance UUID
+     * @return recorded, finished (terminal row) or refused (no row, or {@code COMPENSATING})
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out; whether the wake was recorded is then unknown
+     * @since 1.0
+     */
+    default FlowWakeResult signalWake(long instanceIdMost, long instanceIdLeast) {
+        throw new UnsupportedOperationException(unsupported("signalWake"));
+    }
+
+    /**
+     * Lists, a page at a time, the unowned instances of the named definitions that are due.
+     *
+     * <p><b>Precondition:</b> none. <b>Writes:</b> nothing. A row is listed when it is unowned and is
+     * {@code RUNNING}, {@code CREATED} or {@code COMPENSATING} with no {@code dueAt} or one at or
+     * before {@code now}, or is {@code PARKED} with a recorded wake or a {@code dueAt} at or before
+     * {@code now}. A {@code COMPENSATING} row that was never leased is flagged stranded.
+     *
+     * <p>Key order is that of the instance UUID's most-significant and then least-significant bits,
+     * each compared as a signed {@code long}.
+     *
+     * @param definitionNames the definitions to list; an empty collection lists nothing
+     * @param now             the caller's wall time, which judges {@code dueAt}
+     * @param after           the key of the last row of the previous page, or empty for the first
+     * @param limit           the most rows to return; positive
+     * @return the next rows in key order after {@code after}, at most {@code limit}
+     * @throws UnsupportedOperationException if this store does not support durable execution
+     * @throws eu.exeris.kernel.spi.exceptions.flow.FlowEngineException ({@code EX-FLOW-7002}) if the
+     *         store fails or times out
+     * @since 1.0
+     */
+    default List<FlowResumableInstance> listResumable(Collection<String> definitionNames, Instant now,
+                                                      Optional<UUID> after, int limit) {
+        throw new UnsupportedOperationException(unsupported("listResumable"));
+    }
+
+    private String unsupported(String operation) {
+        return getClass().getName() + " does not support durable execution: " + operation
+                + " is not implemented (see FlowSnapshotStore.supportsDurableExecution)";
+    }
+}
