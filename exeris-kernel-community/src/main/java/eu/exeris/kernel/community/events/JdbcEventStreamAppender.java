@@ -34,8 +34,10 @@ import java.util.Objects;
  * ({@code SELECT COALESCE(MAX(committed_sequence), 0)}) and inserts at {@code head + 1}:
  * <ul>
  *   <li>{@link EventStreamAppender#ANY_VERSION} — append unconditionally; on a concurrent race
- *       (SQLSTATE class 23 on the PK) retry at the new head, bounded by
- *       {@value #MAX_APPEND_ATTEMPTS} attempts.</li>
+ *       (SQLSTATE class 23 on the PK) retry at the new head for as long as the head has advanced.
+ *       A head that advanced is another writer's commit, so the stream as a whole makes progress and
+ *       no attempt count applies. A head that stood still means the constraint was not a lost race,
+ *       and the append fails.</li>
  *   <li>{@code expectedVersion >= 0} — require the head to equal {@code expectedVersion}; on
  *       mismatch (or a lost INSERT race) fail closed with
  *       {@link EventStreamAppendConflictException} ({@code EX-EVENT-6008}), leaving the head
@@ -81,7 +83,8 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
     private static final String SQLSTATE_CLASS_INTEGRITY = "23";
     private static final String SQLSTATE_UNKNOWN = "UNKNOWN";
     private static final long EMPTY_HEAD = 0L;
-    private static final int MAX_APPEND_ATTEMPTS = 8;
+    /** No insert has been refused yet; below every head, the empty one included. */
+    private static final long NO_REFUSAL = -1L;
 
     private final PersistenceEngine engine;
     private final String engineName;
@@ -101,9 +104,10 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
     /**
      * Copies {@code payload}'s bytes and closes it (RAII), then inserts the row within the
      * {@code SELECT head} + {@code INSERT} transaction described in the type-level
-     * <i>Per-Stream Ordering</i> section, retrying up to {@value #MAX_APPEND_ATTEMPTS} times on
-     * an {@link EventStreamAppender#ANY_VERSION} race and failing closed on an
-     * {@code expectedVersion} mismatch.
+     * <i>Per-Stream Ordering</i> section, retrying a lost
+     * {@link EventStreamAppender#ANY_VERSION} race and failing closed on an
+     * {@code expectedVersion} mismatch. How long one caller retries under sustained contention on
+     * its stream is not bounded; interrupting the thread ends it.
      *
      * @param streamId        target stream (non-null)
      * @param expectedVersion the stream head the caller expects, or
@@ -115,8 +119,9 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
      * @throws EventStreamAppendConflictException EX-EVENT-6008 if {@code expectedVersion} does
      *         not match the stream head, or a concurrent writer won the insert race while an
      *         explicit version was expected
-     * @throws EventEngineException EX-EVENT-6001 for a non-conflict database failure, or when
-     *         the {@link #ANY_VERSION} retry budget is exhausted under contention
+     * @throws EventEngineException EX-EVENT-6001 for a non-conflict database failure, for an
+     *         integrity violation that left the head where it was, or when the thread is
+     *         interrupted while an {@link #ANY_VERSION} append is being retried
      */
     @Override
     public AppendResult append(StreamId streamId, long expectedVersion,
@@ -133,20 +138,23 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
 
     // The read-head + INSERT + SQLSTATE-23 race resolution is one transactional unit; the
     // conflict throw and the ANY_VERSION retry are transactional control flow, not error misuse.
-    @SuppressWarnings("PMD.CyclomaticComplexity")
     private AppendResult appendCopied(StreamId streamId, long expectedVersion,
                                       EventDescriptor descriptor, byte[] bytes) {
-        PersistenceProviderException lastRace = null;
-        for (int attempt = 1; attempt <= MAX_APPEND_ATTEMPTS; attempt++) {
+        PersistenceProviderException refusal = null;
+        long refusedAtHead = NO_REFUSAL;
+        while (true) {
+            if (refusal != null && Thread.currentThread().isInterrupted()) {
+                throw appendFailed(streamId, "Interrupted while retrying a contended append", refusal);
+            }
             try (PersistenceConnection conn = engine.openConnection()) {
                 conn.beginTransaction();
                 long head = queryHead(conn, streamId);
-                if (expectedVersion != ANY_VERSION && expectedVersion != head) {
+                requireExpectedHead(conn, streamId, expectedVersion, head);
+                if (refusal != null && head <= refusedAtHead) {
                     conn.rollback();
-                    EventLogAppendConflictEvent.emit(engineName, EventLogAppendConflictEvent.PHASE_HEAD_MISMATCH,
-                            streamId.streamType(), expectedVersion, head);
-                    throw EventStreamAppendConflictException.versionConflict(
-                            streamId.streamType(), expectedVersion, head);
+                    throw appendFailed(streamId,
+                            "Append refused by an integrity constraint while the stream head stood still",
+                            refusal);
                 }
                 long next = head + 1L;
                 try {
@@ -155,25 +163,46 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
                     return new AppendResult(next);
                 } catch (PersistenceProviderException ppe) {
                     conn.rollback();
-                    if (!isIntegrityConstraintViolation(ppe)) {
-                        EventLogAppendFailedEvent.emit(
-                                engineName, streamId.streamType(), extractSqlState(ppe), ppe);
-                        throw new EventEngineException("Failed to append event to stream log", ppe);
-                    }
-                    if (expectedVersion != ANY_VERSION) {
-                        // A concurrent writer took the head the OCC caller expected — fail closed,
-                        // preserving the SQLSTATE-23 cause that revealed the lost race.
-                        EventLogAppendConflictEvent.emit(engineName, EventLogAppendConflictEvent.PHASE_INSERT_TOCTOU,
-                                streamId.streamType(), expectedVersion, next);
-                        throw EventStreamAppendConflictException.versionConflict(
-                                streamId.streamType(), expectedVersion, next, ppe);
-                    }
-                    lastRace = ppe; // ANY_VERSION: retry in a fresh transaction at the new head
+                    requireLostRace(streamId, expectedVersion, next, ppe);
+                    // ANY_VERSION: retry in a fresh transaction, if the head has moved past this one.
+                    refusal = ppe;
+                    refusedAtHead = head;
                 }
             }
         }
-        EventLogAppendFailedEvent.emit(engineName, streamId.streamType(), extractSqlState(lastRace), lastRace);
-        throw new EventEngineException("Append retry budget exhausted under contention", lastRace);
+    }
+
+    private void requireExpectedHead(PersistenceConnection conn, StreamId streamId,
+                                     long expectedVersion, long head) {
+        if (expectedVersion != ANY_VERSION && expectedVersion != head) {
+            conn.rollback();
+            EventLogAppendConflictEvent.emit(engineName, EventLogAppendConflictEvent.PHASE_HEAD_MISMATCH,
+                    streamId.streamType(), expectedVersion, head);
+            throw EventStreamAppendConflictException.versionConflict(
+                    streamId.streamType(), expectedVersion, head);
+        }
+    }
+
+    /** Returns only for a lost insert race that an {@code ANY_VERSION} append may retry. */
+    private void requireLostRace(StreamId streamId, long expectedVersion, long next,
+                                 PersistenceProviderException refused) {
+        if (!sqlState(refused).startsWith(SQLSTATE_CLASS_INTEGRITY)) {
+            throw appendFailed(streamId, "Failed to append event to stream log", refused);
+        }
+        if (expectedVersion != ANY_VERSION) {
+            // A concurrent writer took the head the OCC caller expected — fail closed,
+            // preserving the SQLSTATE-23 cause that revealed the lost race.
+            EventLogAppendConflictEvent.emit(engineName, EventLogAppendConflictEvent.PHASE_INSERT_TOCTOU,
+                    streamId.streamType(), expectedVersion, next);
+            throw EventStreamAppendConflictException.versionConflict(
+                    streamId.streamType(), expectedVersion, next, refused);
+        }
+    }
+
+    private EventEngineException appendFailed(StreamId streamId, String message,
+                                              PersistenceProviderException cause) {
+        EventLogAppendFailedEvent.emit(engineName, streamId.streamType(), sqlState(cause), cause);
+        return new EventEngineException(message, cause);
     }
 
     private long queryHead(PersistenceConnection conn, StreamId streamId) {
@@ -203,19 +232,7 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
         }
     }
 
-    private static boolean isIntegrityConstraintViolation(Throwable thrown) {
-        for (Throwable current = thrown; current != null; current = current.getCause()) {
-            if (current instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if (state != null && state.startsWith(SQLSTATE_CLASS_INTEGRITY)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static String extractSqlState(Throwable thrown) {
+    private static String sqlState(Throwable thrown) {
         for (Throwable current = thrown; current != null; current = current.getCause()) {
             if (current instanceof SQLException sql) {
                 String state = sql.getSQLState();

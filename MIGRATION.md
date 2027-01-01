@@ -71,6 +71,14 @@ count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 **A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
 either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
+## 0.13.x → 1.0 — `ANY_VERSION` appends are not refused for contention
+
+An application edits nothing. A caller that retried `EX-EVENT-6001` to get past a busy stream can
+drop that retry; its `append` now waits instead, with no attempt limit.
+
+An `EventStreamAppender` binding of your own is held to this by `AbstractEventStreamAppenderTck`:
+remove any attempt limit on `ANY_VERSION`.
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from
