@@ -24,6 +24,26 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — graph edge tables get an index on `target_id`
+
+In SQL/PGQ mode, Community `registerEdges` creates an index on `target_id` for each registered edge table
+that has none. No code changes. Two things happen on the first start after the upgrade.
+
+**The build blocks writes.** While PostgreSQL builds the index, `INSERT`, `UPDATE` and `DELETE` on that table
+wait, and so does `registerEdges`. For a large table, build the index before upgrading, once per schema
+(`SEPARATED_SCHEMA`) or database (`DEDICATED`) that holds the table, outside a transaction block:
+
+```sql
+CREATE INDEX CONCURRENTLY follows_edges_target_id_idx ON follows_edges (target_id);
+```
+
+Registration counts any valid btree or hash index, not partial, whose first column is `target_id`, whatever
+its name, and then issues no index DDL. A concurrent build that fails leaves an invalid index, which does not
+count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
+
+**A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
+either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from
