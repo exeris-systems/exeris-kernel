@@ -97,6 +97,15 @@ Java-side logic and serialization waste.
 3. Manage a registry of `ConnectionInterceptor` instances via `InterceptorRegistry` (`eu.exeris.kernel.core.persistence.InterceptorRegistry`). The shipped Community interceptor (`RlsConnectionInterceptor`) handles RLS session-key publication and schema switching; the registry itself is generic and does not presuppose what a registered interceptor does.
 4. Translate database-specific errors into standardized Kernel codes.
 
+**When registration ends (Community).** The engine refuses `registerInterceptor` once the application has
+opened a connection. A connection the kernel opens for its own work during the boot does not count: it
+goes through `KernelConnections.open`, in the system scope and outside any request session, and is closed
+before the host is handed the kernel. So a host can register an interceptor in the boot body, before it
+opens a connection. Interceptors run at every checkout, so a pooled connection the boot used gets them
+too. With an engine other than
+`CommunityPersistenceEngine` that connection comes from `openConnection()` and does end registration. Locked in `CommunityInterceptorRegistrationAfterBootTest` (H2) and
+`CommunityInterceptorRegistrationAfterBootPostgresIT` (`integration` tag).
+
 ---
 
 ## `RowCursor` value contract (ADR-080, since 0.12)
