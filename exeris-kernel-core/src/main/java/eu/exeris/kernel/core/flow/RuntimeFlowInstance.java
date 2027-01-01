@@ -346,49 +346,60 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
                 wakePending = true;
                 return -1;
             }
-            scheduled.set(true);
-            state = FlowState.RUNNING;
-            return Math.min(currentStep + 1, plan.stepCount());
+            return leavePark();
         }
     }
 
     /**
-     * Claims a wake that arrived while a run was still in flight, if there was one.
+     * Starts the run owed to a wake that arrived while the previous run was still in flight.
      *
-     * <p>Called once by the draining run so the deferred wake is honoured exactly once; a second
-     * caller sees nothing pending.
+     * <p>If another run has claimed the instance meanwhile, a recorded wake is left to it: leaving
+     * the park answered every earlier one, so this one asks for a park that run may still take.
      *
-     * @return {@code true} if a deferred wake was claimed by this caller
+     * @return the step to run from, or a negative value when no recorded wake is owed a run
      */
-    public boolean claimPendingWake() {
+    public int beginScheduleAfterDeferredWake() {
         synchronized (monitor) {
-            if (!wakePending) {
-                return false;
+            if (scheduled.get()) {
+                return -1;
             }
+            boolean owed = wakePending;
             wakePending = false;
-            return true;
+            return owed ? leavePark() : -1;
         }
     }
 
     /**
-     * Undoes a {@link #beginScheduleAfterWake()} claim whose re-submission never started.
-     *
-     * <p>That claim flips the instance to {@code RUNNING} and marks it scheduled <em>before</em> the
-     * thread that will run it exists. If creating that thread fails, releasing the schedule flag
-     * alone is not enough: the claim also consumed the pending wake, and a choreography wake is one
-     * event per business trigger rather than a poll — nothing will send it again. So the wake goes
-     * back with it, and the instance returns to {@code PARKED}, which is what it was.
-     *
-     * <p>Leaves a terminal instance terminal. A flow that finished while the wake was in flight has
-     * nothing to park.
+     * Takes the instance out of its park, answering every wake recorded so far. A wake left recorded
+     * would be honoured at the end of this run and pass the next park without anybody asking.
      */
-    public void abandonScheduleAfterWake() {
+    private int leavePark() {
+        if (state != FlowState.PARKED) {
+            return -1;
+        }
+        wakePending = false;
+        scheduled.set(true);
+        state = FlowState.RUNNING;
+        return Math.min(currentStep + 1, plan.stepCount());
+    }
+
+    /**
+     * Undoes a wake whose run never started: the instance is {@code PARKED} again, as it was.
+     *
+     * <p>The wake is not kept. It is reported to whoever sent it, and kept it would pass a second
+     * park together with the wake that is sent instead.
+     *
+     * @return {@code true} if a further wake had been recorded in the meantime and is dropped here
+     */
+    public boolean abandonScheduleAfterWake() {
         synchronized (monitor) {
             scheduled.set(false);
+            boolean dropped = wakePending;
+            wakePending = false;
             if (!isTerminal()) {
                 state = FlowState.PARKED;
-                wakePending = true;
             }
+            return dropped;
         }
     }
 
@@ -489,8 +500,8 @@ final class RuntimeFlowInstance implements RuntimeFlowContextStateView { // NOPM
     /**
      * Records that this instance is running on a state the durable store refused.
      *
-     * <p>Set when a PARK checkpoint cannot be written. The instance stays parked and stays
-     * wakeable in this JVM - dropping it there would turn a transient store outage into a
+     * <p>Set when a PARK or a rollback checkpoint cannot be written. A parked instance stays parked
+     * and stays wakeable in this JVM - dropping it there would turn a transient store outage into a
      * lost saga - but it is not recoverable across a restart until a later write lands, so
      * the flag is what keeps that difference visible instead of implied. Cleared by
      * {@link #markPersisted()}, i.e. by the next accepted write, whichever transition

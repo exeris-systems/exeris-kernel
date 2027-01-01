@@ -4,7 +4,9 @@
  */
 package eu.exeris.kernel.community.events;
 
+import eu.exeris.kernel.community.events.jfr.CommunityEventPayloadDecodeFailedEvent;
 import eu.exeris.kernel.community.events.jfr.CommunityEventPayloadEncodeFailedEvent;
+import eu.exeris.kernel.community.json.BindingFailure;
 import eu.exeris.kernel.spi.events.EventPayload;
 import eu.exeris.kernel.spi.events.codec.EventCodecContext;
 import eu.exeris.kernel.spi.events.codec.EventPayloadCodec;
@@ -105,11 +107,12 @@ public final class CommunityJsonEventPayloadCodec implements EventPayloadCodec {
      *
      * @param payload    the payload to read from (non-null)
      * @param targetType the type to deserialize into (non-null)
-     * @param ctx        codec context (non-null); unused on this path today
+     * @param ctx        codec context (non-null), supplying the content-type and event-type name of
+     *                   the failure event
      * @return the deserialized object, or {@code null} if {@code payload} is empty
-     * @throws IllegalStateException if Jackson fails to deserialize the bytes; the underlying
-     *         {@code tools.jackson.core.JacksonException} is the cause, kept out of the method
-     *         signature so no Jackson type crosses the SPI boundary (The Wall)
+     * @throws IllegalStateException if Jackson cannot bind the bytes to {@code targetType}, a value of
+     *         the wrong JSON type included; the cause is a {@link BindingFailure}, which quotes nothing of
+     *         the payload
      */
     @Override
     public Object decode(EventPayload payload, Class<?> targetType, EventCodecContext ctx) {
@@ -124,12 +127,11 @@ public final class CommunityJsonEventPayloadCodec implements EventPayloadCodec {
         try {
             return mapper.readValue(bytes, targetType);
         } catch (JacksonException ex) {
-            // NOTE(ADR-046): no decode-failure JFR here — the decode direction has no
-            // runtime consumer until the @EventHandler/projection wiring lands. The
-            // symmetric decode-failure event ships with that consumer (its observable
-            // home), mirroring the encode event added for the publish path in PR-A.1.
+            CommunityEventPayloadDecodeFailedEvent.emit(
+                    targetType.getName(), ctx.contentType(), ctx.eventTypeName(), ex);
             throw new IllegalStateException(
-                    "JSON deserialization failed for target type " + targetType.getName(), ex);
+                    "JSON deserialization failed for target type " + targetType.getName(),
+                    BindingFailure.describing(ex));
         }
     }
 

@@ -1,11 +1,21 @@
+---
+title: "ADR-046: Event-Payload Codec SPI — a pluggable serialization seam for domain-event payloads"
+type: adr
+slug: adr/ADR-046
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-046: Event-Payload Codec SPI — a pluggable serialization seam for domain-event payloads
 
 | Attribute       | Value                                                                                                    |
 |:----------------|:---------------------------------------------------------------------------------------------------------|
 | **ADR #**       | **046** (reserved 2026-06-29 in `exeris-docs/adr-index.md`). |
-| **Status**      | **Accepted** — kernel SPI + Community driver + TCK on the v0.10 train (PR #222); **bootstrap slot-binding + encode-failure JFR** landed in PR-A.1. Reaches `main` with the 0.10 release. Remaining lockstep: the `exeris-tooling` `KernelEventGenerator` publisher rewrite (PR-B) + the codec-resolution JFR (emitted by the publisher, its runtime home). |
+| **Status**      | **Accepted** (2026-06-29, upd. 2027-01-01) — kernel SPI + Community driver + TCK on the v0.10 train (PR #222); **bootstrap slot-binding + encode-failure JFR** landed in PR-A.1. Reaches `main` with the 0.10 release. Remaining lockstep: the `exeris-tooling` `KernelEventGenerator` publisher rewrite (PR-B) + the codec-resolution JFR (emitted by the publisher, its runtime home). |
 | **Deciders**    | Arkadiusz Przychocki                                                                                      |
 | **Date**        | 2026-06-29 (drafted 2026-06-28; accepted on implementation)                                              |
+| **Amended**     | 2027-01-01 — a failed `decode` is recorded as `CommunityEventPayloadDecodeFailedEvent` |
 | **Scope**       | kernel/events (per-repo; lockstep cross-repo coordination with `exeris-tooling` for the generated publisher) |
 | **Owning Repo** | `exeris-kernel`                                                                                           |
 | **Driven By**   | The EV1 generated-event-payload lever (`@DomainEvent` payload realization) — its runtime half is blocked by a missing kernel seam |
@@ -217,6 +227,10 @@ separate, lockstep `exeris-tooling` PR gated on this ADR** (the SPI ships unused
   catch block — secret-safe (payload type, content-type, event-type, failure class; **never** the message or
   payload bytes). The **codec-resolution** failure event (registry returns `null`) is emitted by the *producer*
   (the generated publisher), so it ships with PR-B — resolution happens there, not in the kernel.
+  *Added 2027-01-01:* a failed `decode` commits `CommunityEventPayloadDecodeFailedEvent`, with the same
+  fields as the encode event, since a refused value
+  ([ADR-052](ADR-052-community-json-mapper-customization-seam.md) amendment A1) can otherwise reach only a
+  handler whose failure nobody receives.
 
 ## Milestone & sequencing (decided)
 
@@ -257,6 +271,14 @@ publisher in the lockstep `exeris-tooling` PR:
 - `docs/subsystems/events.md` — the events contract doc to update if this is accepted (descriptor
   primitive-only constraint; codec seam placement).
 - ROADMAP §"Events: Binding-Agnostic `topic` Concept" (v0.10) — the sibling events item to sequence with.
+
+## Amendments
+
+### 2027-01-01 — a failed `decode` is recorded
+
+`CommunityEventPayloadDecodeFailedEvent` joins the encode event. Since 1.0 a payload value of the wrong
+type is refused ([ADR-052](ADR-052-community-json-mapper-customization-seam.md) amendment A1), and the
+refusal can otherwise reach only a handler whose failure nobody receives.
 
 ## Engineering Protocol
 

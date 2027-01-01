@@ -159,7 +159,7 @@ public final class CommunityFlowSnapshotStore implements FlowSnapshotStore {
         AtomicReference<FlowSnapshot> claimed = new AtomicReference<>();
         rows.computeIfPresent(new UUID(instanceIdMost, instanceIdLeast), (_, row) -> {
             Instant storeNow = timeSource.wallTime();
-            if (!row.unowned(storeNow) || row.stranded() || !row.claimable(now)) {
+            if (!row.unowned(storeNow) || !row.claimable(now)) {
                 return row;
             }
             FlowSnapshot next = advanced(row.snapshot());

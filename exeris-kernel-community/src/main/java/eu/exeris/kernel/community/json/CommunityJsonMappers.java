@@ -22,11 +22,12 @@ import java.util.ServiceLoader;
  * of hardcoding {@code new ObjectMapper()}, giving applications a customization seam without any
  * change to SPI, the driver classes, or generated code.
  *
- * <h2>Default preservation</h2>
- * <p>When no discovered customizer {@linkplain JsonMapperCustomizer#appliesTo(JsonMapperScope)
- * applies} to a scope, this returns a plain {@code new ObjectMapper()} — byte-for-byte the
- * bare-constructor default, with no builder round-trip that could drift from it. The customizing
- * {@link JsonMapper#builder() builder} path is taken only when at least one customizer opts in.
+ * <h2>Defaults</h2>
+ * <p>Every scope refuses a value of the wrong JSON type: a fraction into an integer; a number or boolean
+ * into a string; a boolean into a number and back; a quoted number or boolean; a number into an enum; an
+ * empty string into anything but a string; a number or numeric timestamp into a {@code java.time} type
+ * (ADR-052 amendment A1). Those defaults are set on the builder before any customizer runs, so a
+ * customizer can relax them, scope by scope. Serialization is Jackson's default.
  *
  * @since 0.10
  */
@@ -42,7 +43,7 @@ public final class CommunityJsonMappers {
      * Builds the JSON mapper for {@code scope}, applying any registered customizers.
      *
      * @param scope the codec scope to assemble a mapper for; never {@code null}
-     * @return a configured mapper; a bare default when no customizer applies to {@code scope}
+     * @return the mapper with the kernel's binding defaults and the applicable customizers
      */
     public static ObjectMapper forScope(JsonMapperScope scope) {
         return apply(scope, CUSTOMIZERS);
@@ -62,12 +63,9 @@ public final class CommunityJsonMappers {
                 .filter(customizer -> customizer.appliesTo(scope))
                 .sorted(Comparator.comparingInt(JsonMapperCustomizer::order))
                 .toList();
-        if (applicable.isEmpty()) {
-            // No opt-in for this scope: the exact bare-constructor default mapper.
-            return new ObjectMapper();
-        }
         // A misbehaving customizer fails fast at bootstrap; the customizer class shows in the trace.
         JsonMapper.Builder builder = JsonMapper.builder();
+        StrictBinding.applyTo(builder);
         for (JsonMapperCustomizer customizer : applicable) {
             customizer.customize(scope, builder);
         }

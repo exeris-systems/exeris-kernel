@@ -51,8 +51,8 @@ public sealed interface ChoreographyDecision
      *       until the binder's retention deletes that row, and after that the id runs again.
      *       With persistence off, a Start redelivered after a restart runs the flow again.</li>
      *   <li>When the id exists only as a non-terminal durable row, Start resumes that row instead of
-     *       treating it as a duplicate. Two engines that own the same instance are not fenced
-     *       against each other.</li>
+     *       treating it as a duplicate; a {@code COMPENSATING} row finishes its rollback and runs
+     *       no step. Two engines that own the same instance are not fenced against each other.</li>
      * </ul>
      * The engine's absorbed-Start diagnostic does not report a resumed durable row: it starts a
      * run, so no Start is absorbed and the event does not fire.

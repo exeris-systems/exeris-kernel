@@ -203,10 +203,12 @@ public interface FlowSnapshotStore {
     /**
      * Takes the lease of an unowned row that may run.
      *
-     * <p><b>Precondition:</b> the row is unowned; it is not a {@code COMPENSATING} row that was never
-     * leased; and it is {@code RUNNING}, {@code CREATED} or {@code COMPENSATING}, or it is
-     * {@code PARKED} with a recorded wake or a {@code dueAt} at or before {@code now}. <b>Writes:</b>
-     * the lease owner, the expiry and {@code schemaVersion + 1}; nothing else.
+     * <p><b>Precondition:</b> the row is unowned; and it is {@code RUNNING}, {@code CREATED} or
+     * {@code COMPENSATING}, or it is {@code PARKED} with a recorded wake or a {@code dueAt} at or
+     * before {@code now}. A {@code COMPENSATING} row that was never leased is no exception:
+     * {@link #listResumable} flags it so that a sweep leaves it alone, and an explicit request may
+     * still claim it. <b>Writes:</b> the lease owner, the expiry and {@code schemaVersion + 1};
+     * nothing else.
      *
      * @param instanceIdMost  most-significant bits of the flow instance UUID
      * @param instanceIdLeast least-significant bits of the flow instance UUID
