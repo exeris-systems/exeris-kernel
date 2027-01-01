@@ -644,8 +644,14 @@ public abstract class AbstractSagaRollbackTck {
         }
     }
 
-    /** One saga with two parks, and a blocker that competes for the only slot when the first is taken. */
+    /**
+     * One saga with two parks, and parked blockers whose wakes compete for the only slot while the
+     * saga leaves its first run. A wake of a parked instance reads no store, so the blockers retry
+     * fast enough to meet that moment whatever store is bound.
+     */
     private static final class DeferredRound {
+
+        private static final int BLOCKERS = 3;
 
         private final FlowEngine target;
         private final FlowContext ctx;
@@ -656,7 +662,7 @@ public abstract class AbstractSagaRollbackTck {
         private final Workers other = new Workers();
         private final CountDownLatch inStep = new CountDownLatch(1);
         private final CountDownLatch leave = new CountDownLatch(1);
-        private final CountDownLatch refusedOnce = new CountDownLatch(1);
+        private final CountDownLatch refusedOnce = new CountDownLatch(BLOCKERS);
         private final CountDownLatch release = new CountDownLatch(1);
         private final AtomicInteger secondPark = new AtomicInteger();
         private final AtomicInteger post = new AtomicInteger();
@@ -683,6 +689,7 @@ public abstract class AbstractSagaRollbackTck {
                     }, null)
                     .build());
             this.blocker = target.plans().compile(target.plans().newDefinition("blocker-" + round)
+                    .step("await", _ -> FlowOutcome.PARK, null)
                     .step("hold", _ -> {
                         other.record();
                         awaitLatch(release);
@@ -693,18 +700,20 @@ public abstract class AbstractSagaRollbackTck {
 
         /** Wakes the saga inside its first step, then lets its re-launch race the blocker. */
         private boolean deferredWakeWasRefused() {
-            awaitIdle();
+            List<FlowContext> blockers = parkBlockers();
             target.scheduler().schedule(saga, ctx);
             awaitLatch(inStep);
             target.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
 
-            Thread spinner = Thread.ofPlatform().start(this::takeTheSlot);
+            List<Thread> competitors = blockers.stream()
+                    .map(parked -> Thread.ofPlatform().start(() -> wakeUntilAccepted(parked)))
+                    .toList();
             awaitLatch(refusedOnce);
             leave.countDown();
             first.join();
             boolean refused = isParked() && secondPark.get() == 0;
             release.countDown();
-            assertThat(awaitCondition(() -> !spinner.isAlive(), 10)).isTrue();
+            assertThat(awaitCondition(() -> competitors.stream().noneMatch(Thread::isAlive), 10)).isTrue();
             other.join();
             if (!refused) {
                 awaitSecondPark();
@@ -712,15 +721,25 @@ public abstract class AbstractSagaRollbackTck {
             return refused;
         }
 
-        private void takeTheSlot() {
-            FlowContext blockerCtx = newContext("blocker");
+        private List<FlowContext> parkBlockers() {
+            List<FlowContext> blockers = new ArrayList<>();
+            for (int index = 0; index < BLOCKERS; index++) {
+                FlowContext parked = newContext("blocker");
+                awaitIdle();
+                target.scheduler().schedule(blocker, parked);
+                blockers.add(parked);
+            }
+            awaitIdle();
+            return blockers;
+        }
+
+        private void wakeUntilAccepted(FlowContext parked) {
+            boolean counted = false;
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (System.nanoTime() < deadline) {
-                try {
-                    target.scheduler().schedule(blocker, blockerCtx);
-                    return;
-                } catch (FlowEngineException full) {
+            while (System.nanoTime() < deadline && !tryWake(target, parked)) {
+                if (!counted) {
                     refusedOnce.countDown();
+                    counted = true;
                 }
             }
         }
