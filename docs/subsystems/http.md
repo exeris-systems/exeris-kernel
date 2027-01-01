@@ -337,11 +337,41 @@ injected `tools.jackson` `ObjectMapper`. Since v0.10.1 `CommunityHttpProvider` s
 Applications register a `ServiceLoader`-discovered `JsonMapperCustomizer` to tune the mapper — e.g. add
 the Blackbird module so response-body property access compiles to monomorphic `invokedynamic` call-sites
 instead of the shared megamorphic `MethodHandle` accessor on the `respond()` hot path. With **no**
-customizer registered every mapper is byte-for-byte the pre-0.10.1 default; Jackson stays a Community
+customizer registered every mapper is the kernel default (§"JSON values are not converted"); Jackson stays a Community
 driver detail (The Wall — the seam and `ObjectMapper` never enter SPI). Scopes: `HTTP_RESPONSE_ENCODE`,
 `HTTP_REQUEST_ENCODE`, `HTTP_RESPONSE_DECODE`, `HTTP_REQUEST_DECODE` (events uses `EVENTS`). There is no
 web-client scope — `KernelWebClient` is app-constructed with its own registries (ADR-034), so a
 per-instance client mapper is already an application capability.
+
+Since 1.0 that default is the Jackson default for writing only: reading refuses a value of the wrong JSON
+type, as the next section states.
+
+### JSON values are not converted (since 1.0 — [ADR-052](../adr/ADR-052-community-json-mapper-customization-seam.md) amendment A1)
+
+Every Community codec mapper, the four HTTP quadrants and `EVENTS`, refuses:
+
+| In the document | Into |
+|:--|:--|
+| a fraction, `12.7` or `1.0` | an integer type |
+| a number or boolean | `String`, `char`, `StringBuilder` or a string-backed type such as `URI` |
+| a boolean | a number; and a number into a boolean |
+| a quoted number or boolean, `"12"`, `"true"` | a number or a boolean |
+| a number, quoted or not | an enum |
+| an empty or blank string | anything but a string |
+| a number, a boolean, an array or a string of digits | a `java.time` type |
+
+It still reads an integer into a wider or decimal type, ISO-8601 strings, UUIDs and enum names into their
+types, and what the encoder writes that looks like a conversion: an integer for `Year` and for `Month`, and
+`"NaN"`, `"Infinity"`, `"-Infinity"` for a floating-point value. Unknown properties are handled as Jackson
+handles them. A `@JsonFormat` pattern or shape on a `java.time` property, and a deserializer the
+application registers, decide for themselves.
+
+A refused request body is a `RequestBodyDecodeException` (`EX-HTTP-4013`, `FaultOrigin.CALLER`), which the
+handler answers with `400`. Its cause names the failure and where it happened, never a value or a map key
+of the request. A refused response body is the decoder's `IllegalStateException`, which `KernelWebClient`
+reports as a `WebClientException`. A `JsonMapperCustomizer` runs after these defaults and can relax them,
+for the scopes it applies to ([MIGRATION](../../MIGRATION.md)). `AbstractJsonRequestBodyStrictBindingTck`
+and `AbstractJsonResponseBodyStrictBindingTck` hold a JSON binding to this.
 
 ### JSON response-body zero-copy encoding (since v0.10.2)
 

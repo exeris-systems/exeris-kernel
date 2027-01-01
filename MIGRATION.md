@@ -24,6 +24,76 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the JSON codecs no longer convert a value of the wrong type
+
+This is the step for an application that uses the Community JSON codecs: request bodies, the responses a
+`KernelWebClient` reads, and event payloads. Each value below was converted silently and is now refused:
+
+| Was | Into | Became |
+|:--|:--|:--|
+| `12.7` | `int` | `12` |
+| `12.7`, `true` | `String` | `"12.7"`, `"true"` |
+| `1`, `"true"` | `boolean` | `true` |
+| `"12"`, `"1.5"` | `int`, `BigDecimal` | `12`, `1.5` |
+| `1`, `"1"` | an enum | the second constant |
+| `""` | `Integer`, `LocalDate`, `UUID`, any non-`String` | `null` or empty |
+| `20000`, `[2024,1,2]`, `"20000"` | a `java.time` type | a date or instant |
+
+1. **Fix the sender** where it is yours. A number is a JSON number, a string a JSON string, a date an
+   ISO-8601 string.
+2. **A remote service that sends numbers as strings** needs a customizer for the response scope, which
+   leaves the other four strict. Register it in
+   `META-INF/services/eu.exeris.kernel.community.json.JsonMapperCustomizer`:
+
+   ```java
+   public final class LenientResponses implements JsonMapperCustomizer {
+       @Override
+       public boolean appliesTo(JsonMapperScope scope) {
+           return scope == JsonMapperScope.HTTP_RESPONSE_DECODE;
+       }
+
+       @Override
+       public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
+           builder.enable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+                   .withCoercionConfig(LogicalType.Integer,
+                           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.TryConvert))
+                   .withCoercionConfig(LogicalType.Float,
+                           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.TryConvert));
+       }
+   }
+   ```
+
+3. **An event whose field has changed type**, stored or in flight, needs the same for
+   `JsonMapperScope.EVENTS`, or an upcast in the handler. Check this before upgrading a Kafka consumer
+   with manual commit: a handler that lets the refusal out stops the consumer loop without committing, and
+   the record stops it again at the next start. With auto commit, and on the in-memory `publish`, the
+   event is not delivered again. `CommunityEventPayloadDecodeFailedEvent` records each refusal.
+4. **To restore every conversion** for a scope:
+
+   ```java
+   @Override
+   public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
+       builder.enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+               .disable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+               .enable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
+       for (LogicalType type : LogicalType.values()) {
+           builder.withCoercionConfig(type, config -> {
+               for (CoercionInputShape shape : CoercionInputShape.values()) {
+                   config.setCoercion(shape, null);
+               }
+           });
+       }
+   }
+   ```
+
+5. **A number written as a string by your own annotation** (`@JsonFormat(shape = STRING)`, common for
+   64-bit ids) is refused when a kernel codec reads it back. Relax the scope as in step 2, or give the
+   property a `@JsonDeserialize` of its own.
+6. **Code that inspects the cause of a `RequestBodyDecodeException`** finds a kernel exception that names
+   the failure, its line, column and path, instead of the Jackson exception.
+
+---
+
 ## 0.13.x → 1.0 — a nested `TransactionalExecutor` call joins the enclosing transaction
 
 This is the step for an application that calls an executor, directly or through repositories, from

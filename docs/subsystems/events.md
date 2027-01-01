@@ -92,9 +92,29 @@ operates on local memory, a PostgreSQL partition, or a Kafka cluster. (The SPI i
   `CommunityJsonEventPayloadCodec`'s `tools.jackson` `ObjectMapper` through the `EVENTS` scope of the
   Community customization seam (`eu.exeris.kernel.community.json.CommunityJsonMappers.forScope(...)`)
   rather than a hardcoded `new ObjectMapper()`. An application-registered `JsonMapperCustomizer`
-  (ServiceLoader) can tune the event-payload mapper (modules/features); with none registered it is
-  byte-for-byte the pre-0.10.1 default. Jackson stays a Community driver detail — the seam never enters
-  SPI. See `docs/adr/ADR-052-community-json-mapper-customization-seam.md`.
+  (ServiceLoader) can tune the event-payload mapper (modules/features). Jackson stays a Community driver
+  detail — the seam never enters SPI. See `docs/adr/ADR-052-community-json-mapper-customization-seam.md`.
+
+- **A payload value is not converted (since 1.0, ADR-052 amendment A1).** The `EVENTS` mapper refuses a
+  value of the wrong JSON type (a fraction for an integer, a number for a string, a quoted number, a number
+  for an enum or for a date; the list is in [http.md](http.md#json-values-are-not-converted-since-10--adr-052-amendment-a1)),
+  so a stored or in-flight event whose field has since changed type no longer decodes silently. The kernel
+  calls `EventPayloadCodec.decode` nowhere: the caller is a handler or a stream reader of the application,
+  and gets an `IllegalStateException`. Every failed decode also commits
+  `CommunityEventPayloadDecodeFailedEvent` (target type, content type, event type, failure class; no
+  payload). What then happens to the event is what happens for any handler that throws:
+
+  | Delivery | A handler that lets the refusal out |
+  |:--|:--|
+  | `publishAndAwait`, in memory | the publisher gets `EventBusException` (`EX-EVENT-6010`) with the refusal suppressed |
+  | `publish`, in memory | the handler's thread ends with the exception; the publisher is not told |
+  | projection | `ProjectionHandlerFailureEvent`, and the state does not advance |
+  | stream replay (`EventStreamReader`) | the reading code gets the exception at its own `decode` call |
+  | Kafka, manual commit | the offset is not committed and the consumer loop stops (`loopFailure()`); the record is delivered again at the next start, and stops it again |
+  | Kafka, auto commit | the record is committed by the client and is not redelivered |
+  | outbox relay | the row is marked delivered when the bus accepts it, whatever a handler then does |
+
+  `AbstractJsonEventPayloadStrictBindingTck` holds a JSON binding to the refusals.
 
 **Implemented in 0.13.2 (Kafka driver and the events-to-persistence edge; no SPI or Core change):**
 

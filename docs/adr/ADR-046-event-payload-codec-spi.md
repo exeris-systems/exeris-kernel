@@ -217,6 +217,10 @@ separate, lockstep `exeris-tooling` PR gated on this ADR** (the SPI ships unused
   catch block — secret-safe (payload type, content-type, event-type, failure class; **never** the message or
   payload bytes). The **codec-resolution** failure event (registry returns `null`) is emitted by the *producer*
   (the generated publisher), so it ships with PR-B — resolution happens there, not in the kernel.
+  *Added 2027-01-01:* a failed `decode` commits `CommunityEventPayloadDecodeFailedEvent`, with the same
+  fields as the encode event, since a refused value
+  ([ADR-052](ADR-052-community-json-mapper-customization-seam.md) amendment A1) can otherwise reach only a
+  handler whose failure nobody receives.
 
 ## Milestone & sequencing (decided)
 

@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.events;
 
+import eu.exeris.kernel.spi.events.EventPayload;
 import eu.exeris.kernel.spi.events.codec.EventCodecContext;
 import eu.exeris.kernel.spi.events.codec.EventPayloadCodec;
 import jdk.jfr.Recording;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -24,17 +26,53 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Asserts {@link eu.exeris.kernel.community.events.jfr.CommunityEventPayloadEncodeFailedEvent}
- * fires on an encode failure and carries the secret-safe fields (ADR-046 JFR obligation).
+ * Asserts the codec's encode-failure and decode-failure JFR events fire and carry the secret-safe
+ * fields only (ADR-046 JFR obligation).
  *
  * <p>Uses the deterministic {@link Recording} + dump + {@link RecordingFile} pattern (mirrors
  * {@code CommunityJwksKeyRotationJfrTest}) — a synchronous recording avoids the
  * {@code RecordingStream.startAsync()} race against a single synchronous emit.
  */
-@DisplayName("Community: EventPayloadCodec encode-failure JFR event")
+@DisplayName("Community: EventPayloadCodec failure JFR events")
 class CommunityEventPayloadCodecJfrTest {
 
     private static final String ENCODE_FAILED = "eu.exeris.kernel.events.CommunityEventPayloadEncodeFailed";
+    private static final String DECODE_FAILED = "eu.exeris.kernel.events.CommunityEventPayloadDecodeFailed";
+
+    private record Order(int quantity) {
+    }
+
+    @Test
+    @DisplayName("a payload the EVENTS mapper refuses fires CommunityEventPayloadDecodeFailed")
+    void refusedPayloadFiresJfrEvent() throws IOException {
+        Path jfr = tmp.resolve("decode-failed.jfr");
+        try (Recording recording = new Recording()) {
+            recording.enable(DECODE_FAILED);
+            recording.start();
+
+            EventPayloadCodec codec = new CommunityEventProvider().eventPayloadCodecRegistry().orElseThrow()
+                    .resolve(Order.class, "application/json");
+            try (EventPayload payload = CommunityHeapEventPayload.wrap(
+                    "{\"quantity\":12.7}".getBytes(StandardCharsets.UTF_8))) {
+                assertThatThrownBy(() -> codec.decode(payload, Order.class, EventCodecContext.json("OrderPlaced")))
+                        .isInstanceOf(IllegalStateException.class);
+            }
+
+            recording.stop();
+            recording.dump(jfr);
+        }
+
+        List<RecordedEvent> events = RecordingFile.readAllEvents(jfr).stream()
+                .filter(e -> e.getEventType().getName().equals(DECODE_FAILED))
+                .toList();
+
+        assertThat(events).hasSize(1);
+        RecordedEvent event = events.getFirst();
+        assertThat(event.getString("targetType")).isEqualTo(Order.class.getName());
+        assertThat(event.getString("eventType")).isEqualTo("OrderPlaced");
+        assertThat(event.getString("contentType")).isEqualTo("application/json");
+        assertThat(event.getString("failureClass")).startsWith("tools.jackson");
+    }
 
     @TempDir
     private Path tmp;

@@ -163,3 +163,37 @@ supplying its own `JsonMapperCustomizer` + the module dependency + a `META-INF/s
 4. **Docs.** `docs/subsystems/http.md` and `docs/subsystems/events.md` note the seam.
 5. **Release.** Lands on `feature/v0101-configurable-json-mapper` off `main`; forward-ported to
    `development/0.11.0`.
+
+## Amendment A1 (2027-01-01): a JSON value of the wrong type is refused
+
+**Root cause.** The codecs were built on a bare `new ObjectMapper()`, and §2 of this ADR then pinned those
+defaults as they were. Jackson 3.3.0 has `ACCEPT_FLOAT_AS_INT` and `ALLOW_COERCION_OF_SCALARS` on and
+`FAIL_ON_NUMBERS_FOR_ENUMS` off, so the codecs read `12.7` into an `int` as `12`, `20000` into a
+`LocalDate` as 2024-10-04 and `1` into an enum as its second constant. No page and no TCK stated these
+conversions.
+
+**Decision.** All five scopes refuse them by default. This replaces §2's "byte-identical default" for
+reading; serialization is unchanged. The defaults are set on the builder before any customizer runs, so
+`JsonMapperCustomizer` remains the way to relax them, per scope. The conversions are listed in
+[http.md](../subsystems/http.md). The refusal surfaces through each decoder's own contract: a request body
+raises `RequestBodyDecodeException` ([ADR-036](ADR-036-server-side-request-body-decoder-spi.md) §2), a
+response body and an event payload `IllegalStateException`.
+
+**What configuration does not reach.** On Jackson 3.3.0 the `java.time` instant types, `Duration`, the
+string-backed types, and empty strings into `double[]` and `float[]` convert whatever the coercion settings
+say. A Community deserializer guard covers them and reads the same settings, so relaxing those relaxes the
+guard. It wraps Jackson's own deserializers only, and leaves a property with its own `@JsonFormat` pattern
+or shape alone.
+
+**Kept, because the encoder writes it.** An integer for `Year` and `Month`, and `"NaN"`, `"Infinity"` and
+`"-Infinity"` for a floating-point value. Refusing them would make the kernel unable to read its own
+output, and events written by 0.13.x.
+
+**Not covered.** `java.util.Date`, `java.util.Calendar` and their `java.sql` subtypes still read a number
+as epoch milliseconds: they are not `java.time` types.
+
+**Limit.** A numeric property the application annotates to be written as a string
+(`@JsonFormat(shape = STRING)`) is refused on read, because Jackson's number deserializers take no
+per-property permission.
+
+The request cause chain no longer carries Jackson's exception, whose message quotes the offending value.

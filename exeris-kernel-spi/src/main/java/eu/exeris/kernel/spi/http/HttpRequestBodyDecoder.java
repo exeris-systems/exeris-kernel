@@ -40,7 +40,8 @@ import eu.exeris.kernel.spi.memory.LoanedBuffer;
  *                 not free choice, because ADR-036 §2 puts status mapping on the handler and a
  *                 handler cannot map what it cannot tell apart:
  *                 <ul>
- *                   <li>a body the decoder cannot bind (malformed syntax, wrong shape) MUST surface
+ *                   <li>a body the decoder cannot bind (malformed syntax, wrong shape, or a value of a
+ *                       type the binding does not convert) MUST surface
  *                       as {@link eu.exeris.kernel.spi.exceptions.http.RequestBodyDecodeException}
  *                       ({@code EX-HTTP-4013}) — a caller fault, {@code 400 Bad Request};</li>
  *                   <li>a missing or unresolvable decoder stays an {@link IllegalStateException} —

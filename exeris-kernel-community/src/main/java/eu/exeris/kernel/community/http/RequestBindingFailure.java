@@ -1,0 +1,61 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.community.http;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.TokenStreamLocation;
+
+import java.lang.reflect.RecordComponent;
+
+/**
+ * What a failed request decode keeps of the Jackson failure: its kind, where in the body it happened,
+ * which record components led there, and the stack. No message and no cause of Jackson's is carried
+ * over, because either can quote the request.
+ */
+final class RequestBindingFailure extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    private RequestBindingFailure(String message) {
+        super(message, null, false, true);
+    }
+
+    /* default */ static RequestBindingFailure describing(JacksonException failure) {
+        StringBuilder message = new StringBuilder(failure.getClass().getSimpleName());
+        TokenStreamLocation location = failure.getLocation();
+        if (location != null) {
+            message.append(" at line ").append(location.getLineNr())
+                    .append(", column ").append(location.getColumnNr());
+        }
+        if (!failure.getPath().isEmpty()) {
+            message.append(", path $");
+            for (JacksonException.Reference step : failure.getPath()) {
+                appendStep(message, step);
+            }
+        }
+        RequestBindingFailure sanitized = new RequestBindingFailure(message.toString());
+        sanitized.setStackTrace(failure.getStackTrace());
+        return sanitized;
+    }
+
+    /** A name is written only when the target type declares it; a map key is request content. */
+    private static void appendStep(StringBuilder message, JacksonException.Reference step) {
+        if (step.getIndex() >= 0) {
+            message.append('[').append(step.getIndex()).append(']');
+            return;
+        }
+        Object from = step.from();
+        Class<?> owner = from instanceof Class<?> type ? type : from == null ? null : from.getClass();
+        String name = "?";
+        if (owner != null && owner.isRecord()) {
+            for (RecordComponent component : owner.getRecordComponents()) {
+                if (component.getName().equals(step.getPropertyName())) {
+                    name = component.getName();
+                }
+            }
+        }
+        message.append('.').append(name);
+    }
+}
