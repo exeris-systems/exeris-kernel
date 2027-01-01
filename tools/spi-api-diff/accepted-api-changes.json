@@ -264,6 +264,18 @@
     "justification": "TCK contract: a new suite, AbstractRlsBypassRoleCheckTck, asserting that a binding which installs its row-level-security interceptor refuses a SUPERUSER or BYPASSRLS role with EX-PERS-5009 and boots an ordinary role, or a bypassing role with the operator's consent. A binding implements roleName, bootWithRlsAs and tenantContext; an Enterprise persistence binding that installs such an interceptor adopts it. Source-compatible; no SPI class changes. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.tck.contract.persistence.AbstractPersistenceEngineTck#createEngineWithDedicatedConfig(java.lang.String)",
+    "since": "1.0",
+    "adr": "ADR-012",
+    "justification": "TCK contract: AbstractPersistenceEngineTck loses the nested DedicatedRoutingContract and the protected methods createEngineWithDedicatedConfig, createEngineWithDedicatedRlsEnabledConfig and dedicatedKey; a binding that overrides one no longer compiles. The cases move to AbstractDedicatedRoutingTck, whose factories are abstract, so a driver cannot skip them and report green. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.persistence.PersistenceEngine#openConnection(eu.exeris.kernel.spi.security.StorageContext)",
+    "since": "1.0",
+    "adr": "ADR-012",
+    "justification": "SPI javadoc, stable spi.persistence: the descriptors are unchanged, implementor obligations are stated. A DEDICATED context is served from the datasource configured under its dataSourceKey() and from no other; an absent or unconfigured key is refused with EX-PERS-5006; a refused or failed open leaves the engine serving other contexts; after close() the openConnection methods throw IllegalStateException. AbstractDedicatedRoutingTck asserts them. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
     "signature": "eu.exeris.kernel.spi.transport.TransportConfig",
     "since": "0.13",
     "adr": "ADR-071",

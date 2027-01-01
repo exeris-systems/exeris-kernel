@@ -133,6 +133,7 @@ class CommunityGraphSessionPostgresContractTckIT extends AbstractGraphSessionLiv
                             c.executeUpdate(dialect.buildCreateNodeTable());
                             for (GraphEdgeDescriptor e : edgeTypes()) {
                                 c.executeUpdate(dialect.buildCreateEdgeTable(e));
+                                c.executeUpdate(dialect.buildCreateTargetIndex(e));
                             }
                         }
                     });

@@ -68,6 +68,18 @@ final class NativeTcpStreamTeardown {
     }
 
     /**
+     * Releases the stream's reference to its capture segments. A socket call that is still running keeps
+     * them alive until it ends.
+     *
+     * @param coreSocket the stream's core-socket calls, or {@code null} when it is not on the seam
+     */
+    /* default */ static void releaseCoreSocket(CommunityCoreSocket coreSocket) {
+        if (coreSocket != null) {
+            coreSocket.release();
+        }
+    }
+
+    /**
      * Closes the underlying channel. A graceful close half-closes the output first (FIN); an abortive
      * reset skips the half-close so the SO_LINGER-0 close emits a RST instead.
      *

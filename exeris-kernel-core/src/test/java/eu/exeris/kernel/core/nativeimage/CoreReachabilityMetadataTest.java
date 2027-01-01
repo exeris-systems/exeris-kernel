@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -89,6 +90,12 @@ class CoreReachabilityMetadataTest {
                             + "which registers it in its own metadata"),
             allow("eu.exeris.kernel.core.transport.syscall.CoreSyscallLoader", "req", "Linker.downcallHandle",
                     "covered-by-metadata: socket syscall downcalls defined in SyscallDowncall enum"),
+            allow("eu.exeris.kernel.core.transport.syscall.SyscallCallState", "<clinit>",
+                    "Linker$Option.captureCallState",
+                    "covered-by-metadata: the option is registered with the send and recv downcalls"),
+            allow("eu.exeris.kernel.core.transport.syscall.SyscallCallState", "<clinit>",
+                    "Linker$Option.captureStateLayout",
+                    "covered-by-metadata: the layout of the captured state, no registration needed"),
             allow("eu.exeris.kernel.core.transport.syscall.SocketSendQueue", "lambda$resolveIoctl$0",
                     "Linker.downcallHandle",
                     "covered-by-metadata: ioctl downcall defined in SyscallDowncall enum"),
@@ -286,13 +293,16 @@ class CoreReachabilityMetadataTest {
         for (Object downcall : syscallEnum.getEnumConstants()) {
             FunctionDescriptor descriptor = readDescriptor(downcall);
             int firstVariadicArg = readFirstVariadicArg(downcall);
-            if (firstVariadicArg < 0) {
-                builder.registerDowncall(descriptor);
-            } else {
-                builder.registerDowncall(ReachabilityMetadata.mapReturnLayout(descriptor),
-                        descriptor.argumentLayouts().stream().map(ReachabilityMetadata::mapLayout).toList(),
-                        Map.of("firstVariadicArg", firstVariadicArg));
+            Map<String, Object> options = new TreeMap<>();
+            if (firstVariadicArg >= 0) {
+                options.put("firstVariadicArg", firstVariadicArg);
             }
+            if (readCapturesCallState(downcall)) {
+                options.put("captureCallState", true);
+            }
+            builder.registerDowncall(ReachabilityMetadata.mapReturnLayout(descriptor),
+                    descriptor.argumentLayouts().stream().map(ReachabilityMetadata::mapLayout).toList(),
+                    options);
         }
 
         // 2. JFR events closure
@@ -441,6 +451,13 @@ class CoreReachabilityMetadataTest {
         Method method = enumConstant.getClass().getDeclaredMethod("firstVariadicArg");
         method.setAccessible(true);
         return (int) method.invoke(enumConstant);
+    }
+
+    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+    private static boolean readCapturesCallState(Object enumConstant) throws ReflectiveOperationException {
+        Method method = enumConstant.getClass().getDeclaredMethod("capturesCallState");
+        method.setAccessible(true);
+        return (boolean) method.invoke(enumConstant);
     }
 
     private static Class<?> resolveClass(String binaryName) {
