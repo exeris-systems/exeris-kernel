@@ -71,7 +71,7 @@ public final class GraphMetadataEngine {
         /**
          * Whether relational changes to this class should be synchronised to the graph.
          *
-         * @return {@code true} if this node participates in L1→L2 dual-write synchronisation
+         * @return {@code true} if changes to this class are to be written to the graph
          */
         boolean syncToGraph() default true;
     }
