@@ -41,6 +41,10 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * @since 1.0
  */
+@SuppressWarnings({"PMD.SignatureDeclareThrowsException", "PMD.AvoidCatchingGenericException"})
+// SignatureDeclareThrowsException: the body is a test's own code, and its failure reaches the test unwrapped.
+// AvoidCatchingGenericException: for the same reason whatever the body or the boot throws is carried out of
+//   FixtureBootLock's Runnable and thrown again, an AssertionError included.
 public final class BootedKernel {
 
     private static final String PROPERTY_PREFIX = "exeris.";
@@ -131,7 +135,6 @@ public final class BootedKernel {
         bootstrap.boot(() -> runBody(spec, bootstrap, bodyFailure));
     }
 
-    @SuppressWarnings("PMD.AvoidCatchingThrowable") // an AssertionError has to reach the test unwrapped
     private static void runBody(BootSpec spec, KernelBootstrap bootstrap, AtomicReference<Throwable> bodyFailure) {
         try {
             spec.kernelMain().run(bootstrap.healthMonitor());
