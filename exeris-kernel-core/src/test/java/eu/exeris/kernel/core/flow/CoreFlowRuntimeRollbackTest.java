@@ -307,13 +307,16 @@ class CoreFlowRuntimeRollbackTest {
                 });
     }
 
-    @Test
+    @ParameterizedTest(name = "releases the guard refuses: {0}")
+    @ValueSource(ints = {0, 1})
     @DisplayName("a step that throws an Error keeps no claim, so a new submission runs it again")
-    void errorInAStepKeepsNoClaim() throws Exception {
-        FlowContext context = context("step-error");
+    void errorInAStepKeepsNoClaim(int refusals) throws Exception {
+        FlowContext context = context("step-error-" + refusals);
         AtomicInteger runs = new AtomicInteger();
+        AtomicInteger calls = new AtomicInteger();
+        IdempotencyGuard guard = new FailingReleaseGuard(() -> calls.incrementAndGet() <= refusals);
 
-        try (CoreFlowEngine engine = started(null)) {
+        try (CoreFlowEngine engine = started(null, guard)) {
             FlowExecutionPlan plan = plan(engine, "rollback", _ -> FlowOutcome.CONTINUE, _ -> {
                 if (runs.incrementAndGet() > 1) {
                     return FlowOutcome.CONTINUE;
