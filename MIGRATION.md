@@ -24,6 +24,33 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
+
+This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
+`FlowSnapshot` apart. **The engine does not use the lease operations yet**: the columns are added and
+the store can write them, while the engine saves and restores instances as before.
+
+1. **Stop every 0.13 engine that shares the database, then migrate, then start 1.0.** A 0.13 engine
+   does not know about leases.
+2. **Apply `V1.0.0__add_saga_durability.sql`.** Start once with `persistence.runMigrations=true`,
+   under a role that may `ALTER` `exeris_saga_state` and create indexes on it, or apply
+   `db/migration/V1.0.0__add_saga_durability.sql` from the `exeris-kernel-community` jar yourself.
+   Without it the boot fails, naming the missing columns. Existing rows are not rewritten by hand:
+   they read as having no scope, trace context, timer, attempts or lease.
+3. **Migrate tenant-routed tables too.** `JdbcFlowSnapshotStore` opens its connections under the
+   context bound on the calling thread, so with `SEPARATED_SCHEMA` or `DEDICATED` isolation
+   `exeris_saga_state` can also live in a tenant's schema or database. Apply the same script there:
+   `persistence.runMigrations` and the boot check reach only the table that a connection opened
+   without a tenant context resolves.
+4. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
+   `suspendedAt`, `stepAttempts`, `traceContext`. Construction needs no change. A store of your own
+   needs none either; it inherits `supportsDurableExecution() == false`. If it wraps another store it
+   inherits `false` until it delegates the new methods.
+5. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
+   `schemaVersion` the second time, or gets `EX-FLOW-7002`.
+
+---
+
 ## 0.13.x → 1.0 — graph edge tables get an index on `target_id`
 
 In SQL/PGQ mode, Community `registerEdges` creates an index on `target_id` for each registered edge table

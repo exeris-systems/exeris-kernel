@@ -769,7 +769,8 @@ final class CoreFlowRuntime { // NOPMD
                 after.parkedStep(), Optional.of(after.parkedStepName()),
                 from.state(), from.lastUpdate(), from.timeout(),
                 after.compensationStack(), after.compensationStepNames(), after.stackPointer(),
-                after.opaqueState(), from.schemaVersion());
+                after.opaqueState(), from.schemaVersion(),
+                from.scope(), from.dueAt(), from.suspendedAt(), from.stepAttempts(), from.traceContext());
     }
 
     private boolean persistMigratedSnapshot(FlowSnapshot migrated) {
@@ -1304,9 +1305,9 @@ final class CoreFlowRuntime { // NOPMD
         }
         parkedLookupMisses.clearMiss(instance.key());
         FlowSnapshotWriter.save(snapshotStore, instance, state, stepIndex);
-        // ADR-013 §5: durable stores advance schema_version by one on every accepted write.
-        // Mirror that increment locally so the next save carries the now-current expected
-        // version. In-memory bindings ignore schemaVersion, so the bump is harmless there.
+        // ADR-013 §5: a version-fenced store advances schema_version by one on every accepted write
+        // and refuses a save that carries any other. Mirroring the increment keeps the next save at
+        // the version the row holds; a store that does not read the version is unaffected.
         instance.markPersisted();
     }
 

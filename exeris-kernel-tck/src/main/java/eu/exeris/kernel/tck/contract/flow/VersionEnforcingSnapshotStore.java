@@ -116,6 +116,7 @@ public final class VersionEnforcingSnapshotStore implements FlowSnapshotStore {
                 from.currentStep(), from.currentStepName(),
                 from.state(), from.lastUpdate(), from.timeout(),
                 from.compensationStack(), from.compensationStepNames(), from.stackPointer(),
-                from.opaqueState(), schemaVersion);
+                from.opaqueState(), schemaVersion,
+                from.scope(), from.dueAt(), from.suspendedAt(), from.stepAttempts(), from.traceContext());
     }
 }
