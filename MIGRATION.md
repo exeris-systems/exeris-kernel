@@ -37,7 +37,11 @@ This is the step for an application that uses the Community JSON codecs: request
 | `"12"`, `"1.5"` | `int`, `BigDecimal` | `12`, `1.5` |
 | `1`, `"1"` | an enum | the second constant |
 | `""` | `Integer`, `LocalDate`, `UUID`, any non-`String` | `null` or empty |
-| `20000`, `[2024,1,2]`, `"20000"` | a `java.time` type | a date or instant |
+| `20000`, `[2024,1,2]`, `"20000"` | a `java.time` type, `Date`, `Calendar` | a date or instant |
+| `200`, `255` | `byte` | `-56`, `-1` |
+| `1e400`, `16777217` | `float` | `Infinity`, `16777216` |
+| `"2024-01-02T03:04:05"` | `LocalDate` | the date alone |
+| `{"a":1,"a":2}` | anything | the last one |
 
 1. **Fix the sender** where it is yours. A number is a JSON number, a string a JSON string, a date an
    ISO-8601 string.
@@ -73,7 +77,8 @@ This is the step for an application that uses the Community JSON codecs: request
    ```java
    @Override
    public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
-       builder.enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+       builder.disable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+               .enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                .disable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
                .enable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
        for (LogicalType type : LogicalType.values()) {
@@ -89,8 +94,8 @@ This is the step for an application that uses the Community JSON codecs: request
 5. **A number written as a string by your own annotation** (`@JsonFormat(shape = STRING)`, common for
    64-bit ids) is refused when a kernel codec reads it back. Relax the scope as in step 2, or give the
    property a `@JsonDeserialize` of its own.
-6. **Code that inspects the cause of a `RequestBodyDecodeException`** finds a kernel exception that names
-   the failure, its line, column and path, instead of the Jackson exception.
+6. **Code that inspects the cause of a decoding failure** (request, response or event) finds a
+   `BindingFailure` that names the failure, its line, column and path, instead of the Jackson exception.
 
 ---
 

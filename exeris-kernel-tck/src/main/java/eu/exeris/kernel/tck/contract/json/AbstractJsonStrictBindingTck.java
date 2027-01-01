@@ -13,12 +13,14 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.foreign.MemorySegment;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,7 +38,13 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Calendar;
+// CHECKSTYLE:OFF - java.util.Date is what the contract is about
+import java.util.Date;
+// CHECKSTYLE:ON
+import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -48,7 +56,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.xml.datatype.XMLGregorianCalendar;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -73,6 +83,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * @since 1.0
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+// The legacy date types are targets the contract is about, so they are named here.
+@SuppressWarnings({"PMD.ReplaceJavaUtilDate", "PMD.ReplaceJavaUtilCalendar"})
 public abstract class AbstractJsonStrictBindingTck {
 
     private MemoryAllocator allocator;
@@ -211,6 +223,31 @@ public abstract class AbstractJsonStrictBindingTck {
             Optional<LocalDate> due, AtomicReference<Integer> reference) {
     }
 
+    /** Byte and short targets held in arrays, collections and map keys and values. */
+    public record Narrow(byte[] bytes, Byte[] boxedBytes, List<Byte> byteList, short[] shorts,
+            Map<Byte, Byte> byByte, Map<Short, Integer> byShort) {
+    }
+
+    // CHECKSTYLE:OFF - java.util.Date is what the contract is about
+    /** The date types that predate {@code java.time}. */
+    public record LegacyDates(Date date, Calendar calendar, GregorianCalendar gregorian, java.sql.Date sqlDate,
+            Timestamp timestamp, java.sql.Time time, XMLGregorianCalendar xml) {
+    }
+
+    /** Map keys whose text a lenient binding would reinterpret. */
+    public record Keys(Map<Date, Integer> byDate, Map<Calendar, Integer> byCalendar, Map<Month, Integer> byMonth,
+            Map<Double, Integer> byDouble, Map<Float, Integer> byFloat, Map<String, Integer> byName) {
+    }
+    // CHECKSTYLE:ON
+
+    /** Targets that take whatever the document holds. */
+    public record Open(Object value, Number number, Map<String, Object> map, List<Object> list) {
+    }
+
+    /** String-backed values whose written form is the empty string. */
+    public record WrittenEmpty(URI uri, Locale locale, Pattern pattern) {
+    }
+
     private static final List<String> TEMPORAL_COMPONENTS = List.of("instant", "offsetDateTime",
             "zonedDateTime", "localDate", "localDateTime", "localTime", "offsetTime", "duration", "period",
             "year", "yearMonth", "monthDay", "zoneId", "zoneOffset");
@@ -247,7 +284,57 @@ public abstract class AbstractJsonStrictBindingTck {
         add(cases, Temporals.class, List.of("instant", "offsetDateTime", "zonedDateTime"),
                 "\"20000\"", "\"20000.25\"", "\"-20000\"", "\" 20000 \"");
         nested(cases);
+        outOfRange(cases);
+        legacyDates(cases);
+        lossy(cases);
+        duplicates(cases);
         return cases.stream();
+    }
+
+    private static void outOfRange(List<Arguments> cases) {
+        add(cases, Integrals.class, List.of("b", "boxedByte"), "128", "200", "255", "256", "-129");
+        add(cases, Integrals.class, List.of("s", "boxedShort"), "32768", "-32769");
+        add(cases, Integrals.class, List.of("i", "boxedInt", "atomicInt", "optionalInt"),
+                "2147483648", "-2147483649");
+        add(cases, Integrals.class, List.of("l", "boxedLong", "atomicLong", "optionalLong"),
+                "9223372036854775808", "-9223372036854775809");
+        add(cases, Narrow.class, List.of("bytes", "boxedBytes", "byteList"), "[128]", "[200]", "[1,255]", "[-129]");
+        add(cases, Narrow.class, List.of("shorts"), "[32768]");
+        add(cases, Narrow.class, List.of("byByte"), "{\"200\":1}", "{\"1\":200}");
+        add(cases, Narrow.class, List.of("byShort"), "{\"32768\":1}");
+    }
+
+    private static void legacyDates(List<Arguments> cases) {
+        add(cases, LegacyDates.class,
+                List.of("date", "calendar", "gregorian", "sqlDate", "timestamp", "time", "xml"),
+                "20000", "\"20000\"", "\"-20000\"", "20000.25", "true", "[20000]");
+        add(cases, Keys.class, List.of("byDate", "byCalendar"), "{\"20000\":1}");
+        add(cases, Keys.class, List.of("byMonth"), "{\"1\":1}");
+    }
+
+    /** A value the target would hold only in part. */
+    private static void lossy(List<Arguments> cases) {
+        add(cases, Decimals.class, List.of("d", "boxedDouble", "number", "optionalDouble"), "1e400", "-1e400");
+        add(cases, Decimals.class, List.of("f", "boxedFloat"), "1e39", "-1e39", "16777217");
+        add(cases, Decimals.class, List.of("d", "boxedDouble", "optionalDouble"), "9007199254740993");
+        add(cases, Containers.class, List.of("doubles"), "[1e400]", "[9007199254740993]");
+        add(cases, Containers.class, List.of("floats"), "[1e39]", "[16777217]");
+        add(cases, Keys.class, List.of("byDouble"), "{\"1e400\":1}", "{\"9007199254740993\":1}");
+        add(cases, Keys.class, List.of("byFloat"), "{\"1e39\":1}", "{\"16777217\":1}");
+        add(cases, Open.class, List.of("value", "number"), "1e400");
+        add(cases, Open.class, List.of("value"), "[1,[1e400]]", "{\"k\":-1e400}");
+        add(cases, Open.class, List.of("map"), "{\"k\":1e400}", "{\"k\":[1e400]}");
+        add(cases, Open.class, List.of("list"), "[1e400]");
+        add(cases, Temporals.class, List.of("localDate"), "\"2024-01-02T03:04:05\"", "\"2024-01-02T03:04:05Z\"");
+        add(cases, Temporals.class, List.of("localTime"), "\"2024-01-02T03:04:05\"");
+        add(cases, Temporals.class, List.of("localDateTime"),
+                "\"2024-01-02T03:04:05Z\"", "\"2024-01-02T03:04:05+01:00\"");
+    }
+
+    private static void duplicates(List<Arguments> cases) {
+        cases.add(Arguments.of(Integrals.class, "{\"i\":1,\"i\":2}"));
+        add(cases, Containers.class, List.of("counts"), "{\"k\":1,\"k\":2}");
+        add(cases, Open.class, List.of("value"), "{\"k\":1,\"k\":2}");
     }
 
     private static void nested(List<Arguments> cases) {
@@ -299,6 +386,16 @@ public abstract class AbstractJsonStrictBindingTck {
                         + "\"note\":\"\"},\"numbers\":[1,null],\"ids\":[2],\"names\":[\"\"],\"ints\":[3],"
                         + "\"doubles\":[1,2.5],\"floats\":[],\"flags\":[true],\"counts\":{\"k\":4},"
                         + "\"due\":\"2024-01-02\",\"reference\":5}"),
+                Arguments.of(Narrow.class, "{\"bytes\":[-128,0,127],\"boxedBytes\":[127],\"byteList\":[-128],"
+                        + "\"shorts\":[-32768,32767],\"byByte\":{\"-128\":127},\"byShort\":{\"32767\":1}}"),
+                Arguments.of(Decimals.class, "{\"d\":9007199254740992,\"f\":16777216,\"boxedDouble\":0.1,"
+                        + "\"boxedFloat\":0.1,\"number\":100000000000000000000001}"),
+                Arguments.of(Decimals.class, "{\"d\":\"INF\",\"boxedDouble\":\"+INF\",\"f\":\"-INF\","
+                        + "\"boxedFloat\":\"+Infinity\"}"),
+                Arguments.of(Open.class, "{\"value\":[1.5,\"Infinity\"],\"number\":0.1,"
+                        + "\"map\":{\"k\":{\"j\":1}},\"list\":[100000000000000000000001]}"),
+                Arguments.of(Keys.class, "{\"byDate\":{\"2024-01-02T03:04:05Z\":1},\"byMonth\":{\"MAY\":1},"
+                        + "\"byDouble\":{\"1.5\":1},\"byFloat\":{\"0.1\":1},\"byName\":{\"1\":1,\"01\":2}}"),
                 Arguments.of(Containers.class, "{\"inner\":null,\"numbers\":null,\"due\":null,"
                         + "\"somethingElse\":12.7}"));
     }
@@ -379,6 +476,57 @@ public abstract class AbstractJsonStrictBindingTck {
         Everything written = everything();
 
         assertSameValues(decode(encode(written), Everything.class), written);
+    }
+
+    @Test
+    void readsBackTheEmptyStringsItWrites() {
+        WrittenEmpty written = new WrittenEmpty(URI.create(""), Locale.ROOT, Pattern.compile(""));
+
+        WrittenEmpty read = (WrittenEmpty) decode(encode(written), WrittenEmpty.class);
+
+        assertThat(read.uri()).isEqualTo(written.uri());
+        assertThat(read.locale()).isEqualTo(Locale.ROOT);
+        assertThat(read.pattern()).isNotNull();
+        assertThat(read.pattern().pattern()).isEmpty();
+    }
+
+    // CHECKSTYLE:OFF - java.util.Date is what the contract is about
+    @Test
+    void readsBackTheNarrowTypesAndLegacyDatesItWrites() {
+        Narrow narrow = new Narrow(new byte[] {-128, 127}, new Byte[] {-1}, List.of((byte) -128),
+                new short[] {-32768}, Map.of((byte) -1, (byte) 127), Map.of((short) -1, 1));
+        GregorianCalendar calendar = new GregorianCalendar(java.util.TimeZone.getTimeZone("UTC"), Locale.ROOT);
+        calendar.setTimeInMillis(20_000L);
+        Date date = new Date(20_000L);
+        LegacyDates dates = new LegacyDates(date, calendar, calendar, java.sql.Date.valueOf("2024-01-02"),
+                new Timestamp(20_000L), java.sql.Time.valueOf("03:04:05"), null);
+
+        Narrow narrowRead = (Narrow) decode(encode(narrow), Narrow.class);
+        LegacyDates datesRead = (LegacyDates) decode(encode(dates), LegacyDates.class);
+
+        assertThat(narrowRead).usingRecursiveComparison().isEqualTo(narrow);
+        assertThat(datesRead.date()).isEqualTo(date);
+        assertThat(datesRead.calendar().getTimeInMillis()).isEqualTo(20_000L);
+        assertThat(datesRead.timestamp().getTime()).isEqualTo(20_000L);
+        assertThat(datesRead.sqlDate()).hasToString("2024-01-02");
+        assertThat(datesRead.time()).hasToString("03:04:05");
+    }
+    // CHECKSTYLE:ON
+
+    /** Neither the message nor any cause may quote a value or a map key of the document. */
+    @ParameterizedTest(name = "a refusal quotes nothing of the document: {0}")
+    @ValueSource(strings = {"{\"counts\":{\"hunter2\":12.7}}", "{\"times\":{\"hunter2\":\"hunter2\"}}",
+        "{\"numbers\":[\"hunter2\"]}", "{\"counts\":{\"hunter2\":1,\"hunter2\":2}}",
+        "{\"due\":\"hunter2\"}", "{\"inner\":{\"quantity\":\"hunter2\"}}"})
+    void refusalQuotesNothing(String json) {
+        Throwable refusal = catchThrowable(
+                () -> decode(json.getBytes(StandardCharsets.UTF_8), Containers.class));
+
+        assertThat(refusal).isNotNull();
+        int depth = 0;
+        for (Throwable link = refusal; link != null && depth < 16; link = link.getCause(), depth++) {
+            assertThat(String.valueOf(link.getMessage())).doesNotContain("hunter2");
+        }
     }
 
     /** A document as the 0.13.x codecs wrote it, with Jackson 3 defaults. */

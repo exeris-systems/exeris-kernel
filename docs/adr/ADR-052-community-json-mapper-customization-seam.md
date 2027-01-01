@@ -76,6 +76,10 @@ round-trip that could drift from the bare-constructor defaults. The customizing 
 only when at least one customizer opts in. Pinned by
 `CommunityJsonMappersTest.noCustomizerYieldsByteIdenticalDefaultMapper` across every scope.
 
+> _Amended by [A1](#amendment-a1-2027-01-01-a-json-value-of-the-wrong-type-is-refused): since 1.0 this holds for
+> writing only. Reading is strict, every mapper is built through the builder, and the pinning test is
+> `CommunityJsonMappersTest.noCustomizerSerializesLikeABareMapper`._
+
 "Byte-identical" refers to **serialized output + default configuration**, not object identity: what *does*
 change is that each quadrant now builds its own mapper (§3) instead of the former single shared
 `DEFAULT_MAPPER`, so per-mapper serializer/deserializer caches are no longer shared across the four HTTP
@@ -179,21 +183,24 @@ reading; serialization is unchanged. The defaults are set on the builder before 
 raises `RequestBodyDecodeException` ([ADR-036](ADR-036-server-side-request-body-decoder-spi.md) §2), a
 response body and an event payload `IllegalStateException`.
 
-**What configuration does not reach.** On Jackson 3.3.0 the `java.time` instant types, `Duration`, the
-string-backed types, and empty strings into `double[]` and `float[]` convert whatever the coercion settings
-say. A Community deserializer guard covers them and reads the same settings, so relaxing those relaxes the
-guard. It wraps Jackson's own deserializers only, and leaves a property with its own `@JsonFormat` pattern
-or shape alone.
+**What configuration does not reach.** On Jackson 3.3.0 several targets convert whatever the coercion
+settings say: the `java.time` and older date types, `byte` from 128 to 255, a number that overflows `double`
+or `float` or that they cannot hold exactly, the string-backed types, enums created from a string, and some
+map keys. Community deserializer guards cover them. Each reads a setting of the mapper
+(`ACCEPT_FLOAT_AS_INT` for a value held only in part, `ALLOW_COERCION_OF_SCALARS` for a string read as a
+number, `FAIL_ON_NUMBERS_FOR_ENUMS`, or the shape's coercion action), so relaxing the setting relaxes the
+guard. They wrap Jackson's own deserializers only: a `java.time` one by identity with the instance Jackson
+registers, the others by exact class, so nothing the application registers is touched. A duplicate name is
+refused by `STRICT_DUPLICATE_DETECTION`.
 
-**Kept, because the encoder writes it.** An integer for `Year` and `Month`, and `"NaN"`, `"Infinity"` and
-`"-Infinity"` for a floating-point value. Refusing them would make the kernel unable to read its own
-output, and events written by 0.13.x.
+**Kept, because the encoder writes it.** An integer for `Year` and `Month`; the empty string for `URI`,
+`Locale` and `Pattern`; the strings for NaN and infinity; and what a property's own `@JsonFormat` shape
+declares. Refusing them would make the kernel unable to read its own output, and events written by 0.13.x.
 
-**Not covered.** `java.util.Date`, `java.util.Calendar` and their `java.sql` subtypes still read a number
-as epoch milliseconds: they are not `java.time` types.
+**Accepted.** A decimal rounds into `double` or `float`. Offsets are read at UTC.
 
 **Limit.** A numeric property the application annotates to be written as a string
 (`@JsonFormat(shape = STRING)`) is refused on read, because Jackson's number deserializers take no
 per-property permission.
 
-The request cause chain no longer carries Jackson's exception, whose message quotes the offending value.
+No cause chain of a decoder carries Jackson's exception, whose message quotes the offending value.

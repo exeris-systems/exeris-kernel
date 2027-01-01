@@ -4,6 +4,12 @@
  */
 package eu.exeris.kernel.community.json;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.deser.std.StdConvertingDeserializer;
+import tools.jackson.databind.ext.javatime.deser.LocalDateDeserializer;
+import tools.jackson.databind.util.StdConverter;
+import java.time.format.DateTimeFormatter;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonValue;
 import org.junit.jupiter.api.Test;
@@ -17,6 +23,8 @@ import tools.jackson.databind.deser.std.StdDeserializer;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.cfg.CoercionAction;
@@ -47,6 +55,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -144,6 +153,101 @@ class CommunityJsonMappersTest {
         assertThat(mapper.readValue("12", Duration.class)).isEqualTo(Duration.ofSeconds(12));
     }
 
+    private enum Coded {
+        FIRST, OTHER;
+
+        @JsonCreator
+        static Coded of(String code) {
+            return "first".equals(code) ? FIRST : OTHER;
+        }
+    }
+
+    @JsonFormat(shape = JsonFormat.Shape.NUMBER)
+    private enum Ordinal { ZERO, ONE }
+
+    private record Numbered(@JsonFormat(shape = JsonFormat.Shape.NUMBER) Priority priority,
+            @JsonFormat(shape = JsonFormat.Shape.NUMBER) boolean on,
+            @JsonFormat(shape = JsonFormat.Shape.NUMBER) Boolean off,
+            @JsonFormat(shape = JsonFormat.Shape.NUMBER) Instant at, Ordinal ordinal) {
+    }
+
+    private record Stamped(@JsonFormat(shape = JsonFormat.Shape.STRING) Instant at) {
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "1.5", "true"})
+    void aNumberIsNotTurnedIntoTheTextOfAStringCreator(String json) {
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of());
+
+        assertThatThrownBy(() -> mapper.readValue(json, Coded.class)).isInstanceOf(DatabindException.class);
+        assertThat(mapper.readValue("\"first\"", Coded.class)).isEqualTo(Coded.FIRST);
+    }
+
+    @Test
+    void whatAShapeOfNumberWritesReadsBack() {
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of());
+        Numbered written = new Numbered(Priority.HIGH, true, Boolean.FALSE,
+                Instant.parse("2024-01-02T03:04:05Z"), Ordinal.ONE);
+
+        assertThat(mapper.readValue(mapper.writeValueAsBytes(written), Numbered.class)).isEqualTo(written);
+        assertThat(mapper.readValue(mapper.writeValueAsBytes(Ordinal.ONE), Ordinal.class)).isEqualTo(Ordinal.ONE);
+        assertThatThrownBy(() -> mapper.readValue("{\"on\":2}", Numbered.class))
+                .isInstanceOf(DatabindException.class);
+        assertThatThrownBy(() -> mapper.readValue("{\"priority\":7}", Numbered.class))
+                .isInstanceOf(DatabindException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"at\":20000}", "{\"at\":\"20000\"}", "{\"at\":1.5}"})
+    void aShapeOfStringDoesNotLetNumbersIn(String json) {
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of());
+
+        assertThatThrownBy(() -> mapper.readValue(json, Stamped.class)).isInstanceOf(DatabindException.class);
+    }
+
+    @Test
+    void anApplicationsConvertingDeserializerIsLeftAlone() {
+        JsonMapperCustomizer converting = (scope, builder) -> builder.addModule(new SimpleModule()
+                .addDeserializer(Instant.class, new StdConvertingDeserializer<Instant>(
+                        new StdConverter<Long, Instant>() {
+                            @Override
+                            public Instant convert(Long value) {
+                                return Instant.ofEpochSecond(value);
+                            }
+                        }))
+                .addDeserializer(LocalDate.class, new StdConvertingDeserializer<LocalDate>(
+                        new StdConverter<Long, LocalDate>() {
+                            @Override
+                            public LocalDate convert(Long value) {
+                                return LocalDate.ofEpochDay(value);
+                            }
+                        })));
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of(converting));
+
+        assertThat(mapper.readValue("12", Instant.class)).isEqualTo(Instant.ofEpochSecond(12));
+        assertThat(mapper.readValue("1", LocalDate.class)).isEqualTo(LocalDate.ofEpochDay(1));
+    }
+
+    @Test
+    void anApplicationsOwnInstanceOfAJacksonDeserializerIsLeftAlone() {
+        JsonMapperCustomizer dayFirst = (scope, builder) -> builder.addModule(new SimpleModule()
+                .addDeserializer(LocalDate.class,
+                        new LocalDateDeserializer(DateTimeFormatter.ofPattern("ddMMyyyy"))));
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of(dayFirst));
+
+        assertThat(mapper.readValue("\"02012024\"", LocalDate.class)).isEqualTo(LocalDate.of(2024, 1, 2));
+    }
+
+    @Test
+    void aTreeHoldsNoOverflowedNumber() {
+        ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.EVENTS, List.of());
+
+        assertThatThrownBy(() -> mapper.readTree("{\"k\":[1e400]}")).isInstanceOf(DatabindException.class);
+        assertThatThrownBy(() -> mapper.readValue("{\"k\":[1e400]}", JsonNode.class))
+                .isInstanceOf(DatabindException.class);
+        assertThat(mapper.readTree("{\"k\":\"Infinity\"}").get("k").asString()).isEqualTo("Infinity");
+    }
+
     @Test
     void aPropertyWithItsOwnPatternKeepsReadingDigits() {
         ObjectMapper mapper = CommunityJsonMappers.apply(JsonMapperScope.HTTP_REQUEST_DECODE, List.of());
@@ -206,7 +310,8 @@ class CommunityJsonMappersTest {
 
     private static final List<String> COERCION_INPUTS = List.of("12", "12.7", "20000", "1", "true", "\"12\"",
             "\"12.7\"", "\"1\"", "\"true\"", "\"20000\"", "\"\"", "\"  \"", "\"NaN\"", "[12.7]", "[\"12\"]",
-            "[true]", "[1]", "[\"\"]", "[2024,1,2]");
+            "[true]", "[1]", "[\"\"]", "[2024,1,2]", "200", "[200]", "1e400", "1e39", "16777217",
+            "{\"k\":1,\"k\":2}", "\"2024-01-02T03:04:05\"", "\"2024-01-02T03:04:05Z\"", "[1e400]");
 
     private static final List<Class<?>> COERCION_TARGETS = List.of(int.class, Integer.class, long.class,
             BigInteger.class, BigDecimal.class, double.class, Double.class, AtomicInteger.class,
@@ -215,7 +320,8 @@ class CommunityJsonMappersTest {
             OptionalInt.class, OptionalDouble.class, Instant.class, OffsetDateTime.class, ZonedDateTime.class,
             LocalDate.class, LocalDateTime.class, LocalTime.class, OffsetTime.class, Duration.class, Period.class,
             Year.class, YearMonth.class, MonthDay.class, Month.class, DayOfWeek.class, ZoneId.class,
-            ZoneOffset.class, int[].class, double[].class, float[].class, boolean[].class, String[].class);
+            ZoneOffset.class, byte.class, Byte.class, float.class, Float.class, Object.class, Locale.class,
+            byte[].class, int[].class, double[].class, float[].class, boolean[].class, String[].class);
 
     /** The decoded value as text, or that the document was refused. */
     private static String outcome(ObjectMapper mapper, String json, Class<?> target) {
@@ -232,6 +338,7 @@ class CommunityJsonMappersTest {
             case double[] a -> Arrays.toString(a);
             case float[] a -> Arrays.toString(a);
             case boolean[] a -> Arrays.toString(a);
+            case byte[] a -> Arrays.toString(a);
             case null, default -> text;
         };
     }
@@ -262,7 +369,8 @@ class CommunityJsonMappersTest {
     private static final class LenientBinding implements JsonMapperCustomizer {
         @Override
         public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
-            builder.enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            builder.disable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                     .disable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
                     .enable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
             for (LogicalType type : LogicalType.values()) {

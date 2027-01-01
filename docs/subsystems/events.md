@@ -114,6 +114,11 @@ operates on local memory, a PostgreSQL partition, or a Kafka cluster. (The SPI i
   | Kafka, auto commit | the record is committed by the client and is not redelivered |
   | outbox relay | the row is marked delivered when the bus accepts it, whatever a handler then does |
 
+  **Catch it in the handler.** With Kafka manual commit an undecodable event stops the consumer on every
+  redelivery, and the records of the same batch before it, handled but not committed, are delivered again
+  each time. A handler catches the `IllegalStateException` of `decode`, parks the event somewhere it can be
+  read later, and returns normally so the offset moves on.
+
   `AbstractJsonEventPayloadStrictBindingTck` holds a JSON binding to the refusals.
 
 **Implemented in 0.13.2 (Kafka driver and the events-to-persistence edge; no SPI or Core change):**

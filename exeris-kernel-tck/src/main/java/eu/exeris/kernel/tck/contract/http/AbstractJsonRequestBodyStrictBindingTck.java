@@ -15,14 +15,10 @@ import eu.exeris.kernel.spi.http.HttpRequestDecodingContext;
 import eu.exeris.kernel.spi.http.HttpRequestEncodingContext;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.tck.contract.json.AbstractJsonStrictBindingTck;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * TCK: {@link AbstractJsonStrictBindingTck} for request bodies, client encoder to server decoder.
@@ -84,19 +80,5 @@ public abstract class AbstractJsonRequestBodyStrictBindingTck extends AbstractJs
                 }
             }
         });
-    }
-
-    @ParameterizedTest(name = "a map key is request content: {0}")
-    @ValueSource(strings = {"{\"counts\":{\"hunter2\":12.7}}", "{\"times\":{\"hunter2\":\"hunter2\"}}",
-        "{\"numbers\":[\"hunter2\"]}"})
-    void doesNotEchoAMapKey(String json) {
-        Throwable refusal = catchThrowable(
-                () -> decode(json.getBytes(StandardCharsets.UTF_8), Containers.class));
-
-        assertThat(refusal).isInstanceOf(RequestBodyDecodeException.class);
-        int depth = 0;
-        for (Throwable link = refusal; link != null && depth < 16; link = link.getCause(), depth++) {
-            assertThat(String.valueOf(link.getMessage())).doesNotContain("hunter2");
-        }
     }
 }

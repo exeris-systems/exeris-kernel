@@ -2,7 +2,7 @@
  * Copyright (C) 2025-2026 Exeris Systems.
  * SPDX-License-Identifier: Apache-2.0
  */
-package eu.exeris.kernel.community.http;
+package eu.exeris.kernel.community.json;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
@@ -10,19 +10,28 @@ import tools.jackson.core.TokenStreamLocation;
 import java.lang.reflect.RecordComponent;
 
 /**
- * What a failed request decode keeps of the Jackson failure: its kind, where in the body it happened,
- * which record components led there, and the stack. No message and no cause of Jackson's is carried
- * over, because either can quote the request.
+ * What a codec keeps of a failed decode: its kind, where in the document it happened, which record
+ * components led there, and the stack. No message and no cause of Jackson's is carried over, because
+ * either can quote the document. A path step that is not a record component, a map key or the property of
+ * a class or a renamed property, is written as {@code ?}.
+ *
+ * @since 1.0
  */
-final class RequestBindingFailure extends RuntimeException {
+public final class BindingFailure extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
-    private RequestBindingFailure(String message) {
+    private BindingFailure(String message) {
         super(message, null, false, true);
     }
 
-    /* default */ static RequestBindingFailure describing(JacksonException failure) {
+    /**
+     * Describes {@code failure} without anything the document said.
+     *
+     * @param failure the Jackson failure
+     * @return a throwable to use as the cause of the codec's own exception
+     */
+    public static BindingFailure describing(JacksonException failure) {
         StringBuilder message = new StringBuilder(failure.getClass().getSimpleName());
         TokenStreamLocation location = failure.getLocation();
         if (location != null) {
@@ -35,7 +44,7 @@ final class RequestBindingFailure extends RuntimeException {
                 appendStep(message, step);
             }
         }
-        RequestBindingFailure sanitized = new RequestBindingFailure(message.toString());
+        BindingFailure sanitized = new BindingFailure(message.toString());
         sanitized.setStackTrace(failure.getStackTrace());
         return sanitized;
     }
