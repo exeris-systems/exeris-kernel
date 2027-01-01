@@ -4,6 +4,8 @@
  */
 package eu.exeris.kernel.core.http.http1;
 
+import eu.exeris.kernel.core.http.HttpFieldOctets;
+
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,9 @@ import java.util.Objects;
  * <h2>Contract</h2>
  * <p>Writes HTTP/1.1 status-line and header fields directly into a
  * {@link MemorySegment} — no intermediate String concatenation on the hot path.
+ *
+ * <p>A header field is written one octet per char (ISO-8859-1), under the rule of
+ * {@link HttpFieldOctets}. The reason phrase is ASCII.
  *
  * @since 0.5
  */
@@ -68,16 +73,17 @@ public final class Http1ResponseEncoder {
      * @param value  header value
      * @return new byte position after the header CRLF
      * @throws NullPointerException     if {@code name} or {@code value} is {@code null}
-     * @throws IllegalArgumentException if {@code name} or {@code value} carries a non-ASCII or
-     *                                  ASCII control character
+     * @throws IllegalArgumentException if {@link HttpFieldOctets} refuses {@code name} or
+     *                                  {@code value}
      */
     public static long writeHeader(MemorySegment seg, long offset, String name, String value) {
         Objects.requireNonNull(name, "HTTP header name must not be null");
         Objects.requireNonNull(value, "HTTP header value must not be null");
         long pos = offset;
+        HttpFieldOctets.requireName(name);
         pos = writeAscii(seg, pos, name);
         pos = writeBytes(seg, pos, COLON_SPACE);
-        pos = writeAscii(seg, pos, value);
+        pos = HttpFieldOctets.writeValue(value, seg, pos);
         pos = writeBytes(seg, pos, CRLF);
         return pos;
     }

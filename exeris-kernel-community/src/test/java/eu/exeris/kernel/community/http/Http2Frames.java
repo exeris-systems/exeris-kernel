@@ -105,6 +105,19 @@ final class Http2Frames {
                 new HttpHeader(":authority", "localhost")));
     }
 
+    /**
+     * A {@code GET} block whose {@code :path} carries the octets of {@code path} whatever they are,
+     * written by hand because {@link HpackEncoder} refuses the control characters a hostile peer sends.
+     * The path is shorter than 127 octets.
+     */
+    static byte[] hostileRequestBlock(String path) {
+        byte[] octets = path.getBytes(StandardCharsets.ISO_8859_1);
+        byte[] authority = "localhost".getBytes(StandardCharsets.US_ASCII);
+        return concat(
+                new byte[]{(byte) 0x82, (byte) 0x86, 0x04, (byte) octets.length}, octets,
+                new byte[]{0x01, (byte) authority.length}, authority);
+    }
+
     static byte[] encode(MemoryAllocator allocator, List<HttpHeader> headers) {
         try (LoanedBuffer block = allocator.allocateNetwork(4096)) {
             HpackEncoder encoder = new HpackEncoder(new HpackDynamicTable(0), allocator, false);

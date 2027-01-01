@@ -60,6 +60,19 @@ class CommunityFlowSchemaBootPostgresIT {
     }
 
     @Test
+    @DisplayName("table without the later columns: the boot fails, naming them and persistence.runMigrations")
+    void failsWhenColumnsAreMissing() throws Exception {
+        String url = newDatabase();
+        boot(url, FLOW_ON_WITH_MIGRATIONS);
+        execute(url, "ALTER TABLE exeris_saga_state DROP COLUMN trace_state");
+        execute(url, "ALTER TABLE exeris_saga_state DROP COLUMN wake_pending");
+
+        assertThatThrownBy(() -> boot(url, FLOW_ON))
+                .hasStackTraceContaining("lacks the column(s) trace_state, wake_pending")
+                .hasStackTraceContaining("persistence.runMigrations");
+    }
+
+    @Test
     @DisplayName("table in another schema than the search_path: the boot fails")
     void failsWhenTheTableIsOutsideTheSearchPath() throws Exception {
         String url = newDatabase();

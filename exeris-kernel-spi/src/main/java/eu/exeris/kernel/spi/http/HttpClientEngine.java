@@ -59,6 +59,10 @@ public interface HttpClientEngine extends AutoCloseable {
      *         or has been closed, refuses a {@code null} request with this and not with
      *         {@link IllegalStateException}
      * @throws IllegalStateException if the engine has not been started or has been closed
+     * @throws IllegalArgumentException if a header field of the request, or the {@code Host} field
+     *         the engine derives from the effective authority, cannot be sent under the charset rule
+     *         {@link HttpHeader} states; no octet of the request is sent, and {@code request.body()}
+     *         stays the caller's
      * @throws eu.exeris.kernel.spi.exceptions.crypto.TlsHandshakeException ({@code EX-NET-2001})
      *         if the request is carried over TLS and the server fails that verification
      * @implSpec MUST NOT close or retain {@code request.body()} on any path, success or exception.

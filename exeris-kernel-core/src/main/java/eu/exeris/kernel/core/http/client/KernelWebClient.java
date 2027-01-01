@@ -404,6 +404,10 @@ public final class KernelWebClient {
                 request = addressAndEnrich(built);
                 try {
                     response = engine.send(request);
+                } catch (IllegalArgumentException refused) {
+                    // The engine refuses the request itself and has sent nothing: the same request is
+                    // refused again, so this is the caller's error and no attempt for the policy.
+                    throw refused;
                 } catch (RuntimeException ex) {
                     transportFailure = ex;
                 }

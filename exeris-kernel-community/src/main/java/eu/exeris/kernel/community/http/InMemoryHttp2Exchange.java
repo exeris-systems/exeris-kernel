@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
         if (!responded.compareAndSet(false, true)) {
             throw new IllegalStateException("respond() already called for this exchange");
         }
+        CommunityHttpResponseFields.requireWritable(response, responded);
         capturedResponse = response;
     }
 
@@ -79,14 +80,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
         HttpEncodedBody encodedBody = encoder.encode(typedResponse.payload(), context);
         List<HttpHeader> mergedHeaders =
                 CommunityHttpResponseHeaders.merge(typedResponse.headers(), encodedBody.headers());
-        boolean responseCaptured = false;
-        try { //NOPMD UseTryWithResources — response body ownership transfers on success; close only on failure
+        try {
             respond(new HttpResponse(typedResponse.status(), request.version(), mergedHeaders, encodedBody.body()));
-            responseCaptured = true;
-        } finally {
-            if (!responseCaptured && encodedBody.body() != null) {
+        } catch (IllegalStateException ex) {
+            // Response body ownership transfers on success, and a refused field releases it in respond().
+            if (encodedBody.body() != null) {
                 encodedBody.body().close();
             }
+            throw ex;
         }
     }
 

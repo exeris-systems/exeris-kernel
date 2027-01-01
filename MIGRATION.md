@@ -24,6 +24,33 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
+
+This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
+`FlowSnapshot` apart. **The engine does not use the lease operations yet**: the columns are added and
+the store can write them, while the engine saves and restores instances as before.
+
+1. **Stop every 0.13 engine that shares the database, then migrate, then start 1.0.** A 0.13 engine
+   does not know about leases.
+2. **Apply `V1.0.0__add_saga_durability.sql`.** Start once with `persistence.runMigrations=true`,
+   under a role that may `ALTER` `exeris_saga_state` and create indexes on it, or apply
+   `db/migration/V1.0.0__add_saga_durability.sql` from the `exeris-kernel-community` jar yourself.
+   Without it the boot fails, naming the missing columns. Existing rows are not rewritten by hand:
+   they read as having no scope, trace context, timer, attempts or lease.
+3. **Migrate tenant-routed tables too.** `JdbcFlowSnapshotStore` opens its connections under the
+   context bound on the calling thread, so with `SEPARATED_SCHEMA` or `DEDICATED` isolation
+   `exeris_saga_state` can also live in a tenant's schema or database. Apply the same script there:
+   `persistence.runMigrations` and the boot check reach only the table that a connection opened
+   without a tenant context resolves.
+4. **Add the five components to record patterns** over `FlowSnapshot`: `scope`, `dueAt`,
+   `suspendedAt`, `stepAttempts`, `traceContext`. Construction needs no change. A store of your own
+   needs none either; it inherits `supportsDurableExecution() == false`. If it wraps another store it
+   inherits `false` until it delegates the new methods.
+5. **A test that saves to the heap `CommunityFlowSnapshotStore` twice** passes the stored
+   `schemaVersion` the second time, or gets `EX-FLOW-7002`.
+
+---
+
 ## 0.13.x → 1.0 — graph edge tables get an index on `target_id`
 
 In SQL/PGQ mode, Community `registerEdges` creates an index on `target_id` for each registered edge table
@@ -76,6 +103,26 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — a row-returning write outside a transaction is committed
+
+A data-modifying statement run through `executeQuery` outside a transaction is now persisted (see
+`CHANGELOG.md`). Steps 1 and 2 are for an application, steps 3 and 4 for an out-of-repo TCK binding.
+
+1. **Run a write that returns many rows inside `executeManaged`.** A standalone one is read into
+   memory in full before the commit, with no bound, so a large `DELETE ... RETURNING *` can fail
+   with `OutOfMemoryError` and leave nothing deleted. Inside a transaction the cursor is kept.
+2. **Do not run a standalone `executeQuery` write while a standalone cursor or `FOR UPDATE` lock is
+   open on the same connection.** The commit releases the locks, and the cursor fails at its next
+   fetch from the server. Wrap such a loop in `executeManaged`.
+3. **`AbstractPersistenceEngineTck`: check the statement hooks against your database.** Override
+   `rowReturningInsertSql` and `rowReturningDeleteSql` if it spells them differently, and return an
+   empty value only if `executeQuery` cannot run such a statement. Override `commitFailingWrite` if
+   it has deferred constraints; its four cases are skipped otherwise.
+4. **`AbstractTransactionalExecutorTck`: a stub engine must commit a standalone `executeUpdate`.**
+   A new case writes inside `query()`, throws, and counts the row.
+
+---
+
 ## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
 
 This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a
@@ -92,6 +139,24 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
    `telemetry.traceSamplingRatio` that is not a number in `[0.0, 1.0]`, or a set
    `telemetry.inboundTracePolicy` other than `CONTINUE`, `TRUSTED` or `RESTART`, fails the boot with
    `EX-CFG-1002`.
+
+---
+
+## 0.13.x → 1.0 — HTTP header fields are written as ISO-8859-1
+
+This is the step for a handler or a client caller that puts anything but printable ASCII into a header
+value.
+
+1. **Text outside ISO-8859-1 has to be encoded by you.** A value holding a char above `U+00FF`, such as
+   `Ł` or an emoji, was sent as UTF-8 on HTTP/2; `respond` now throws `IllegalArgumentException` on
+   both protocols, and so does `HttpClientEngine.send` for a request field. Use the encoding the field defines (RFC 8187 `filename*=`, percent-encoding), or,
+   where the peer expects raw UTF-8 octets, pass
+   `new String(text.getBytes(UTF_8), ISO_8859_1)`.
+2. **`U+0080`–`U+00FF` changes on the wire.** On HTTP/2 it was two UTF-8 octets and is now one. A value
+   echoed from a request needs nothing: it already holds one char per octet.
+3. **Control characters other than `HTAB` are refused**, on HTTP/2 as well as HTTP/1.1.
+4. **A client reads obs-text octets as `U+0080`–`U+00FF`**, not `U+FFFD`. A peer that sends UTF-8 is
+   re-read with `new String(value.getBytes(ISO_8859_1), UTF_8)`.
 
 ---
 
