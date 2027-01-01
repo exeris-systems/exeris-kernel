@@ -151,7 +151,8 @@ class TransactionOrchestratorTckTest extends AbstractTransactionalExecutorTck {
     /**
      * In-memory {@link PersistenceConnection} stub.
      * Maintains a staging area — rows are "written" to staging on INSERT
-     * and flushed to {@code committed} on COMMIT, discarded on ROLLBACK.
+     * and flushed to {@code committed} on COMMIT, discarded on ROLLBACK. An INSERT outside a
+     * transaction is committed at once.
      */
     private static final class InMemorySentinelConnection implements PersistenceConnection {
 
@@ -186,7 +187,7 @@ class TransactionOrchestratorTckTest extends AbstractTransactionalExecutorTck {
         public long executeUpdate(String sql) {
             ensureOpen();
             if (InMemorySentinelEngine.SQL_INSERT.equals(sql)) {
-                staging.add("row-" + System.nanoTime());
+                (inTransaction ? staging : committed).add("row-" + System.nanoTime());
                 return 1L;
             }
             return 0L;

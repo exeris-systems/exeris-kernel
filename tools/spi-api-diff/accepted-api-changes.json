@@ -360,6 +360,18 @@
     "justification": "Behaviour on the stable spi.persistence surface (ADR-077 Amendment A1); no signature change. A normal return means the transaction is committed. When a failed statement has aborted the transaction, so that the database would answer COMMIT with a rollback, commit() throws PersistenceProviderException (EX-PERS-5003, SQLSTATE 25P02) and leaves the transaction open for rollback(). Before 1.0 the Community driver reported that rollback as a successful commit, so the writes were lost without an error. executeManaged and an isolated inReadSession end in the same exception, nested or not. A caller that catches a failed statement and returns from the callback changes (MIGRATION.md, 0.13.x to 1.0); a failure undone with ROLLBACK TO SAVEPOINT still commits. The SPI compatibility gate compares signatures and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshot",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI record, stable spi.flow: the components scope, dueAt, suspendedAt, stepAttempts and traceContext are added, nineteen in all. The fourteen-parameter constructor is kept as an overload that passes the empty values, so construction links and compiles as before; a record pattern over the fourteen-component shape stops compiling, which no signature gate reports. MIGRATION.md carries the step."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshotStore",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI interface, stable spi.flow: supportsDurableExecution(), create, claim, checkpoint, resume, release, renew, signalWake and listResumable are added as default methods. The capability answers false and the operations throw UnsupportedOperationException, so an existing store links and compiles; one that answers true overrides them all and binds AbstractDurableFlowSnapshotStoreTck. The engine does not call them yet."
+  },
+  {
     "signature": "eu.exeris.kernel.spi.config.ConfigProvider$TelemetrySettings",
     "since": "1.0",
     "adr": "ADR-117",

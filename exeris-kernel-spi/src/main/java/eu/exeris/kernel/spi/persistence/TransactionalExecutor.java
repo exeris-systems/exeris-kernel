@@ -178,9 +178,12 @@ public interface TransactionalExecutor {
     void executeManaged(TransactionIsolation isolation, boolean readOnly, TransactionalWork work);
 
     /**
-     * Executes a read-only query and returns a result.
+     * Runs a query without a transaction boundary and returns a result.
      *
-     * <p>No transaction boundary is opened — auto-commit semantics.
+     * <p>Intended for reads; read-only is not enforced. Each data-modifying statement commits on its
+     * own and stays committed if the callback later throws; see
+     * {@linkplain PersistenceConnection Transaction Control}. Use
+     * {@link #executeManaged(TransactionalWork)} for atomicity or for functions that write.
      * The connection is closed when the lambda returns. A call that joins an enclosing
      * transaction runs inside it instead, on its connection, which stays open; see
      * <i>Nested calls</i> above.
@@ -262,6 +265,13 @@ public interface TransactionalExecutor {
     interface ReadSession {
         /**
          * Executes a query operation using the active read-session connection.
+         *
+         * <p>At {@link TransactionIsolation#READ_COMMITTED} the rule of
+         * {@link TransactionalExecutor#query(Function)} applies to writes. Above it, an
+         * implementation that honours the isolation level runs the session in a read-only
+         * transaction, where a write is refused if the driver and database enforce the read-only
+         * flag. The default {@link TransactionalExecutor#inReadSession(TransactionIsolation, Function)}
+         * does not honour the level, so the {@code query} rule applies at every level.
          *
          * @param query query callback; must not be {@code null}. The connection it receives is
          *              borrowed for the call and MUST NOT be closed by it
