@@ -196,6 +196,22 @@ credentials, so it is probed before it is first used and refused at its first re
 remembered. A probe that cannot run is refused with `EX-PERS-5001`, even with the consent. Not detected:
 a later `SET ROLE`, and the table-owner exemption of a table that is not `FORCE`'d.
 
+**A dedicated pool is built on first use, once per datasource key.** Requests that arrive during the
+build wait for it and share its pool or its failure. Other datasource keys, tenant pools, the shared
+pool and `close()` do not wait for it, and a build that ends after the engine has closed closes its
+pool and throws `IllegalStateException`. A failed build is not remembered, so the next request tries
+again. The pool is named `exeris-community-dedicated-<key>`.
+
+**The first connect is bounded, separately from `connectionTimeoutMs`.** A PostgreSQL datasource that
+sets no `loginTimeout` of its own gets 10 seconds; one in the URL wins over one in the datasource's
+properties. The driver's limit covers connecting only, not queries on an established connection. A
+request waiting for another's build gives up 2 seconds after that limit with `EX-PERS-5002`, as it
+does if its thread is interrupted (the interrupt flag stays set), and `close()` releases it at once.
+Other drivers get no property, so their building request is bounded only by the driver, and requests
+waiting for it give up after 12 seconds. pgjdbc abandons a connect that outlives `loginTimeout`
+without closing it: against a server that stays silent, each attempt leaves one driver thread and
+socket behind until the server drops the connection.
+
 ### Writes pin the scope tag (ADR-012 §4c.2, since 0.13)
 
 The reference owner policy pins the shared-scope tag of a written row as well as its owner, so a row's
@@ -552,7 +568,9 @@ shed) are covered by the Community admission tests.
 
 **Privacy note for `EX-PERS-5001`:** The `sanitizedConnectionUrl` field MUST have the `user:password@` userinfo
 segment stripped before capture. Emitting raw credentials constitutes a CWE-532 violation. See
-`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment.
+`KernelErrorCodes.EX_PERS_5001` Javadoc for the canonical enforcement comment. A failed role probe of a
+dedicated pool puts `dedicated datasource <key>` in that field and no part of the URL, because query
+parameters can carry credentials.
 
 **Lifecycle note for `EX-PERS-5006`:** A connection that triggered this code MUST NOT be returned to the pool.
 The engine must discard it immediately to prevent a poisoned connection from serving future requests.
