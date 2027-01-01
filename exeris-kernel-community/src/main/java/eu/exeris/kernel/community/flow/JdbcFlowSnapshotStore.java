@@ -194,7 +194,6 @@ public final class JdbcFlowSnapshotStore implements FlowSnapshotStore {
             "UPDATE exeris_saga_state SET lease_owner = ?, lease_until = " + LEASE_EXPIRY
                     + ", schema_version = schema_version + 1" + BY_PK
                     + " AND " + UNOWNED
-                    + " AND NOT (state = 'COMPENSATING' AND lease_until IS NULL)"
                     + " AND (" + EXECUTING
                     + " OR (state = 'PARKED' AND (wake_pending OR due_at <= ?)))";
 
