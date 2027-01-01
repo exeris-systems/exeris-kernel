@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.http;
 
+import eu.exeris.kernel.community.json.BindingFailure;
 import eu.exeris.kernel.spi.exceptions.http.RequestBodyDecodeException;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import tools.jackson.core.JacksonException;
@@ -90,7 +91,8 @@ final class JsonBodyCodecs {
             return mapper.readValue(bytes, targetType);
         } catch (JacksonException ex) {
             throw new IllegalStateException(
-                    "JSON deserialization failed for target type " + targetType.getName(), ex);
+                    "JSON deserialization failed for target type " + targetType.getName(),
+                    BindingFailure.describing(ex));
         }
     }
 
@@ -107,6 +109,9 @@ final class JsonBodyCodecs {
      * <p>The Wall is unaffected: the thrown type is SPI-owned, so no {@code tools.jackson.*} type
      * crosses the boundary.
      *
+     * <p>The cause is a {@link BindingFailure}, not the Jackson exception: Jackson quotes the
+     * offending value in its message, and whatever logs the cause chain would publish it.
+     *
      * @param mapper     application-owned {@link ObjectMapper}; never null
      * @param body       off-heap body buffer; never null
      * @param targetType desired payload runtime class; never null
@@ -122,7 +127,8 @@ final class JsonBodyCodecs {
         try {
             return mapper.readValue(bytes, targetType);
         } catch (JacksonException ex) {
-            throw RequestBodyDecodeException.malformedBody(targetType.getName(), bytes.length, ex);
+            throw RequestBodyDecodeException.malformedBody(
+                    targetType.getName(), bytes.length, BindingFailure.describing(ex));
         }
     }
 

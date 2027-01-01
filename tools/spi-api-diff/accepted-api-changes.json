@@ -264,6 +264,42 @@
     "justification": "TCK contract: a new suite, AbstractRlsBypassRoleCheckTck, asserting that a binding which installs its row-level-security interceptor refuses a SUPERUSER or BYPASSRLS role with EX-PERS-5009 and boots an ordinary role, or a bypassing role with the operator's consent. A binding implements roleName, bootWithRlsAs and tenantContext; an Enterprise persistence binding that installs such an interceptor adopts it. Source-compatible; no SPI class changes. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.spi.flow.model.FlowSnapshotStore#claim(long, long, java.util.UUID, java.time.Duration, java.time.Instant)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI javadoc, stable spi.flow: the descriptor is unchanged, the precondition is wider (amendment A1). A COMPENSATING row that was never leased can be claimed; listResumable still flags it stranded, which tells a recovery sweep to leave it alone. A store that answers true from supportsDurableExecution() and refuses such a row no longer conforms, and AbstractDurableFlowSnapshotStoreTck.Claim.takesAStrandedRow fails it. The operation is new in 1.0 and the engine does not call it yet. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowScheduler#schedule(eu.exeris.kernel.spi.flow.model.FlowExecutionPlan, eu.exeris.kernel.spi.flow.model.FlowContext)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour, stable spi.flow: the descriptor is unchanged. Scheduling an instance whose durable row is COMPENSATING, or sending a choreography Start for it, runs the compensations on its recorded stack and ends it FAILED_ROLLEDBACK; no step runs. It used to run forward from the failed step and could end COMPLETED. Compensations are therefore at-least-once across a restart and have to be idempotent. MIGRATION.md carries the step, including what to check on rows written by 0.13. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowScheduler#wake(eu.exeris.kernel.spi.flow.model.FlowContext)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour, stable spi.flow: the descriptor is unchanged, and so is the one of wake(long, long), which behaves the same. A wake refused at maxConcurrentFlows leaves the instance parked and wakeable, with or without a durable row, where it used to drop it from memory. One wake passes one park: a wake recorded during a run that then finds no free slot is dropped and reported through FlowDeferredWakeFailedEvent, and no longer makes the next wake pass two parks. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.FlowEngine#close()",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "Behaviour and SPI javadoc, stable spi.flow: the descriptor is unchanged. A step that throws or returns FAIL once close() has begun is no longer compensated or counted as failed; the instance stays as last persisted, and one without a durable row is neither compensated nor recovered. A rollback in progress stops before its next compensation where the row says COMPENSATING. MIGRATION.md carries the step. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.flow.IdempotencyGuard#releaseInstance(long, long)",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "SPI javadoc, stable spi.flow: the descriptor is unchanged, the caller is. The engine also calls it when a run ends before a terminal state because of close() or an Error, repeats a call that throws once, and reports a second failure instead of letting it end the run. An implementation has to accept the call for an instance that has not finished. A claim still stays behind after a crash or when a step outlives the join of close(); the javadoc says what to do then. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.tck.contract.flow.AbstractSagaRollbackTck",
+    "since": "1.0",
+    "adr": "ADR-116",
+    "justification": "TCK contract: a new suite, AbstractSagaRollbackTck, asserting what a saga keeps when a store refuses a write, a restart or close() interrupts it, or a wake finds no free slot. A binding implements createEngine(FlowSnapshotStore, int) and snapshotStore(), both abstract. A flow binding outside this repository adopts it; nothing fails until it does, and the javadoc of AbstractSagaRecoveryTck points to it. Source-compatible. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
+  },
+  {
     "signature": "eu.exeris.kernel.tck.contract.persistence.AbstractPersistenceEngineTck#createEngineWithDedicatedConfig(java.lang.String)",
     "since": "1.0",
     "adr": "ADR-012",
@@ -328,6 +364,12 @@
     "since": "0.13",
     "adr": "ADR-040",
     "justification": "Behaviour on the Community OIDC driver (ADR-040 Amendment A1): a fetched JWKS entry is installed only when its use is absent or sig, its alg is absent or the one its key type verifies (RS256 for an RSA key, EdDSA for an Ed25519 key), and no other installed entry publishes its kid; each installed key verifies only that algorithm, and an Ed25519 key now verifies EdDSA tokens. Before 0.13 use and alg were ignored and the last of two entries with one kid won, so an RSA key declaring RSA-OAEP or RS512, a key with use enc, and a kid two installable keys share verified RS256 tokens that are now denied with EX-SEC-2002. No signature changes: the static RSAPublicKey map constructors and the initialKeys parameter keep their types and pin each key to RS256. Community class, so this entry is a record for the release notes and is not read by the SPI compatibility gate."
+  },
+  {
+    "signature": "eu.exeris.kernel.community.json.JsonMapperCustomizer",
+    "since": "1.0",
+    "adr": "ADR-052",
+    "justification": "Behaviour of the Community JSON codecs behind HttpRequestBodyDecoder, HttpResponseBodyDecoder and EventPayloadCodec (ADR-052 Amendment A1); no signature change. In all five JsonMapperScopes a value of the wrong JSON type, or one the target cannot hold, is refused where it used to be converted: a request body with RequestBodyDecodeException, a response body and an event payload with IllegalStateException. A JsonMapperCustomizer restores the conversions per scope. What the kernel's encoders write, and what those of 0.13.x wrote, still reads back. MIGRATION.md, 0.13.x to 1.0, lists the conversions. The api-diff gate reports nothing."
   },
   {
     "signature": "eu.exeris.kernel.community.kafka.KafkaEventEngine#close()",

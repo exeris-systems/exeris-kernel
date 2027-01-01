@@ -11,11 +11,11 @@ status: active
 
 | Attribute      | Value                                                  |
 |:---------------|:-------------------------------------------------------|
-| **Status**     | **ACCEPTED** (2025-12-11, upd. 2026-12-27)             |
+| **Status**     | **ACCEPTED** (2025-12-11, upd. 2027-01-01)             |
 | **Deciders**   | Arkadiusz Przychocki                                   |
-| **Date**       | 2025-12-11 (Updated: 2026-12-27)                       |
+| **Date**       | 2025-12-11 (Updated: 2027-01-01)                       |
 | **Compliance** | [Strategic Pillar: No-Waste Compute](../whitepaper.md) |
-| **Amended**    | 2026-12-27 — what the transport stop waits for on §5; 2026-10-23 — the stream write contract on §3 (terminal wake, non-waiting `queueWrite`, `write` backpressure); 2026-10-23 — a send to a vanished peer on §3 (EX-NET-4008); 2026-10-20 — initialization deadline on §5 (EX-BOOT-0003); 2026-10-07 — §5 Kernel Lifecycle and Process Termination (**ACCEPTED** 2026-10-08), see [Amendments](#amendments) |
+| **Amended**    | 2027-01-01 — the standalone transport's stream handler on §3; 2026-12-27 — what the transport stop waits for on §5; 2026-10-23 — the stream write contract on §3 (terminal wake, non-waiting `queueWrite`, `write` backpressure); 2026-10-23 — a send to a vanished peer on §3 (EX-NET-4008); 2026-10-20 — initialization deadline on §5 (EX-BOOT-0003); 2026-10-07 — §5 Kernel Lifecycle and Process Termination (**ACCEPTED** 2026-10-08), see [Amendments](#amendments) |
 
 ## Context and Problem Statement
 
@@ -369,6 +369,15 @@ thread, or the host's lifecycle thread. Two of those carry none of the kernel's 
   subsystems, the deadline and the idempotence of the stop are unchanged. An idle HTTP/1.1 or HTTP/2
   connection is no longer in service. The bounds of the lingering close, and what a peer can still lose,
   are in [transport.md](../subsystems/transport.md#graceful-shutdown-phase-order-since-011).
+
+- **2027-01-01 — §3 The standalone transport's stream handler.** The §3 text is kept; this records how a
+  booted kernel meets it. `transport.mode` never booted: the engine was built in `initialize()`, where no
+  `MEMORY_ALLOCATOR` is bound. It is now built in `start()` behind a deferred `TransportEngine`, and the
+  application supplies its `StreamHandler` through the new slot
+  `spi.transport.TransportKernelProviders.TRANSPORT_STREAM_HANDLER`, bound around `boot()`, the shape of
+  `WebSocketKernelProviders`. The handler runs with `MEMORY_ALLOCATOR` bound on the stream's thread. `SERVER` or `DUAL` with no handler refuses the boot; `CLIENT` needs none. A
+  replaceable handler was rejected: `TransportEngine#setStreamHandler` is refused after `start()`, and stays
+  so.
 
 ## Engineering Protocol
 

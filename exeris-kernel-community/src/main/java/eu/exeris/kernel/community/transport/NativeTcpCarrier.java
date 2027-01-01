@@ -326,6 +326,10 @@ public final class NativeTcpCarrier implements TransportEngine {
         } catch (RuntimeException ex) {
             stopWatermarkRefresh();
             running.set(false);
+            // A failed bind leaves an open, unbound channel, and stop() returns early on an engine that
+            // never ran.
+            closeQuietly(serverChannel);
+            reactors.forEach(NativeTcpReactor::wakeup);
             throw ex;
         }
     }
@@ -786,6 +790,12 @@ public final class NativeTcpCarrier implements TransportEngine {
         for (NativeTcpReactor reactor : reactors) {
             reactor.start();
         }
+    }
+
+    /** Whether the listening channel is open; for tests. */
+    /* default */ boolean listenerOpen() {
+        ServerSocketChannel listener = serverChannel;
+        return listener != null && listener.isOpen();
     }
 
     private void startServerRuntime() {

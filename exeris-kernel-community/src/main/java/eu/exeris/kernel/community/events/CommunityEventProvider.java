@@ -26,9 +26,10 @@ import java.util.Optional;
  *
  * <p>The codec registry's {@code ObjectMapper} is sourced from
  * {@link CommunityJsonMappers#forScope(JsonMapperScope) CommunityJsonMappers.forScope(EVENTS)}
- * (the ADR-052 customization seam) rather than a hardcoded {@code new ObjectMapper()}, so an
+ * (the ADR-052 customization seam), so an
  * application-registered {@code JsonMapperCustomizer} can tune the event-payload mapper; with
- * none registered the mapper is the bare Jackson default.
+ * none registered the mapper refuses a payload value of the wrong JSON type and is otherwise the Jackson
+ * default.
  */
 public final class CommunityEventProvider implements EventProvider {
 
@@ -38,7 +39,7 @@ public final class CommunityEventProvider implements EventProvider {
     // Default JSON codec (ADR-046). Jackson stays a Community driver detail behind The Wall; the
     // registry is exposed to the bootstrapper as an SPI type and bound into
     // KernelProviders.EVENT_PAYLOAD_CODEC_REGISTRY. The mapper is sourced per-scope through the
-    // ADR-052 customization seam (bare default when no JsonMapperCustomizer is registered).
+    // ADR-052 customization seam.
     private static final EventPayloadCodecRegistry PAYLOAD_CODEC_REGISTRY =
             EventPayloadCodecRegistry.of(List.of(new CommunityJsonEventPayloadCodec(
                     CommunityJsonMappers.forScope(JsonMapperScope.EVENTS))));
