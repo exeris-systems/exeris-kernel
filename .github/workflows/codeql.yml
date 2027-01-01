@@ -1,10 +1,13 @@
 name: "CodeQL L0 Security Scan"
 
 on:
+  # The development lines too, where the code is written. A pull request is compared with the analysis
+  # of the branch it targets, so the push run on a line is what makes its pull requests report only
+  # what they add.
   push:
-    branches: [ "main" ]
+    branches: [ "main", "development/**" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "development/**" ]
   schedule:
     - cron: '43 13 * * 3'
 
