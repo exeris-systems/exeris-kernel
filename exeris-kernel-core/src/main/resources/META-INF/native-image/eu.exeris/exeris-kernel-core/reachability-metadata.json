@@ -639,7 +639,10 @@
           "void*",
           "jint",
           "jint"
-        ]
+        ],
+        "options": {
+          "captureCallState": true
+        }
       },
       {
         "returnType": "jlong",
@@ -682,7 +685,10 @@
           "void*",
           "jlong",
           "jint"
-        ]
+        ],
+        "options": {
+          "captureCallState": true
+        }
       },
       {
         "returnType": "jlong",
