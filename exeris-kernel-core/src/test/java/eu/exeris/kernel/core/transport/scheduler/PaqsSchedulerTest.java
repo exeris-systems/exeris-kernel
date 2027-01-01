@@ -921,7 +921,7 @@ class PaqsSchedulerTest {
         void nothingOpenSkipsTheWindow() {
             AtomicInteger reads = new AtomicInteger();
             PaqsScheduler sut = ScopedValue.where(TimeKernelProviders.TIME_SOURCE,
-                            source(() -> reads.incrementAndGet()))
+                            source(reads::incrementAndGet))
                     .call(() -> schedulerAtLevel(WatermarkLevel.NORMAL, stream -> { }));
 
             sut.close();
@@ -932,7 +932,7 @@ class PaqsSchedulerTest {
         private static void awaitQuietly(CountDownLatch latch) {
             try {
                 latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException interrupted) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         }

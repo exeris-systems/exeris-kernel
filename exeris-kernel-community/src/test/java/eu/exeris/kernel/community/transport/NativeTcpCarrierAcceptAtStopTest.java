@@ -60,7 +60,7 @@ class NativeTcpCarrierAcceptAtStopTest {
         carrier.start();
         Thread acceptor = (Thread) field("acceptorThread").get(carrier);
 
-        try (Socket first = connect(port)) {
+        try (Socket _ = connect(port)) {
             acceptor.join(TimeUnit.SECONDS.toMillis(10L));
             assertThat(acceptor.isAlive()).as("the accept loop has ended").isFalse();
 
@@ -79,9 +79,9 @@ class NativeTcpCarrierAcceptAtStopTest {
         peer.setSoTimeout((int) TimeUnit.SECONDS.toMillis(5L));
         try {
             return peer.getInputStream().read() < 0;
-        } catch (SocketTimeoutException stillOpen) {
+        } catch (SocketTimeoutException _) {
             return false;
-        } catch (SocketException reset) {
+        } catch (SocketException _) {
             return true;
         }
     }

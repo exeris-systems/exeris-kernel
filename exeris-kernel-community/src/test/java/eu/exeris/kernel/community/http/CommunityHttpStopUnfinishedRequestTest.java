@@ -231,6 +231,7 @@ class CommunityHttpStopUnfinishedRequestTest {
 
                 assertThat(framesUpTo(client.getInputStream(), FRAME_HEADERS))
                         .as("the response HEADERS, with no GOAWAY ahead of them")
+                        .isNotEmpty()
                         .doesNotContain(FRAME_GOAWAY);
                 client.close();
                 stopper.join(PROMPT_MILLIS);
@@ -286,7 +287,7 @@ class CommunityHttpStopUnfinishedRequestTest {
         @DisplayName("nothing sent before the handshake")
         void silentBeforeHandshake(HttpVersion maxVersion) throws Exception {
             Server server = tls(maxVersion);
-            try (server; Socket client = server.connect()) {
+            try (server; Socket _ = server.connect()) {
                 pause(SETTLE_MILLIS);
                 assertPromptStop(server);
             }
@@ -522,7 +523,7 @@ class CommunityHttpStopUnfinishedRequestTest {
     private static void closeAtEndOfStream(Socket client) {
         try (client) {
             client.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
-        } catch (IOException ex) {
+        } catch (IOException _) {
             // The server's teardown may reset instead of ending the stream.
         }
     }

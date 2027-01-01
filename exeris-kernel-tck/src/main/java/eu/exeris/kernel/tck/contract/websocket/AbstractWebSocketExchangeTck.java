@@ -498,7 +498,7 @@ public abstract class AbstractWebSocketExchangeTck {
                     if (release.await(WIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                         exchange.send("done");
                     }
-                } catch (InterruptedException interrupted) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             };
