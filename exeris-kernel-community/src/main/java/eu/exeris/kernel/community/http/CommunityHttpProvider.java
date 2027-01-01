@@ -45,7 +45,7 @@ public final class CommunityHttpProvider implements HttpProvider {
     private static final String CONFIG_NOT_NULL = "config must not be null";
 
     // Each JSON codec sources its Jackson mapper per-scope through the ADR-052 customization seam.
-    // With no JsonMapperCustomizer registered, every scope yields a bare default mapper (unchanged).
+    // With no JsonMapperCustomizer registered, every scope yields the strict-binding default mapper.
     private static final HttpResponseBodyEncoderRegistry ENCODER_REGISTRY = buildDefaultRegistry();
     private static final HttpRequestBodyEncoderRegistry REQUEST_BODY_ENCODER_REGISTRY =
             HttpRequestBodyEncoderRegistry.of(List.of(new CommunityJsonRequestBodyEncoder(

@@ -1,11 +1,21 @@
+---
+title: "ADR-052: Community JSON Mapper Customization Seam — JsonMapperCustomizer / JsonMapperScope"
+type: adr
+slug: adr/ADR-052
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-052: Community JSON Mapper Customization Seam — `JsonMapperCustomizer` / `JsonMapperScope`
 
 | Attribute       | Value                                                                                                       |
 |:----------------|:------------------------------------------------------------------------------------------------------------|
 | **ADR #**       | **052** (reserved 2026-07-19 in `exeris-docs/adr-index.md`).                                                 |
-| **Status**      | **Accepted** — target **v0.10.1**. Per-repo (`exeris-kernel`); no `exeris-tooling` / enterprise lockstep.   |
+| **Status**      | **Accepted** (2026-07-19, upd. 2027-01-01) — target **v0.10.1**. Per-repo (`exeris-kernel`); no `exeris-tooling` / enterprise lockstep.   |
 | **Deciders**    | Arkadiusz Przychocki                                                                                         |
 | **Date**        | 2026-07-19                                                                                                   |
+| **Amended**     | 2027-01-01 — reading is strict: a JSON value of the wrong type is refused in every scope (amendment A1) |
 | **Scope**       | kernel/community (per-repo)                                                                                  |
 | **Owning Repo** | `exeris-kernel`                                                                                              |
 | **Compliance**  | The Wall (ADR-006); No Waste Compute; Java-26 idioms (ServiceLoader model, immutable carriers); extends the body/event codec lineage (ADR-009 / ADR-034 / ADR-036 / ADR-046) |
@@ -75,6 +85,10 @@ customizer `appliesTo(scope)` — the exact pre-0.10.1 object, with no `JsonMapp
 round-trip that could drift from the bare-constructor defaults. The customizing builder path is entered
 only when at least one customizer opts in. Pinned by
 `CommunityJsonMappersTest.noCustomizerYieldsByteIdenticalDefaultMapper` across every scope.
+
+> _Amended by [A1](#amendment-a1-2027-01-01-a-json-value-of-the-wrong-type-is-refused): since 1.0 this holds for
+> writing only. Reading is strict, every mapper is built through the builder, and the pinning test is
+> `CommunityJsonMappersTest.noCustomizerSerializesLikeABareMapper`._
 
 "Byte-identical" refers to **serialized output + default configuration**, not object identity: what *does*
 change is that each quadrant now builds its own mapper (§3) instead of the former single shared
@@ -163,3 +177,40 @@ supplying its own `JsonMapperCustomizer` + the module dependency + a `META-INF/s
 4. **Docs.** `docs/subsystems/http.md` and `docs/subsystems/events.md` note the seam.
 5. **Release.** Lands on `feature/v0101-configurable-json-mapper` off `main`; forward-ported to
    `development/0.11.0`.
+
+## Amendment A1 (2027-01-01): a JSON value of the wrong type is refused
+
+**Root cause.** The codecs were built on a bare `new ObjectMapper()`, and §2 of this ADR then pinned those
+defaults as they were. Jackson 3.3.0 has `ACCEPT_FLOAT_AS_INT` and `ALLOW_COERCION_OF_SCALARS` on and
+`FAIL_ON_NUMBERS_FOR_ENUMS` off, so the codecs read `12.7` into an `int` as `12`, `20000` into a
+`LocalDate` as 2024-10-04 and `1` into an enum as its second constant. No page and no TCK stated these
+conversions.
+
+**Decision.** All five scopes refuse them by default. This replaces §2's "byte-identical default" for
+reading; serialization is unchanged. The defaults are set on the builder before any customizer runs, so
+`JsonMapperCustomizer` remains the way to relax them, per scope. The conversions are listed in
+[http.md](../subsystems/http.md). The refusal surfaces through each decoder's own contract: a request body
+raises `RequestBodyDecodeException` ([ADR-036](ADR-036-server-side-request-body-decoder-spi.md) §2), a
+response body and an event payload `IllegalStateException`.
+
+**What configuration does not reach.** On Jackson 3.3.0 several targets convert whatever the coercion
+settings say: the `java.time` and older date types, `byte` from 128 to 255, a number that overflows `double`
+or `float` or that they cannot hold exactly, the string-backed types, enums created from a string, and some
+map keys. Community deserializer guards cover them. Each reads a setting of the mapper
+(`ACCEPT_FLOAT_AS_INT` for a value held only in part, `ALLOW_COERCION_OF_SCALARS` for a string read as a
+number, `FAIL_ON_NUMBERS_FOR_ENUMS`, or the shape's coercion action), so relaxing the setting relaxes the
+guard. They wrap Jackson's own deserializers only: a `java.time` one by identity with the instance Jackson
+registers, the others by exact class, so nothing the application registers is touched. A duplicate name is
+refused by `STRICT_DUPLICATE_DETECTION`.
+
+**Kept, because the encoder writes it.** An integer for `Year` and `Month`; the empty string for `URI`,
+`Locale` and `Pattern`; the strings for NaN and infinity; and what a property's own `@JsonFormat` shape
+declares. Refusing them would make the kernel unable to read its own output, and events written by 0.13.x.
+
+**Accepted.** A decimal rounds into `double` or `float`. Offsets are read at UTC.
+
+**Limit.** A numeric property the application annotates to be written as a string
+(`@JsonFormat(shape = STRING)`) is refused on read, because Jackson's number deserializers take no
+per-property permission.
+
+No cause chain of a decoder carries Jackson's exception, whose message quotes the offending value.

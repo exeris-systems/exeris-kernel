@@ -366,6 +366,12 @@
     "justification": "Behaviour on the Community OIDC driver (ADR-040 Amendment A1): a fetched JWKS entry is installed only when its use is absent or sig, its alg is absent or the one its key type verifies (RS256 for an RSA key, EdDSA for an Ed25519 key), and no other installed entry publishes its kid; each installed key verifies only that algorithm, and an Ed25519 key now verifies EdDSA tokens. Before 0.13 use and alg were ignored and the last of two entries with one kid won, so an RSA key declaring RSA-OAEP or RS512, a key with use enc, and a kid two installable keys share verified RS256 tokens that are now denied with EX-SEC-2002. No signature changes: the static RSAPublicKey map constructors and the initialKeys parameter keep their types and pin each key to RS256. Community class, so this entry is a record for the release notes and is not read by the SPI compatibility gate."
   },
   {
+    "signature": "eu.exeris.kernel.community.json.JsonMapperCustomizer",
+    "since": "1.0",
+    "adr": "ADR-052",
+    "justification": "Behaviour of the Community JSON codecs behind HttpRequestBodyDecoder, HttpResponseBodyDecoder and EventPayloadCodec (ADR-052 Amendment A1); no signature change. In all five JsonMapperScopes a value of the wrong JSON type, or one the target cannot hold, is refused where it used to be converted: a request body with RequestBodyDecodeException, a response body and an event payload with IllegalStateException. A JsonMapperCustomizer restores the conversions per scope. What the kernel's encoders write, and what those of 0.13.x wrote, still reads back. MIGRATION.md, 0.13.x to 1.0, lists the conversions. The api-diff gate reports nothing."
+  },
+  {
     "signature": "eu.exeris.kernel.community.kafka.KafkaEventEngine#close()",
     "since": "0.13",
     "adr": "ADR-101",
