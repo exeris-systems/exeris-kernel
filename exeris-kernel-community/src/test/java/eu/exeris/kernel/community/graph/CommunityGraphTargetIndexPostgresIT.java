@@ -92,7 +92,7 @@ class CommunityGraphTargetIndexPostgresIT {
     @BeforeAll
     static void start() throws SQLException {
         sql("CREATE ROLE " + APP_ROLE + " LOGIN PASSWORD '" + APP_PASSWORD + "'");
-        owner = engine(POSTGRES.getUsername(), POSTGRES.getPassword(), Map.of("rls.allowBypassRole", "true"));
+        owner = engine(POSTGRES.getUsername(), POSTGRES.getPassword(), true, Map.of("rls.allowBypassRole", "true"));
         owner.registerInterceptor(RlsConnectionInterceptor.INSTANCE);
         app = engine(APP_ROLE, APP_PASSWORD, Map.of());
     }
@@ -341,9 +341,14 @@ class CommunityGraphTargetIndexPostgresIT {
     }
 
     private static PersistenceEngine engine(String user, String password, Map<String, String> options) {
+        return engine(user, password, false, options);
+    }
+
+    private static PersistenceEngine engine(String user, String password, boolean rlsEnabled,
+                                            Map<String, String> options) {
         return new CommunityPersistenceProvider().createEngine(new PersistenceConfig(
                 POSTGRES.getJdbcUrl(), user, password,
-                2, 0, 5_000L, 60_000L, 600_000L, false, false, false, 0, options, Map.of()));
+                2, 0, 5_000L, 60_000L, 600_000L, rlsEnabled, false, false, 0, options, Map.of()));
     }
 
     private static void register(PersistenceEngine persistence, GraphEdgeDescriptor... edges) {
