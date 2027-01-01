@@ -60,7 +60,8 @@ public interface PersistenceEngine extends AutoCloseable {
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5002} when no
      *         connection becomes available within the configured acquisition timeout, or
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} when a
-     *         registered {@link ConnectionInterceptor} fails to configure the connection
+     *         registered {@link ConnectionInterceptor} fails to configure the connection, or when
+     *         {@link #openConnection(StorageContext)} refuses the ambient context
      * @implSpec <b>Isolation obligation (since 0.12).</b> An implementation MUST resolve the
      *           caller's ambient storage context — {@code KernelProviders.storageContextOrSystem()}
      *           — and configure the connection for it exactly as
@@ -103,15 +104,22 @@ public interface PersistenceEngine extends AutoCloseable {
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5002} when no
      *         connection becomes available within the configured acquisition timeout, or
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} when a
-     *         registered {@link ConnectionInterceptor} fails, or when a
+     *         registered {@link ConnectionInterceptor} fails, when a
      *         {@link StorageContext.IsolationStrategy#DEDICATED} context names no datasource key, or
-     *         one absent from {@link PersistenceConfig#dedicatedDataSources()}
+     *         one absent from {@link PersistenceConfig#dedicatedDataSources()}, or when a
+     *         {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context reaches an engine
+     *         whose {@link PersistenceConfig#rlsEnabled()} is {@code false}
      * @implSpec With per-tenant pooling disabled, an implementation MAY delegate to
      *           {@link #openConnection()} and issue a parameterised
      *           {@code SET LOCAL exeris.tenant_id} command using the isolation key from the
      *           context. Whichever route it takes, the session keys named on
      *           {@link ConnectionInterceptor} are published on every strategy, so that a
      *           connection never reaches a caller carrying the previous borrower's scope.
+     *           <p>While {@link PersistenceConfig#rlsEnabled()} is {@code false}, an implementation
+     *           MUST refuse a {@link StorageContext.IsolationStrategy#SEPARATED_SCHEMA} context
+     *           with {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} before
+     *           it hands out a connection, whatever interceptors are registered, because the key is
+     *           the operator's declaration that isolation is enforced per connection (since 1.0).
      *           <p>Under {@link StorageContext.IsolationStrategy#DEDICATED} the connection MUST come
      *           from the datasource configured under {@link StorageContext#dataSourceKey()} and from
      *           no other. Where the key is absent or not configured the open MUST be refused; the

@@ -82,7 +82,14 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
     private static final String ENGINE_CLOSED_MESSAGE = "CommunityPersistenceEngine is closed";
     private static final long MIN_CONNECTION_TIMEOUT_MS = 250L;
     private static final Runnable NOOP_ON_CLOSE = () -> { };
-    private static final String REQUIRED_SHARED_INTERCEPTOR = "RlsConnectionInterceptor";
+    private static final String NO_ISOLATION_KEY = "[none]";
+    private static final String REQUIRED_INTERCEPTOR = "RlsConnectionInterceptor";
+    private static final String SCHEMA_REQUIRES_RLS =
+            "SEPARATED_SCHEMA strategy requires persistence.rlsEnabled=true: search_path is set only under it";
+    private static final String SCHEMA_REQUIRES_INTERCEPTOR =
+            "RLS enabled but no ConnectionInterceptor is registered for SEPARATED_SCHEMA strategy";
+    private static final String SHARED_REQUIRES_INTERCEPTOR =
+            "RLS enabled but no ConnectionInterceptor is registered for SHARED strategy";
     private static final String RUN_MIGRATIONS_KEY = "run.migrations";
     private static final String ALLOW_BYPASS_ROLE_KEY = "rls.allowBypassRole";
 
@@ -167,6 +174,14 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         return openPhysicalConnection();
     }
 
+    @Override
+    public void requireAmbientContextServable() {
+        StorageContext ambient = KernelProviders.storageContextOrSystem();
+        if (ambient.strategy() == StorageContext.IsolationStrategy.SEPARATED_SCHEMA) {
+            ensureIsolationEnforceable(ambient, interceptorSnapshot.get());
+        }
+    }
+
     /* default */ PersistenceConnection openPhysicalConnection() {
         if (closed) {
             throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
@@ -188,15 +203,25 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A {@code SEPARATED_SCHEMA} context requires {@code persistence.rlsEnabled=true} and a
+     * registered {@link ConnectionInterceptor}; under the same key, so does a {@code SHARED} context
+     * with an isolation key. A context that misses its requirement is refused with
+     * {@code EX-PERS-5006} before any pool or request session is consulted.
+     */
     @Override
     public PersistenceConnection openConnection(StorageContext storageContext) {
         if (closed) {
             throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
         }
-        firstConnectionOpened.set(true);
         String tenantKey = selectTenantKey(storageContext);
+        ensureIsolationEnforceable(storageContext, interceptorSnapshot.get());
+        // Set after the check: a refused open hands out nothing, so the missing interceptor can still
+        // be registered. The list the open runs is read after the flag, so it is not older than it.
+        firstConnectionOpened.set(true);
         List<ConnectionInterceptor> snapshot = interceptorSnapshot.get();
-        ensureSharedInterceptorPresent(storageContext, snapshot);
 
         PersistenceSessionBox requestBox = PersistenceSessionBox.currentOrNull();
         if (requestBox != null && requestBox.belongsTo(this)) {
@@ -218,14 +243,18 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
      * <p>{@code PINNED} while a request session of this engine is bound and either holds no
      * connection yet or holds one under the context's scope key. {@code INDEPENDENT} with no
      * session bound, with another engine's, or under another scope key. {@code UNKNOWN} where the
-     * open would fail: a closed engine, a released request session, or a {@code DEDICATED} context
-     * naming no configured datasource.
+     * open would fail: a closed engine, a released request session, a {@code DEDICATED} context
+     * naming no configured datasource, or a context {@link #openConnection(StorageContext)} refuses
+     * for want of {@code persistence.rlsEnabled} or of a registered interceptor.
      */
     @Override
     public ConnectionAffinity connectionAffinity(StorageContext storageContext) {
         Objects.requireNonNull(storageContext, "storageContext must not be null");
         if (closed || storageContext.strategy() == StorageContext.IsolationStrategy.DEDICATED
                 && storageContext.dataSourceKey().filter(config.dedicatedDataSources()::containsKey).isEmpty()) {
+            return ConnectionAffinity.UNKNOWN;
+        }
+        if (unmetRequirement(storageContext, interceptorSnapshot.get()) != null) {
             return ConnectionAffinity.UNKNOWN;
         }
         PersistenceSessionBox requestBox = PersistenceSessionBox.currentOrNull();
@@ -278,7 +307,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
                 discardAfterInterceptorFailure(tenantHikari, conn);
                 throw PersistenceProviderException.interceptorInitFailed(
                         interceptor.getClass().getSimpleName(),
-                        storageContext.isolationKey().orElse("[none]"),
+                        storageContext.isolationKey().orElse(NO_ISOLATION_KEY),
                         ex);
             }
         }
@@ -419,7 +448,7 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
             case DEDICATED -> {
                 String dataSourceKey = storageContext.dataSourceKey()
                         .orElseThrow(() -> PersistenceProviderException.dedicatedDatasourceNotFound(
-                                CommunityPersistenceConstants.PROVIDER_ID, "[none]"));
+                                CommunityPersistenceConstants.PROVIDER_ID, NO_ISOLATION_KEY));
                 if (!config.dedicatedDataSources().containsKey(dataSourceKey)) {
                     throw PersistenceProviderException.dedicatedDatasourceNotFound(
                             CommunityPersistenceConstants.PROVIDER_ID, dataSourceKey);
@@ -440,25 +469,38 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
         }
     }
 
-    private void ensureSharedInterceptorPresent(StorageContext storageContext,
-                                                List<ConnectionInterceptor> snapshot) {
-        if (!config.rlsEnabled()) {
-            return;
-        }
-        if (storageContext.strategy() != StorageContext.IsolationStrategy.SHARED) {
-            return;
-        }
-        String isolationKey = storageContext.isolationKey().orElse(null);
-        if (isolationKey == null || isolationKey.isBlank()) {
-            return;
-        }
-        if (snapshot.isEmpty()) {
+    private void ensureIsolationEnforceable(StorageContext storageContext,
+                                            List<ConnectionInterceptor> snapshot) {
+        String unmet = unmetRequirement(storageContext, snapshot);
+        if (unmet != null) {
             throw PersistenceProviderException.interceptorInitFailed(
-                    REQUIRED_SHARED_INTERCEPTOR,
-                    isolationKey,
-                    new IllegalStateException(
-                            "RLS enabled but no ConnectionInterceptor is registered for SHARED strategy"));
+                    REQUIRED_INTERCEPTOR,
+                    storageContext.isolationKey().orElse(NO_ISOLATION_KEY),
+                    new IllegalStateException(unmet));
         }
+    }
+
+    /**
+     * What this engine lacks to apply the context's isolation, or {@code null} when nothing.
+     *
+     * <p>Only the interceptor sets {@code search_path}, so without it a {@code SEPARATED_SCHEMA}
+     * request resolves names in the default schema. The configuration key is the rule for that
+     * strategy: an interceptor registered by hand does not stand in for it.
+     */
+    private String unmetRequirement(StorageContext storageContext, List<ConnectionInterceptor> snapshot) {
+        return switch (storageContext.strategy()) {
+            case SEPARATED_SCHEMA -> {
+                if (!config.rlsEnabled()) {
+                    yield SCHEMA_REQUIRES_RLS;
+                }
+                yield snapshot.isEmpty() ? SCHEMA_REQUIRES_INTERCEPTOR : null;
+            }
+            case SHARED -> config.rlsEnabled() && snapshot.isEmpty()
+                    && storageContext.isolationKey().filter(key -> !key.isBlank()).isPresent()
+                    ? SHARED_REQUIRES_INTERCEPTOR
+                    : null;
+            case DEDICATED -> null;
+        };
     }
 
     private static void discardAfterInterceptorFailure(CommunityHikariSupport tenantHikari,
