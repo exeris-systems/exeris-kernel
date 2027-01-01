@@ -11,7 +11,7 @@ status: active
 
 | Attribute      | Value                                                          |
 |:---------------|:---------------------------------------------------------------|
-| **Status**     | **ACCEPTED — REVISED 2026-03-13**                              |
+| **Status**     | **ACCEPTED** (2026-03-10, upd. 2026-12-31)                     |
 | **Deciders**   | Arkadiusz Przychocki                                           |
 | **Date**       | 2026-03-10                                                     |
 | **Revised**    | 2026-03-13                                                     |
