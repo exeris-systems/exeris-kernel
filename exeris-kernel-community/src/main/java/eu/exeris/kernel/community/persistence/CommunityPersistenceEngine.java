@@ -17,6 +17,7 @@ import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
 import eu.exeris.kernel.spi.persistence.PersistenceHealthStatus;
 import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.security.ImmutableStorageContext;
 import eu.exeris.kernel.spi.security.StorageContext;
 
 import java.sql.Connection;
@@ -60,7 +61,8 @@ import java.util.concurrent.atomic.AtomicReference;
 // façade role seen as imports: each PersistenceEngine member brings its SPI type with it.
 @SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.CyclomaticComplexity", "PMD.GodClass",
         "PMD.TooManyMethods"})
-final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalConnectionSource {
+final class CommunityPersistenceEngine
+        implements PersistenceEngine, PhysicalConnectionSource, KernelConnectionSource {
 
     /**
      * The migrations run at bootstrap, in order. Hand-maintained rather than discovered: adding a file
@@ -172,6 +174,15 @@ final class CommunityPersistenceEngine implements PersistenceEngine, PhysicalCon
     @Override
     public PersistenceConnection openPhysical() {
         return openPhysicalConnection();
+    }
+
+    @Override
+    public PersistenceConnection openKernelConnection() {
+        if (closed) {
+            throw new IllegalStateException(ENGINE_CLOSED_MESSAGE);
+        }
+        return openPhysicalConnection(ImmutableStorageContext.GLOBAL,
+                CommunityPersistenceConstants.SHARED_TENANT, interceptorSnapshot.get());
     }
 
     @Override
