@@ -363,15 +363,21 @@ public abstract class AbstractDurableFlowSnapshotStoreTck {
         }
 
         @Test
-        @DisplayName("is refused for a COMPENSATING row that was never leased")
-        void refusesAStrandedRow() {
+        @DisplayName("takes a COMPENSATING row that was never leased, which the listing flags stranded")
+        void takesAStrandedRow() {
             UUID id = UUID.randomUUID();
             seedRowWithoutDurability(store, snapshot(id, FlowState.COMPENSATING, 1L));
-
-            assertThat(claim(id, other)).isEmpty();
+            FlowSnapshot unwinding = load(id).orElseThrow();
             assertThat(store.listResumable(List.of(DEFINITION), NOW, Optional.empty(), PAGE))
                     .singleElement()
                     .satisfies(row -> assertThat(row.stranded()).isTrue());
+
+            assertThat(claim(id, other)).hasValueSatisfying(taken -> {
+                assertThat(taken.state()).isEqualTo(FlowState.COMPENSATING);
+                assertThat(taken.stackPointer()).isEqualTo(unwinding.stackPointer());
+                assertThat(taken.schemaVersion()).isEqualTo(unwinding.schemaVersion() + 1);
+            });
+            assertThat(claim(id, owner)).as("the lease is held").isEmpty();
         }
 
         @Test

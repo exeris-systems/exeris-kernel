@@ -169,9 +169,9 @@ class CoreFlowRuntimeTest {
                     TimeSource.SYSTEM
             );
 
-            assertThat(instance.claimPendingWake())
+            assertThat(instance.beginScheduleAfterDeferredWake())
                     .as("an instance nobody tried to wake has nothing deferred")
-                    .isFalse();
+                    .isNegative();
 
             assertThat(instance.beginScheduleAfterWake())
                     .as("the first wake claims scheduling outright")
@@ -180,21 +180,55 @@ class CoreFlowRuntimeTest {
                     .as("a second wake cannot schedule — the first run still owns the instance")
                     .isNegative();
 
-            assertThat(instance.claimPendingWake())
+            instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake())
                     .as("that refusal must leave the intent recorded; dropping it here is the defect "
                             + "this pins, and it is invisible from outside the instance")
-                    .isTrue();
-            assertThat(instance.claimPendingWake())
+                    .isEqualTo(1);
+            instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake())
                     .as("claimed exactly once — a second claimant would launch the flow twice")
-                    .isFalse();
+                    .isNegative();
 
+            assertThat(instance.beginScheduleAfterWake()).isEqualTo(1);
             assertThat(instance.beginScheduleAfterWake())
                     .as("still scheduled, so this refuses too")
                     .isNegative();
-            assertThat(instance.claimPendingWake())
-                    .as("each refusal re-arms; a wake after an earlier one was consumed is a "
-                            + "separate request and must not be swallowed by the previous claim")
+            assertThat(instance.abandonScheduleAfterWake())
+                    .as("the run never started: the wake recorded meanwhile is reported as dropped")
                     .isTrue();
+            assertThat(instance.beginScheduleAfterDeferredWake())
+                    .as("and not kept, or it would pass a second park with the wake sent instead")
+                    .isNegative();
+
+            assertThat(instance.beginScheduleAfterWake()).isEqualTo(1);
+            assertThat(instance.beginScheduleAfterWake()).isNegative();
+            instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterWake())
+                    .as("a run that leaves the park answers the recorded wake as well")
+                    .isEqualTo(1);
+            instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake())
+                    .as("so it is not honoured again at the next park")
+                    .isNegative();
+
+            assertThat(instance.beginScheduleAfterWake()).isEqualTo(1);
+            instance.state(FlowState.PARKED);
+            assertThat(instance.beginScheduleAfterWake()).isNegative();
+            assertThat(instance.beginScheduleAfterDeferredWake())
+                    .as("an earlier run that ends late must not start beside the one that holds it")
+                    .isNegative();
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake())
+                    .as("nor take the wake that is owed to that run")
+                    .isEqualTo(1);
+            instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake()).isNegative();
         }
     }
 
@@ -795,7 +829,9 @@ class CoreFlowRuntimeTest {
             assertThat(event.getLong("activeFlows"))
                     .as("shutdown event must capture counters after runtime quiesces")
                     .isZero();
-            assertThat(event.getLong("failedFlows")).isEqualTo(1L);
+            assertThat(event.getLong("failedFlows"))
+                    .as("a step the close interrupted has not failed")
+                    .isZero();
         }
     }
 
@@ -926,14 +962,15 @@ class CoreFlowRuntimeTest {
 
     @Test
     @Timeout(value = 20, unit = TimeUnit.SECONDS)
-    @DisplayName("late failed exit after close preserves counters but releases claims and finalizes the snapshot")
-    void lateFailedExitAfterCloseStillReleasesClaimsAndFinalizesSnapshot() throws Exception {
+    @DisplayName("late failed exit after close preserves counters, releases claims and keeps the parked snapshot")
+    void lateFailedExitAfterCloseReleasesClaimsAndKeepsTheParkedSnapshot() throws Exception {
         InMemorySnapshotStore snapshotStore = new InMemorySnapshotStore();
         TrackingIdempotencyGuard guard = new TrackingIdempotencyGuard();
         CountDownLatch parked = new CountDownLatch(1);
         CountDownLatch resumed = new CountDownLatch(1);
         CountDownLatch interruptObserved = new CountDownLatch(1);
         AtomicReference<Boolean> allowExit = new AtomicReference<>(false);
+        AtomicReference<Thread> worker = new AtomicReference<>();
 
         CoreFlowEngine engine = startedEngine(true, snapshotStore, guard);
         try {
@@ -943,6 +980,7 @@ class CoreFlowRuntimeTest {
                         return FlowOutcome.PARK;
                     }, null)
                     .step("linger-then-fail", _ -> {
+                        worker.set(Thread.currentThread());
                         resumed.countDown();
                         while (!Boolean.TRUE.equals(allowExit.get())) {
                             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
@@ -974,16 +1012,8 @@ class CoreFlowRuntimeTest {
             long failedAfterClose = engine.stats().failedFlows();
 
             allowExit.set(true);
-            // Await the snapshot, not the claim release. finalizeFailedInstance() releases claims
-            // and writes the terminal snapshot in that order, so a thread woken by the release can
-            // read the store in the window before the write and see the pre-terminal state. The
-            // await has to name the last effect this test asserts, or it is a race the assertion
-            // loses only when the machine is slow enough to let it.
-            awaitTrue(3_000, () -> snapshotStore
-                    .load(context.instanceIdMost(), context.instanceIdLeast())
-                    .map(FlowSnapshot::state)
-                    .filter(FlowState.FAILED_ROLLEDBACK::equals)
-                    .isPresent());
+            // The thread's end, not the claim release: a write that must not happen would follow it.
+            assertThat(worker.get().join(java.time.Duration.ofSeconds(5))).isTrue();
             assertThat(guard.releaseCount())
                     .as("a late failed exit releases the instance's claims exactly once")
                     .isEqualTo(1);
@@ -995,10 +1025,10 @@ class CoreFlowRuntimeTest {
                     .as("late failed exit must still release idempotency claims after close()")
                     .isTrue();
             assertThat(snapshotStore.load(context.instanceIdMost(), context.instanceIdLeast()))
-                    .as("late failed exit must still finalize the terminal failure snapshot after close()")
+                    .as("a close is not a failure of the step: the saga stays as it was last persisted")
                     .get()
                     .extracting(FlowSnapshot::state)
-                    .isEqualTo(FlowState.FAILED_ROLLEDBACK);
+                    .isEqualTo(FlowState.PARKED);
         } finally {
             allowExit.set(true);
             engine.close();

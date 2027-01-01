@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code CommunityJsonRequestBodyEncoder}, {@code CommunityJsonResponseBodyDecoder},
  * {@code CommunityJsonRequestBodyDecoder}, {@code CommunityJsonEventPayloadCodec}) already accept
  * an injected {@link tools.jackson.databind.ObjectMapper}; with no customizer, the providers
- * assembling them hand in a bare {@code new ObjectMapper()} — a mapper with default
+ * assembling them hand in the {@link CommunityJsonMappers} default — a mapper with
  * {@code MethodHandle} property accessors. Registering a customizer lets an application tune that mapper per
  * {@link JsonMapperScope}, for example adding the Blackbird module
  * ({@code jackson-module-blackbird}) so property access compiles to monomorphic
@@ -26,8 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Provide an implementation on the application classpath and declare it in
  * {@code META-INF/services/eu.exeris.kernel.community.json.JsonMapperCustomizer}. Community ships
  * no customizer and pulls no optional Jackson module dependency: with none registered, every
- * mapper is byte-for-byte the bare-constructor default (see
- * {@link CommunityJsonMappers#forScope(JsonMapperScope)}).
+ * mapper is the Jackson default, except that it refuses a value of the wrong JSON type when it reads
+ * (see {@link CommunityJsonMappers#forScope(JsonMapperScope)}). A customizer runs after those defaults
+ * and can relax them for the scopes it applies to.
  *
  * <h2>Contract</h2>
  * <ul>
@@ -35,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  *       {@link JsonMapper.Builder} — the mapper is immutable once built, so all configuration
  *       (modules, features) must happen on the builder.</li>
  *   <li>{@link #appliesTo(JsonMapperScope)} narrows a customizer to specific scopes; scopes no
- *       customizer applies to keep the exact default mapper.</li>
+ *       customizer applies to keep the kernel's default mapper.</li>
  *   <li>{@link #order()} orders customizers ascending when several apply to one scope; a
  *       later customizer observes and may override an earlier one's builder state. This makes
  *       resolution deterministic despite the unspecified {@code ServiceLoader} iteration order.</li>

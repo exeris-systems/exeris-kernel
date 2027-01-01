@@ -24,6 +24,81 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
+## 0.13.x → 1.0 — the JSON codecs no longer convert a value of the wrong type
+
+This is the step for an application that uses the Community JSON codecs: request bodies, the responses a
+`KernelWebClient` reads, and event payloads. Each value below was converted silently and is now refused:
+
+| Was | Into | Became |
+|:--|:--|:--|
+| `12.7` | `int` | `12` |
+| `12.7`, `true` | `String` | `"12.7"`, `"true"` |
+| `1`, `"true"` | `boolean` | `true` |
+| `"12"`, `"1.5"` | `int`, `BigDecimal` | `12`, `1.5` |
+| `1`, `"1"` | an enum | the second constant |
+| `""` | `Integer`, `LocalDate`, `UUID`, any non-`String` | `null` or empty |
+| `20000`, `[2024,1,2]`, `"20000"` | a `java.time` type, `Date`, `Calendar` | a date or instant |
+| `200`, `255` | `byte` | `-56`, `-1` |
+| `1e400`, `16777217` | `float` | `Infinity`, `16777216` |
+| `"2024-01-02T03:04:05"` | `LocalDate` | the date alone |
+| `{"a":1,"a":2}` | anything | the last one |
+
+1. **Fix the sender** where it is yours. A number is a JSON number, a string a JSON string, a date an
+   ISO-8601 string.
+2. **A remote service that sends numbers as strings** needs a customizer for the response scope, which
+   leaves the other four strict. Register it in
+   `META-INF/services/eu.exeris.kernel.community.json.JsonMapperCustomizer`:
+
+   ```java
+   public final class LenientResponses implements JsonMapperCustomizer {
+       @Override
+       public boolean appliesTo(JsonMapperScope scope) {
+           return scope == JsonMapperScope.HTTP_RESPONSE_DECODE;
+       }
+
+       @Override
+       public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
+           builder.enable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+                   .withCoercionConfig(LogicalType.Integer,
+                           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.TryConvert))
+                   .withCoercionConfig(LogicalType.Float,
+                           config -> config.setCoercion(CoercionInputShape.String, CoercionAction.TryConvert));
+       }
+   }
+   ```
+
+3. **An event whose field has changed type**, stored or in flight, needs the same for
+   `JsonMapperScope.EVENTS`, or an upcast in the handler. Check this before upgrading a Kafka consumer
+   with manual commit: a handler that lets the refusal out stops the consumer loop without committing, and
+   the record stops it again at the next start. With auto commit, and on the in-memory `publish`, the
+   event is not delivered again. `CommunityEventPayloadDecodeFailedEvent` records each refusal.
+4. **To restore every conversion** for a scope:
+
+   ```java
+   @Override
+   public void customize(JsonMapperScope scope, JsonMapper.Builder builder) {
+       builder.disable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+               .enable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+               .disable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+               .enable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
+       for (LogicalType type : LogicalType.values()) {
+           builder.withCoercionConfig(type, config -> {
+               for (CoercionInputShape shape : CoercionInputShape.values()) {
+                   config.setCoercion(shape, null);
+               }
+           });
+       }
+   }
+   ```
+
+5. **A number written as a string by your own annotation** (`@JsonFormat(shape = STRING)`, common for
+   64-bit ids) is refused when a kernel codec reads it back. Relax the scope as in step 2, or give the
+   property a `@JsonDeserialize` of its own.
+6. **Code that inspects the cause of a decoding failure** (request, response or event) finds a
+   `BindingFailure` that names the failure, its line, column and path, instead of the Jackson exception.
+
+---
+
 ## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
 
 This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
@@ -194,6 +269,40 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 
 ---
 
+## 0.13.x → 1.0 — a saga interrupted by a close or mid-rollback is recovered, not undone or run forward
+
+This is the step for an application that runs flows with compensations.
+
+1. **Resume interrupted sagas after a restart.** Closing the engine used to roll back a saga whose step
+   threw under the interrupt. Its row now stays as last persisted, so a `PARKED` saga waits after the
+   restart. Only a wake resumes it: `schedule` and a `Start` are absorbed for a parked instance. It then
+   runs **forward** from the step after that park, so steps that had finished since the park run again.
+   Nothing undoes it unless a later step fails.
+   **With an `IdempotencyGuard` of your own that outlives the engine**, call its `releaseInstance` before
+   you resume a saga after a crash, after a `close()` that returned while a step was still running, or after
+   `eu.exeris.kernel.flow.ClaimReleaseFailed`. A claim left behind makes the engine skip that step.
+2. **A saga without a row is no longer compensated at close**, with persistence off or before its first
+   park. Nothing recovers it: schedule it again after the restart, and it runs from its first step.
+3. **Finish interrupted rollbacks at startup.** A `COMPENSATING` row is finished by scheduling its
+   instance under the definition version it names; it used to run forward. `docs/subsystems/flow.md`,
+   *Compensation Failure Handling*, shows how to find such rows with `FlowSnapshotStore.listResumable`.
+   **Rows left `COMPENSATING` by 0.13:** scheduling the row, or a redelivered `Start` for it, runs every
+   compensation on its stack, including any that 0.13 already ran. The stack may also omit steps that
+   0.13 ran after the rollback was interrupted, and those are not compensated. Check these rows by hand
+   before a producer can send a `Start` for them.
+   Keep the definition version that a `COMPENSATING` row names deployed: such a row is not migrated.
+4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack. Without
+   a `COMPENSATING` row the closing engine repeats the compensation it interrupted and finishes the rest,
+   which can go on after `close()` has returned.
+5. **Send a refused wake again.** A `wake` refused at `maxConcurrentFlows` leaves the saga parked. A wake
+   that was accepted while a run held the instance and then found no slot is dropped with
+   `eu.exeris.kernel.flow.DeferredWakeFailed`, which names the instance; the next wake resumes the saga
+   by one park, not two.
+6. **Bind `AbstractSagaRollbackTck`** if you maintain a flow engine or a snapshot store of your own. Its
+   two methods are abstract; `AbstractSagaRecoveryTck` asks for nothing new.
+
+---
+
 ## 0.13.x → 1.0 — HTTP header fields are written as ISO-8859-1
 
 This is the step for a handler or a client caller that puts anything but printable ASCII into a header
@@ -209,6 +318,30 @@ value.
 3. **Control characters other than `HTAB` are refused**, on HTTP/2 as well as HTTP/1.1.
 4. **A client reads obs-text octets as `U+0080`–`U+00FF`**, not `U+FFFD`. A peer that sends UTF-8 is
    re-read with `new String(value.getBytes(ISO_8859_1), UTF_8)`.
+
+---
+
+## 0.13.x → 1.0 — the standalone transport takes its `StreamHandler` from a slot
+
+This is the step for a deployment that sets `transport.mode` or `network.transportMode`. Such a boot failed
+before unless the host had bound a `MEMORY_ALLOCATOR` around it, and then dropped every stream.
+
+1. **Bind the handler around `boot()`** for `SERVER` and `DUAL`; without it the boot is refused. `CLIENT`
+   needs none.
+
+   ```java
+   ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+           .run(() -> KernelBootstrap.builder().build().boot(app::main));
+   ```
+
+2. **Do not call `setStreamHandler` from `kernelMain`**: the engine has started and refuses it.
+3. **Remove a hand-bound allocator** around `boot()`; the kernel's own is used.
+4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS. Name a
+   private authority with `crypto.tls.client.trustFile`. `-Dexeris.transport.tls=false` declines TLS for this
+   engine and for every other listener and client in the JVM, the HTTP server included.
+5. **Give the two listeners different ports** where HTTP runs too: `transport.port` defaults to
+   `network.port`, and setting `network.port` also starts the HTTP server. Equal `transport.port` and
+   `http.port` refuse the boot.
 
 ---
 

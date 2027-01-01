@@ -348,11 +348,62 @@ injected `tools.jackson` `ObjectMapper`. Since v0.10.1 `CommunityHttpProvider` s
 Applications register a `ServiceLoader`-discovered `JsonMapperCustomizer` to tune the mapper — e.g. add
 the Blackbird module so response-body property access compiles to monomorphic `invokedynamic` call-sites
 instead of the shared megamorphic `MethodHandle` accessor on the `respond()` hot path. With **no**
-customizer registered every mapper is byte-for-byte the pre-0.10.1 default; Jackson stays a Community
+customizer registered every mapper is the kernel default (§"JSON values are not converted"); Jackson stays a Community
 driver detail (The Wall — the seam and `ObjectMapper` never enter SPI). Scopes: `HTTP_RESPONSE_ENCODE`,
 `HTTP_REQUEST_ENCODE`, `HTTP_RESPONSE_DECODE`, `HTTP_REQUEST_DECODE` (events uses `EVENTS`). There is no
 web-client scope — `KernelWebClient` is app-constructed with its own registries (ADR-034), so a
 per-instance client mapper is already an application capability.
+
+Since 1.0 that default is the Jackson default for writing only: reading refuses a value of the wrong JSON
+type, as the next section states.
+
+### JSON values are not converted (since 1.0 — [ADR-052](../adr/ADR-052-community-json-mapper-customization-seam.md) amendment A1)
+
+Every Community codec mapper, the four HTTP quadrants and `EVENTS`, refuses a value it would change or
+guess:
+
+| In the document | Into |
+|:--|:--|
+| a fraction, `12.7` or `1.0` or `1e3` | an integer type |
+| an integer outside the type's range, `200` included | `byte`, also in a `byte[]` or as a map key |
+| a number that overflows to infinity, `1e400` | `double`, `float`, `Object`, `Number`, `JsonNode` |
+| an integer the type cannot hold exactly, `16777217` into `float` | `double`, `float` |
+| a number or boolean | `String`, `char`, `StringBuilder` or a string-backed type such as `URI` |
+| a boolean | a number; and a number into a boolean |
+| a quoted number or boolean, `"12"`, `"true"` | a number or a boolean |
+| a number, quoted or not, or a boolean | an enum, one with a `@JsonCreator` taking a `String` included |
+| an empty or blank string | anything but a string |
+| a number, a boolean, an array or a string of digits | a `java.time` type, `Date`, `Calendar`, the `java.sql` date types, `XMLGregorianCalendar` |
+| a string of digits as a map key | a date type or `Month` |
+| a date-time, or a value ending in `Z` | `LocalDate`, `LocalTime`; and a zoned date-time into `LocalDateTime` |
+| a name that appears twice in one object | anything |
+
+**Rounding stays.** A decimal is read into `double` or `float` at the nearest value the type holds, as in
+Java, and an `Object` or `Number` target gets a `Double` for it: digits beyond the type's precision are
+dropped without a refusal. Bind `BigDecimal` to keep them. An integer into `Object` or `Number` is exact.
+
+**Offsets are normalised.** An `OffsetDateTime` or `ZonedDateTime` is read at UTC: the instant is kept, the
+written offset and zone are not.
+
+It still reads an integer into a wider or decimal type, ISO-8601 strings, UUIDs and enum names into their
+types, and what the encoder writes that looks like a conversion: an integer for `Year` and for `Month`;
+the empty string for `URI`, `Locale` and `Pattern`; and, for a floating-point value, the strings `"NaN"`,
+`"Infinity"`, `"-Infinity"` and Jackson's other spellings of them, `"+Infinity"`, `"INF"`, `"+INF"` and
+`"-INF"`. Unknown properties are handled as Jackson handles them.
+
+A property's own `@JsonFormat` keeps what it declares: a numeric shape reads numbers (an enum's ordinal,
+`1` and `0` for a boolean, an epoch value for a date), the array shape reads arrays, and a pattern says what
+a string means. A `STRING` shape does not let numbers in. A deserializer or key deserializer the
+application registers is left alone.
+
+A refused request body is a `RequestBodyDecodeException` (`EX-HTTP-4013`, `FaultOrigin.CALLER`), which the
+handler answers with `400`; one that lets it out is answered with `500`, because the kernel server does not
+map it. A refused response body is the decoder's `IllegalStateException`, which `KernelWebClient` reports as
+a `WebClientException`. The cause of either, and of a refused event payload, names the failure, its line and
+column and the path of record components, never a value or a map key of the document; a step that is a map
+key, a property of a class or a renamed property is written `?`. A `JsonMapperCustomizer` runs after these defaults and can relax them,
+for the scopes it applies to ([MIGRATION](../../MIGRATION.md)). `AbstractJsonRequestBodyStrictBindingTck`
+and `AbstractJsonResponseBodyStrictBindingTck` hold a JSON binding to this.
 
 ### JSON response-body zero-copy encoding (since v0.10.2)
 

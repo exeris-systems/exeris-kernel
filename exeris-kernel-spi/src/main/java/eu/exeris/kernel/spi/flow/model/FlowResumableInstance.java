@@ -16,8 +16,9 @@ import java.util.Objects;
  *
  * @param snapshot the row as it stood when it was listed; listing takes no lease, so
  *                 {@link FlowSnapshotStore#claim claim} decides who runs it
- * @param stranded {@code true} for a {@code COMPENSATING} row that was never leased: no engine may
- *                 claim it, and only an operator can release it
+ * @param stranded {@code true} for a {@code COMPENSATING} row that was never leased, of which nobody
+ *                 can say how much of the rollback has run: a recovery sweep reports it and does not
+ *                 claim it, an explicit {@code schedule} finishes it
  * @since 1.0
  */
 public record FlowResumableInstance(FlowSnapshot snapshot, boolean stranded) {
