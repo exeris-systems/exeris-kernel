@@ -19,6 +19,7 @@ import eu.exeris.kernel.core.transport.scheduler.PaqsScheduler;
 import eu.exeris.kernel.core.transport.scheduler.StreamLoadShedder;
 import eu.exeris.kernel.spi.contract.ContractKernelProviders;
 import eu.exeris.kernel.spi.contract.WorkloadAdmission;
+import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.crypto.CryptoProviderConfig;
 import eu.exeris.kernel.spi.crypto.KernelCryptoProvider;
 import eu.exeris.kernel.spi.crypto.TlsEngine;
@@ -139,6 +140,12 @@ public final class NativeTcpCarrier implements TransportEngine {
     private final TransportConfig config;
     private final MemoryAllocator allocator;
     private final KernelCryptoProvider cryptoProvider;
+    /**
+     * Bound around every TLS engine build. An engine takes the allocator of the thread that builds it,
+     * and the acceptor is a platform thread that inherits no bindings, so without this a session's
+     * memory would come from an allocator outside this carrier's budget.
+     */
+    private final ScopedValue.Carrier engineBindings;
     private final CryptoProviderConfig listenerCryptoConfig;
     private final NativeTcpClientTls clientTls;
     private final NativeTcpSocketBackend backend;
@@ -235,6 +242,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         this.config = Objects.requireNonNull(config, "config must not be null");
         this.allocator = Objects.requireNonNull(allocator, "allocator must not be null");
         this.cryptoProvider = cryptoProvider;
+        this.engineBindings = ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, this.allocator);
         this.listenerCryptoConfig = listenerCryptoConfig;
         this.clientTls = Objects.requireNonNull(clientTls, "clientTls must not be null");
         if (clientTls.armed() || clientTls.refusesOutbound()) {
@@ -562,7 +570,7 @@ public final class NativeTcpCarrier implements TransportEngine {
      */
     private TlsEngine newClientEngine(TlsPeerIdentity peer) {
         try {
-            return clientTls.newEngine(peer);
+            return engineBindings.call(() -> clientTls.newEngine(peer));
         } catch (IllegalStateException refused) {
             if (clientTls.isClosed()) {
                 throw new IllegalStateException(ENGINE_NOT_RUNNING, refused);
@@ -1432,7 +1440,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         if (cryptoProvider == null || listenerCryptoConfig == null) {
             return null;
         }
-        return cryptoProvider.createTlsEngine(listenerCryptoConfig);
+        return engineBindings.call(() -> cryptoProvider.createTlsEngine(listenerCryptoConfig));
     }
 
     /**

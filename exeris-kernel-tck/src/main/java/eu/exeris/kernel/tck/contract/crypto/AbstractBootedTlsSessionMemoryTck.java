@@ -1,0 +1,162 @@
+/*
+ * Copyright (C) 2025-2026 Exeris Systems.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package eu.exeris.kernel.tck.contract.crypto;
+
+import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.memory.AllocationHint;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
+import eu.exeris.kernel.spi.memory.MemoryStats;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * TCK: a TLS connection accepted by a booted kernel draws its session memory from the kernel's
+ * allocator and returns it on close.
+ *
+ * <p>The session memory is read as what {@value #CONNECTIONS} idle TLS connections hold beyond what
+ * the transport holds for them anyway. The transport's share is measured on a cleartext listener,
+ * and a binding whose TLS connections buffer differently states its own figure through
+ * {@link #transportBytesPerTlsConnection}.
+ *
+ * @since 1.0
+ */
+public abstract class AbstractBootedTlsSessionMemoryTck {
+
+    private static final int CONNECTIONS = 40;
+    private static final long QUIET_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final long DEADLINE_NANOS = TimeUnit.SECONDS.toNanos(30);
+    private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
+
+    /** What the body needs of a booted TLS listener on 127.0.0.1. */
+    @FunctionalInterface
+    protected interface Listener {
+        void accept(int port, SSLContext clientContext) throws Exception;
+    }
+
+    /**
+     * Boots a kernel serving TLS, or cleartext when {@code tls} is false, and runs the body inside
+     * the kernel's scope. The client context is unused for a cleartext listener.
+     */
+    protected abstract void runBooted(boolean tls, Listener body) throws Exception;
+
+    /**
+     * Kernel-allocator bytes the transport holds for one idle TLS connection besides its session
+     * memory. The default is what an idle cleartext connection holds, which is right for a transport
+     * that buffers both alike.
+     *
+     * @param measuredCleartextBytes what one idle cleartext connection was measured to hold
+     * @return the bytes to set aside per TLS connection before counting session memory
+     */
+    protected long transportBytesPerTlsConnection(long measuredCleartextBytes) {
+        return measuredCleartextBytes;
+    }
+
+    @Test
+    @DisplayName("control: the kernel allocator counts a session-sized allocation")
+    void allocatorCounts() throws Exception {
+        runBooted(true, (port, context) -> {
+            MemoryAllocator allocator = KernelProviders.MEMORY_ALLOCATOR.get();
+            long before = allocator.stats().allocationCount();
+            allocator.allocate(AllocationHint.SESSION).close();
+            assertThat(allocator.stats().allocationCount()).isGreaterThan(before);
+        });
+    }
+
+    private static Socket connect(boolean tls, int port, SSLContext context) throws Exception {
+        Socket socket = tls ? context.getSocketFactory().createSocket() : new Socket();
+        boolean connected = false;
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 5_000);
+            socket.setSoTimeout(5_000);
+            if (socket instanceof SSLSocket secured) {
+                secured.startHandshake();
+            }
+            connected = true;
+            return socket;
+        } finally {
+            if (!connected) {
+                socket.close();
+            }
+        }
+    }
+
+    /** The first snapshot after the live bytes have not moved for a while. */
+    private static MemoryStats settled(MemoryAllocator allocator) {
+        long deadline = System.nanoTime() + DEADLINE_NANOS;
+        MemoryStats last = allocator.stats();
+        long since = System.nanoTime();
+        while (System.nanoTime() - since < QUIET_NANOS && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(POLL_NANOS);
+            MemoryStats now = allocator.stats();
+            if (now.allocatedBytes() != last.allocatedBytes()) {
+                since = System.nanoTime();
+            }
+            last = now;
+        }
+        return last;
+    }
+
+    /** The first snapshot at or below {@code bytes}, or the last one taken before the deadline. */
+    private static MemoryStats drainedTo(MemoryAllocator allocator, long bytes) {
+        long deadline = System.nanoTime() + DEADLINE_NANOS;
+        MemoryStats now = allocator.stats();
+        while (now.allocatedBytes() > bytes && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(POLL_NANOS);
+            now = allocator.stats();
+        }
+        return now;
+    }
+
+    /** Kernel-allocator bytes held by {@link #CONNECTIONS} idle connections, and after they close. */
+    private long[] held(boolean tls) throws Exception {
+        long[] out = new long[2];
+        runBooted(tls, (port, context) -> {
+            MemoryAllocator allocator = KernelProviders.MEMORY_ALLOCATOR.get();
+            // One connection first, so what a listener builds once is in the baseline.
+            connect(tls, port, context).close();
+            MemoryStats idle = settled(allocator);
+            List<Socket> sockets = new ArrayList<>();
+            MemoryStats open;
+            try {
+                for (int i = 0; i < CONNECTIONS; i++) {
+                    sockets.add(connect(tls, port, context));
+                }
+                open = settled(allocator);
+            } finally {
+                for (Socket socket : sockets) {
+                    socket.close();
+                }
+            }
+            MemoryStats closed = drainedTo(allocator, idle.allocatedBytes());
+            out[0] = open.allocatedBytes() - idle.allocatedBytes();
+            out[1] = closed.allocatedBytes() - idle.allocatedBytes();
+        });
+        return out;
+    }
+
+    @Test
+    @DisplayName("a TLS connection holds its session memory in the kernel allocator until closed")
+    void acceptedSessionsUseKernelAllocator() throws Exception {
+        long[] cleartext = held(false);
+        long[] secured = held(true);
+        long transport = CONNECTIONS * transportBytesPerTlsConnection(cleartext[0] / CONNECTIONS);
+        assertThat(secured[0] - transport)
+                .as("kernel-allocator bytes held by %d TLS connections (%d) beyond the transport's share (%d)",
+                        CONNECTIONS, secured[0], transport)
+                .isGreaterThanOrEqualTo((long) CONNECTIONS * AllocationHint.SESSION.sizeBytes());
+        assertThat(secured[1]).as("bytes still held after the connections closed").isLessThanOrEqualTo(0L);
+    }
+}
