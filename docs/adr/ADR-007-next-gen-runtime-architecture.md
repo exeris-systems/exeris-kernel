@@ -378,6 +378,7 @@ thread, or the host's lifecycle thread. Two of those carry none of the kernel's 
   `WebSocketKernelProviders`. `SERVER` or `DUAL` with no handler refuses the boot; `CLIENT` needs none. A
   replaceable handler was rejected: `TransportEngine#setStreamHandler` is refused after `start()`, and stays
   so.
+
 ## Engineering Protocol
 
 Once this decision is ACCEPTED, it must be committed to the repository to maintain the Single Source of Truth.

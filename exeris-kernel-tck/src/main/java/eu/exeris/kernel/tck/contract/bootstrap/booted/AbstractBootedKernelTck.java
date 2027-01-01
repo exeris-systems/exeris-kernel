@@ -17,6 +17,12 @@ import java.util.Set;
 /**
  * Base of the suites that judge a normally booted kernel. A binding supplies the boot; the suites
  * bind no provider by hand.
+ *
+ * <p>{@code eu.exeris.kernel.community.testkit.runtime.BootedKernel} in
+ * {@code exeris-kernel-community-testkit} implements {@link #boot(BootSpec)} for any kernel booted by
+ * Core's {@code KernelBootstrap}.
+ *
+ * @since 1.0
  */
 public abstract class AbstractBootedKernelTck {
 
@@ -39,6 +45,8 @@ public abstract class AbstractBootedKernelTck {
     @FunctionalInterface
     public interface KernelMain {
         /**
+         * Runs inside the booted kernel's scope.
+         *
          * @param health the running kernel's probe
          * @throws Exception any failure
          */
@@ -59,13 +67,25 @@ public abstract class AbstractBootedKernelTck {
                            KernelMain kernelMain) {
     }
 
-    /** Fail-fast boot of the named subsystems. */
+    /**
+     * Fail-fast boot of the named subsystems.
+     *
+     * @param config     configuration keys, without a source prefix
+     * @param subsystems kernel subsystems to select (dependencies follow)
+     * @param main       the body
+     * @throws Exception the boot's or the body's failure
+     */
     protected final void boot(Map<String, String> config, Set<String> subsystems, KernelMain main)
             throws Exception {
         boot(new BootSpec(config, subsystems, List.of(), false, main));
     }
 
-    /** A loopback port that was free a moment ago. */
+    /**
+     * Returns a loopback port that was free a moment ago.
+     *
+     * @return the port
+     * @throws IOException if none can be bound
+     */
     protected static int freePort() throws IOException {
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();

@@ -24,9 +24,11 @@ import java.util.Optional;
  * application's code runs. The HTTP and WebSocket servers own their transports and do not read this
  * slot.
  *
- * <p>The handler runs on a virtual thread of its own per stream, which carries none of the boot's
- * provider {@code ScopedValue} bindings: a handler that needs a provider captures it in {@code kernelMain}, or
- * holds it itself.
+ * <p>The handler runs on a virtual thread of its own per stream, with
+ * {@link eu.exeris.kernel.spi.context.KernelProviders#MEMORY_ALLOCATOR} bound to the transport's allocator,
+ * as an HTTP handler has it. It carries none of the boot's other provider {@code ScopedValue} bindings.
+ * Streams arrive as soon as the listener is up, which can be before {@code kernelMain} runs, so a handler
+ * that needs another provider has to tolerate not having it yet.
  *
  * @since 1.0
  */

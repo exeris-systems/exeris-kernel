@@ -11,34 +11,44 @@ import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.transport.StreamHandler;
+import eu.exeris.kernel.spi.transport.TransportConnection;
 import eu.exeris.kernel.spi.transport.TransportKernelProviders;
 import eu.exeris.kernel.spi.transport.TransportStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
-
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManagerFactory;
+import static org.assertj.core.api.Assertions.assertThat;
+import java.io.IOException;
 import java.io.InputStream;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
 import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
-/** A booted standalone listener with certificate material serves TLS through the bound handler. */
+/** The booted standalone transport speaks TLS: as a listener with certificate material, and as a client by default. */
 class CommunityStandaloneTransportTlsTest {
 
     private static final List<String> KEYS = List.of("exeris.transport.mode", "exeris.transport.bindAddress",
-            "exeris.transport.port", "exeris.transport.certPath", "exeris.transport.keyPath");
+            "exeris.transport.port", "exeris.transport.certPath", "exeris.transport.keyPath",
+            "exeris.crypto.tls.client.trustFile");
 
     @TempDir
     private Path material;
@@ -81,6 +91,74 @@ class CommunityStandaloneTransportTlsTest {
         }
 
         assertThat(echoed).hasValue("exeris");
+    }
+
+    @Test
+    @Timeout(120)
+    @DisplayName("transport.mode=CLIENT with the default TLS: the booted engine verifies the server and is answered")
+    void bootedClientSpeaksTlsByDefault() throws Exception {
+        TlsTestCertificate certificate = TlsTestCertificate.generateInto(material);
+        AtomicReference<String> received = new AtomicReference<>();
+        AtomicReference<String> answered = new AtomicReference<>();
+        System.setProperty("exeris.transport.mode", "CLIENT");
+        System.setProperty("exeris.crypto.tls.client.trustFile", certificate.certificate().toString());
+        try (SSLServerSocket server = tlsServer(certificate)) {
+            Thread answering = Thread.ofPlatform().start(() -> answerOnce(server, received));
+            KernelBootstrap.builder().selector(BootstrapSelector.forNames("transport")).build().boot(() -> {
+                byte[] bytes = "exeris".getBytes(StandardCharsets.US_ASCII);
+                MemoryAllocator allocator = KernelProviders.MEMORY_ALLOCATOR.get();
+                try (TransportConnection connection = KernelProviders.TRANSPORT_ENGINE.get()
+                        .connect("127.0.0.1", server.getLocalPort());
+                        TransportStream stream = connection.openStream();
+                        LoanedBuffer buffer = allocator.allocateNetwork(64)) {
+                    MemorySegment.copy(bytes, 0, buffer.segment(), ValueLayout.JAVA_BYTE, 0L, bytes.length);
+                    stream.write(buffer.segment(), bytes.length);
+                    int read = stream.read(buffer.segment(), 64);
+                    answered.set(new String(buffer.segment().asSlice(0, Math.max(0, read))
+                            .toArray(ValueLayout.JAVA_BYTE), StandardCharsets.US_ASCII));
+                }
+            });
+            answering.join(10_000L);
+        } finally {
+            KEYS.forEach(System::clearProperty);
+        }
+
+        assertThat(received).hasValue("exeris");
+        assertThat(answered).hasValue("exeris");
+    }
+
+    private static void answerOnce(SSLServerSocket server, AtomicReference<String> received) {
+        try (SSLSocket socket = (SSLSocket) server.accept()) {
+            socket.setSoTimeout(10_000);
+            byte[] bytes = socket.getInputStream().readNBytes(6);
+            received.set(new String(bytes, StandardCharsets.US_ASCII));
+            socket.getOutputStream().write(bytes);
+            socket.getOutputStream().flush();
+            // Held open until the client has read, so the answer is not lost to a reset.
+            socket.getInputStream().read();
+        } catch (IOException failure) {
+            received.compareAndSet(null, failure.toString());
+        }
+    }
+
+    private static SSLServerSocket tlsServer(TlsTestCertificate certificate) throws Exception {
+        String pem = Files.readString(certificate.privateKey()).replaceAll("-----[^-]+-----|\\s", "");
+        PrivateKey key = KeyFactory.getInstance("RSA")
+                .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
+        KeyStore keys = KeyStore.getInstance("PKCS12");
+        keys.load(null, null);
+        try (InputStream in = Files.newInputStream(certificate.certificate())) {
+            keys.setKeyEntry("server", key, new char[0],
+                    new Certificate[] {CertificateFactory.getInstance("X.509").generateCertificate(in)});
+        }
+        KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(keys, new char[0]);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory()
+                .createServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        server.setSoTimeout(30_000);
+        return server;
     }
 
     private static String tlsRoundTrip(int port, Path certificate) {

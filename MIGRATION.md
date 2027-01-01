@@ -39,12 +39,15 @@ before unless the host had bound a `MEMORY_ALLOCATOR` around it, and then droppe
 
 2. **Do not call `setStreamHandler` from `kernelMain`**: the engine has started and refuses it.
 3. **Remove a hand-bound allocator** around `boot()`; the kernel's own is used.
-4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS unless
-   `-Dexeris.transport.tls=false`.
+4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS. Name a
+   private authority with `crypto.tls.client.trustFile`. `-Dexeris.transport.tls=false` declines TLS for this
+   engine and for every other listener and client in the JVM, the HTTP server included.
 5. **Give the two listeners different ports** where HTTP runs too: `transport.port` defaults to
-   `network.port`, as `http.port` does.
+   `network.port`, and setting `network.port` also starts the HTTP server. Equal `transport.port` and
+   `http.port` refuse the boot.
 
 ---
+
 ## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
 
 This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes

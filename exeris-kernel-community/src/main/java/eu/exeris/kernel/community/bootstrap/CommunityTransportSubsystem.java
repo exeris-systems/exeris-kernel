@@ -12,7 +12,6 @@ import eu.exeris.kernel.core.bootstrap.BootstrapProviderSelector;
 import eu.exeris.kernel.spi.bootstrap.BootstrapPhase;
 import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.spi.context.KernelProviders;
-import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.transport.TransportConfig;
 import eu.exeris.kernel.spi.transport.TransportEngine;
 import eu.exeris.kernel.spi.transport.TransportKernelProviders;
@@ -77,19 +76,13 @@ final class CommunityTransportSubsystem extends AbstractCommunitySubsystem {
         if (transportConfig.mode() == TransportMode.DISABLED) {
             return;
         }
+        TransportBootRefusals.refuseTheHttpPort(configProvider, transportConfig);
         transportEngine = new DeferredTransportEngine(transportProvider, transportConfig);
         if (transportConfig.mode() == TransportMode.SERVER || transportConfig.mode() == TransportMode.DUAL) {
             transportEngine.setStreamHandler(TransportKernelProviders.transportStreamHandler()
-                    .orElseThrow(() -> noStreamHandler(transportProvider.providerName(), transportConfig.mode())));
+                    .orElseThrow(() -> TransportBootRefusals.noStreamHandler(
+                            transportProvider.providerName(), transportConfig.mode())));
         }
-    }
-
-    private static TransportException noStreamHandler(String providerName, TransportMode mode) {
-        String reason = "transport.mode " + mode + " accepts streams and no handler is bound: "
-                + "bind TransportKernelProviders.TRANSPORT_STREAM_HANDLER around boot()";
-        // The exception's own message is the generic bootstrap one, so the cause carries the reason into
-        // the stack trace an operator reads.
-        return TransportException.bootstrapFailure(providerName, reason, new IllegalStateException(reason));
     }
 
     @Override
@@ -100,7 +93,7 @@ final class CommunityTransportSubsystem extends AbstractCommunitySubsystem {
         // This driver's hot-path JFR event classes initialise here, on the thread that starts the
         // subsystem: a virtual thread inside a <clinit> pins its carrier for the whole of it.
         CommunityJfrEventCatalogue.warmHotPath(name());
-        transportEngine.start();
+        TransportBootRefusals.startOrClose(transportEngine, transportProvider, transportConfig);
         markRunning(true);
     }
 

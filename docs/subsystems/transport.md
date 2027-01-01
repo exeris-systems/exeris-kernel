@@ -463,17 +463,26 @@ ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
   needs no handler.
 - The engine has started when `kernelMain` runs, so `setStreamHandler` there throws
   `IllegalStateException`.
-- The handler runs on a virtual thread per stream that carries none of the boot's provider `ScopedValue` bindings.
+- The handler runs on a virtual thread per stream, with `KernelProviders.MEMORY_ALLOCATOR` bound to the
+  transport's allocator, as an HTTP handler has it. It carries none of the boot's other provider bindings.
+- Streams arrive as soon as the listener is up, before the subsystems that start later and before
+  `kernelMain`. A handler must not depend on anything `kernelMain` sets up without waiting for it.
 - `transport.certPath` and `transport.keyPath` (or the `network.` forms) make the listener speak TLS. A
   `CLIENT` engine speaks verified TLS when a crypto provider is bound and `exeris.transport.tls` is not
   `false` (§"Client TLS").
-- `transport.port` defaults to `network.port`, which the HTTP listener also reads: a kernel running both
-  sets one of them.
+- `transport.port` defaults to `network.port`. Setting `network.port` also starts the HTTP server, unless
+  `http.mode` says otherwise or the boot does not select the `http` subsystem, so a kernel that has both
+  gives each its own port. Equal `transport.port` and `http.port` are refused before either binds, judged
+  when `http.mode` or `http.port` is set; a clash through `network.port` alone fails the later bind.
+- A transport that cannot start fails the boot with `EX-NET-4004`; for a `SERVER` or `DUAL` engine the
+  cause names the address, the port and their keys. The engine is closed, so a degraded boot cannot start
+  it again.
 - The HTTP and WebSocket servers build their own carriers and do not read the slot.
 
 `AbstractBootedTransportTck` holds a booted kernel to this.
 
 ---
+
 ## Provider Selection — Descending Priority + First-Available
 
 `CommunityTransportSubsystem` resolves a `TransportProvider` at bootstrap via the shared

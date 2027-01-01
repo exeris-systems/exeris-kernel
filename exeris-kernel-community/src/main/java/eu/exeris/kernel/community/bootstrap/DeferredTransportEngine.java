@@ -4,6 +4,8 @@
  */
 package eu.exeris.kernel.community.bootstrap;
 
+import eu.exeris.kernel.spi.context.KernelProviders;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
 import eu.exeris.kernel.spi.transport.ConnectionHandler;
 import eu.exeris.kernel.spi.transport.StreamHandler;
 import eu.exeris.kernel.spi.transport.TransportConfig;
@@ -24,6 +26,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * Community engine resolves {@code MEMORY_ALLOCATOR} and {@code CRYPTO_PROVIDER} when it is constructed.
  * The reference must still exist by then, because {@code providerBindings()} publishes it — the problem
  * {@link DeferredHttpServerEngine} answers the same way.
+ *
+ * <p>The stream handler runs with {@code MEMORY_ALLOCATOR} bound to the allocator the built engine uses, on
+ * the stream's own thread: streams arrive as soon as the listener is up, before the application's
+ * {@code kernelMain} could hand the handler anything.
  */
 @SuppressWarnings("PMD.CloseResource")
 final class DeferredTransportEngine implements TransportEngine {
@@ -34,6 +40,7 @@ final class DeferredTransportEngine implements TransportEngine {
     private final TransportConfig config;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicReference<TransportEngine> delegate = new AtomicReference<>();
+    private final AtomicReference<MemoryAllocator> allocator = new AtomicReference<>();
     private final AtomicReference<StreamHandler> streamHandler = new AtomicReference<>();
     private final AtomicReference<ConnectionHandler> connectionHandler = new AtomicReference<>();
 
@@ -48,7 +55,7 @@ final class DeferredTransportEngine implements TransportEngine {
         TransportEngine engine = delegate.get();
         if (engine != null) {
             // The built engine refuses this once it has started.
-            engine.setStreamHandler(handler);
+            engine.setStreamHandler(withAllocator(handler));
         }
         streamHandler.set(handler);
     }
@@ -71,19 +78,27 @@ final class DeferredTransportEngine implements TransportEngine {
         TransportEngine engine = delegate.get();
         if (engine == null) {
             engine = provider.createEngine(config);
+            // Bound, or createEngine would have refused.
+            allocator.set(KernelProviders.MEMORY_ALLOCATOR.get());
             StreamHandler streams = streamHandler.get();
             if (streams != null) {
-                engine.setStreamHandler(streams);
+                engine.setStreamHandler(withAllocator(streams));
             }
             ConnectionHandler connections = connectionHandler.get();
             if (connections != null) {
                 engine.setConnectionHandler(connections);
             }
             // Published before start(): a stream accepted during start() may ask the engine for its state,
-            // and close() must reach an engine whose start() failed half-way.
+            // and the close() the subsystem makes when start() throws has to reach this engine.
             delegate.set(engine);
         }
         engine.start();
+    }
+
+    private StreamHandler withAllocator(StreamHandler handler) {
+        MemoryAllocator bound = allocator.get();
+        return stream -> ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, bound)
+                .run(() -> handler.handle(stream));
     }
 
     @Override

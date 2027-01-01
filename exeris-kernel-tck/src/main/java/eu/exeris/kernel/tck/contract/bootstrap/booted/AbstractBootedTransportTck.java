@@ -4,6 +4,8 @@
  */
 package eu.exeris.kernel.tck.contract.bootstrap.booted;
 
+import eu.exeris.kernel.spi.bootstrap.BootstrapPhase;
+import eu.exeris.kernel.spi.bootstrap.Subsystem;
 import eu.exeris.kernel.spi.context.KernelProviders;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.net.InetAddress;
@@ -25,6 +28,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -37,6 +41,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The standalone transport of a booted kernel (transport.md, "Standalone transport"): the application
  * supplies its {@link StreamHandler} through {@link TransportKernelProviders#TRANSPORT_STREAM_HANDLER},
  * bound around the boot.
+ *
+ * <p>The handler runs with {@link KernelProviders#MEMORY_ALLOCATOR} bound, from the first stream on.
  *
  * <p>A binding's {@code boot} must run the bootstrap on the calling thread, where the slot is bound. The
  * suite passes {@code transport.tls=false} with every boot, and speaks plaintext.
@@ -62,11 +68,11 @@ public abstract class AbstractBootedTransportTck extends AbstractBootedKernelTck
         return Integer.parseInt(config.get("transport.port"));
     }
 
-    /** Echoes what a stream carries, with buffers of the allocator the booted kernel bound. */
-    private static StreamHandler echo(AtomicReference<MemoryAllocator> allocator) {
+    /** Echoes what a stream carries, with buffers of the allocator bound on the stream's thread. */
+    private static StreamHandler echo() {
         return stream -> {
             try (TransportStream accepted = stream;
-                    LoanedBuffer buffer = allocator.get().allocateNetwork(64)) {
+                    LoanedBuffer buffer = KernelProviders.MEMORY_ALLOCATOR.get().allocateNetwork(64)) {
                 int read = accepted.read(buffer.segment(), 64);
                 while (read > 0) {
                     accepted.write(buffer.segment(), read);
@@ -112,10 +118,8 @@ public abstract class AbstractBootedTransportTck extends AbstractBootedKernelTck
 
     private void servesTheBoundHandler(String mode) throws Exception {
         Map<String, String> config = transport(mode);
-        AtomicReference<MemoryAllocator> allocator = new AtomicReference<>();
         AtomicReference<String> echoed = new AtomicReference<>();
-        bootWith(echo(allocator), config, Set.of("transport"), health -> {
-            allocator.set(KernelProviders.MEMORY_ALLOCATOR.get());
+        bootWith(echo(), config, Set.of("transport"), health -> {
             TransportEngine engine = KernelProviders.TRANSPORT_ENGINE.get();
             assertThat(engine.mode()).isEqualTo(TransportMode.valueOf(mode));
             echoed.set(roundTrip(port(config)));
@@ -207,11 +211,9 @@ public abstract class AbstractBootedTransportTck extends AbstractBootedKernelTck
         config.put("http.mode", "SERVER");
         config.put("http.bindHost", "127.0.0.1");
         config.put("http.port", Integer.toString(httpPort));
-        AtomicReference<MemoryAllocator> allocator = new AtomicReference<>();
         AtomicReference<String> echoed = new AtomicReference<>();
         AtomicReference<String> statusLine = new AtomicReference<>();
-        bootWith(echo(allocator), config, Set.of("transport", "http"), health -> {
-            allocator.set(KernelProviders.MEMORY_ALLOCATOR.get());
+        bootWith(echo(), config, Set.of("transport", "http"), health -> {
             echoed.set(roundTrip(port(config)));
             try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), httpPort)) {
                 socket.setSoTimeout(10_000);
@@ -224,4 +226,91 @@ public abstract class AbstractBootedTransportTck extends AbstractBootedKernelTck
         assertThat(echoed).hasValue(PAYLOAD);
         assertThat(statusLine).hasValue("HTTP/1.1");
     }
+
+    /** An application subsystem that talks to the listener while the kernel is still starting. */
+    private static final class EarlyClient implements Subsystem {
+
+        private final int port;
+        private final AtomicReference<String> received = new AtomicReference<>();
+
+        EarlyClient(int port) {
+            this.port = port;
+        }
+
+        @Override
+        public String name() {
+            return "tck-early-client";
+        }
+
+        @Override
+        public List<String> dependsOn() {
+            return List.of("transport");
+        }
+
+        @Override
+        public BootstrapPhase phase() {
+            return BootstrapPhase.SERVICES;
+        }
+
+        @Override
+        public void initialize() {
+            // Nothing to set up.
+        }
+
+        @Override
+        public void start() {
+            try {
+                received.set(roundTrip(port));
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+
+        @Override
+        public void stop() {
+            // Nothing to release.
+        }
+    }
+
+    @Test
+    @DisplayName("a stream that arrives before kernelMain is served, with the allocator bound")
+    void servesAStreamThatArrivesBeforeKernelMain() throws Exception {
+        Map<String, String> config = transport("SERVER");
+        EarlyClient client = new EarlyClient(port(config));
+        AtomicReference<String> beforeMain = new AtomicReference<>();
+        ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, echo()).call(() -> {
+            boot(new BootSpec(config, Set.of("transport"), List.of(client), false,
+                    health -> beforeMain.set(client.received.get())));
+            return null;
+        });
+        assertThat(beforeMain).hasValue(PAYLOAD);
+    }
+
+    @Test
+    @DisplayName("a port already taken fails the boot, naming the address, the port and its key")
+    void takenPortIsNamed() throws Exception {
+        Map<String, String> config = transport("SERVER");
+        try (ServerSocket taken = new ServerSocket(port(config), 1, InetAddress.getLoopbackAddress())) {
+            assertThatThrownBy(() -> bootWith(TransportStream::close, config, Set.of("transport"), health -> { }))
+                    .hasStackTraceContaining("127.0.0.1:" + taken.getLocalPort())
+                    .hasStackTraceContaining("transport.port");
+        }
+    }
+
+    @Test
+    @DisplayName("the standalone and the HTTP listener on one port are refused before either binds")
+    void equalPortsAreRefused() throws Exception {
+        Map<String, String> config = transport("SERVER");
+        config.put("http.mode", "SERVER");
+        config.put("http.port", config.get("transport.port"));
+        AtomicBoolean ran = new AtomicBoolean();
+
+        assertThatThrownBy(() -> bootWith(TransportStream::close, config, Set.of("transport", "http"),
+                health -> ran.set(true)))
+                .hasStackTraceContaining("transport.port and http.port are both " + config.get("http.port"));
+
+        assertThat(ran).isFalse();
+        assertPortIsFree(port(config));
+    }
+
 }
