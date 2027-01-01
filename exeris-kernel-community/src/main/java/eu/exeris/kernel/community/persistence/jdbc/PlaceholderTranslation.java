@@ -20,6 +20,8 @@ final class PlaceholderTranslation {
     private final int[] numberAt;
 
     /**
+     * Keeps a copy of the map, so that the shared translation cannot change.
+     *
      * @param sql      the SQL to hand to the driver
      * @param numberAt the parameter number at each JDBC position, or {@code null} when the number
      *                 equals the position
