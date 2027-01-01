@@ -178,6 +178,16 @@ public abstract class AbstractSagaRollbackTck {
         }
     }
 
+    /** Sends a wake the engine is free to refuse; {@code false} if it did. */
+    private static boolean tryWake(FlowEngine target, FlowContext ctx) {
+        try {
+            target.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
+            return true;
+        } catch (FlowEngineException refused) {
+            return false;
+        }
+    }
+
     private static FlowContext newContext(String definition) {
         return TestFlowContexts.create(UUID.randomUUID().toString(), definition);
     }
@@ -293,7 +303,7 @@ public abstract class AbstractSagaRollbackTck {
             assertThat(awaitCondition(() -> snapshotStore()
                     .load(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast())
                     .map(row -> row.state().isTerminal()).orElse(false), 5)).as("terminal row").isTrue();
-            rollback.workers.seen.removeIf(t -> t == rollback.crashed.get());
+            rollback.workers.seen.remove(rollback.crashed.get());
             rollback.workers.join();
 
             FlowState end = loadSnapshot(rollback.ctx).orElseThrow().state();
@@ -335,9 +345,7 @@ public abstract class AbstractSagaRollbackTck {
 
             engine.scheduler().park(rollback.ctx);
             FlowState afterPark = loadSnapshot(rollback.ctx).orElseThrow().state();
-            // Refused or absorbed, both are allowed; what counts is that nothing runs forward.
-            Assertions.catchThrowable(() -> engine.scheduler()
-                    .wake(rollback.ctx.instanceIdMost(), rollback.ctx.instanceIdLeast()));
+            tryWake(engine, rollback.ctx);
             rollback.release.countDown();
             rollback.workers.join();
 
@@ -625,92 +633,117 @@ public abstract class AbstractSagaRollbackTck {
         private void deferred(FlowSnapshotStore store) {
             FlowEngine small = started(store, 1);
             int refusals = 0;
-            int lost = 0;
-            int spurious = 0;
-            int iterations = 0;
-            for (; iterations < 400 && refusals < 5; iterations++) {
-                Workers first = new Workers();
-                Workers again = new Workers();
-                Workers other = new Workers();
-                CountDownLatch inStep = new CountDownLatch(1);
-                CountDownLatch leave = new CountDownLatch(1);
-                CountDownLatch release = new CountDownLatch(1);
-                AtomicInteger reachedSecondPark = new AtomicInteger();
-                AtomicInteger post = new AtomicInteger();
-                FlowDefinition def = small.plans().newDefinition("deferred-saga-" + iterations)
-                        .step("await-1", _ -> {
-                            first.record();
-                            inStep.countDown();
-                            awaitLatch(leave);
-                            return FlowOutcome.PARK;
-                        }, null)
-                        .step("await-2", _ -> {
-                            again.record();
-                            reachedSecondPark.incrementAndGet();
-                            return FlowOutcome.PARK;
-                        }, null)
-                        .step("post", _ -> { again.record(); post.incrementAndGet(); return FlowOutcome.CONTINUE; }, null)
-                        .build();
-                FlowDefinition blocker = small.plans().newDefinition("blocker-" + iterations)
-                        .step("hold", _ -> { other.record(); awaitLatch(release); return FlowOutcome.CONTINUE; }, null)
-                        .build();
-                FlowExecutionPlan plan = small.plans().compile(def);
-                FlowExecutionPlan blockerPlan = small.plans().compile(blocker);
-                FlowContext ctx = newContext("deferred-saga-" + iterations);
-                assertThat(awaitCondition(() -> small.stats().activeFlows() == 0, 5)).isTrue();
-                small.scheduler().schedule(plan, ctx);
-                awaitLatch(inStep);
-                small.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
-
-                CountDownLatch spinning = new CountDownLatch(1);
-                Thread spinner = Thread.ofPlatform().start(() -> {
-                    FlowContext blockerCtx = newContext("blocker");
-                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-                    while (System.nanoTime() < deadline) {
-                        try {
-                            small.scheduler().schedule(blockerPlan, blockerCtx);
-                            return;
-                        } catch (FlowEngineException full) {
-                            spinning.countDown();
-                        }
-                    }
-                });
-                awaitLatch(spinning);
-                leave.countDown();
-                first.join();
-                boolean refused = small.scheduler()
-                        .lookupParked(ctx.instanceIdMost(), ctx.instanceIdLeast()).isPresent()
-                        && reachedSecondPark.get() == 0;
-                release.countDown();
-                assertThat(awaitCondition(() -> !spinner.isAlive(), 10)).isTrue();
-                other.join();
-                if (!refused) {
-                    // The deferred run won: it parks at await-2 and stays there.
-                    assertThat(awaitCondition(() -> reachedSecondPark.get() == 1, 5)).isTrue();
-                    again.join();
-                    continue;
-                }
-                refusals++;
-                assertThat(awaitCondition(() -> small.stats().activeFlows() == 0, 5)).isTrue();
-                if (Assertions.catchThrowable(
-                        () -> small.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast())) != null) {
-                    lost++;
-                    continue;
-                }
-                assertThat(awaitCondition(() -> reachedSecondPark.get() == 1, 5)).isTrue();
-                again.join();
-                // One wake was sent after the refusal; the saga must now wait at await-2 for another.
-                if (small.scheduler().lookupParked(ctx.instanceIdMost(), ctx.instanceIdLeast()).isEmpty()) {
-                    spurious++;
-                    assertThat(awaitCondition(() -> post.get() == 1, 5)).isTrue();
-                    again.join();
+            for (int round = 0; round < 400 && refusals < 5; round++) {
+                DeferredRound current = new DeferredRound(small, round);
+                if (current.deferredWakeWasRefused()) {
+                    refusals++;
+                    current.assertOneWakePassesOnePark();
                 }
             }
-            String observed = "iterations=" + iterations + " deferredRefusals=" + refusals
-                    + " lost=" + lost + " resumedPastNextParkWithoutWake=" + spurious;
-            assertThat(refusals).as("the refusal was provoked: " + observed).isPositive();
-            assertThat(lost).as(observed).isZero();
-            assertThat(spurious).as(observed).isZero();
+            assertThat(refusals).as("the refusal was provoked").isPositive();
+        }
+    }
+
+    /** One saga with two parks, and a blocker that competes for the only slot when the first is taken. */
+    private static final class DeferredRound {
+
+        private final FlowEngine target;
+        private final FlowContext ctx;
+        private final FlowExecutionPlan saga;
+        private final FlowExecutionPlan blocker;
+        private final Workers first = new Workers();
+        private final Workers again = new Workers();
+        private final Workers other = new Workers();
+        private final CountDownLatch inStep = new CountDownLatch(1);
+        private final CountDownLatch leave = new CountDownLatch(1);
+        private final CountDownLatch refusedOnce = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicInteger secondPark = new AtomicInteger();
+        private final AtomicInteger post = new AtomicInteger();
+
+        private DeferredRound(FlowEngine target, int round) {
+            this.target = target;
+            this.ctx = newContext("deferred-saga-" + round);
+            this.saga = target.plans().compile(target.plans().newDefinition("deferred-saga-" + round)
+                    .step("await-1", _ -> {
+                        first.record();
+                        inStep.countDown();
+                        awaitLatch(leave);
+                        return FlowOutcome.PARK;
+                    }, null)
+                    .step("await-2", _ -> {
+                        again.record();
+                        secondPark.incrementAndGet();
+                        return FlowOutcome.PARK;
+                    }, null)
+                    .step("post", _ -> {
+                        again.record();
+                        post.incrementAndGet();
+                        return FlowOutcome.CONTINUE;
+                    }, null)
+                    .build());
+            this.blocker = target.plans().compile(target.plans().newDefinition("blocker-" + round)
+                    .step("hold", _ -> {
+                        other.record();
+                        awaitLatch(release);
+                        return FlowOutcome.CONTINUE;
+                    }, null)
+                    .build());
+        }
+
+        /** Wakes the saga inside its first step, then lets its re-launch race the blocker. */
+        private boolean deferredWakeWasRefused() {
+            awaitIdle();
+            target.scheduler().schedule(saga, ctx);
+            awaitLatch(inStep);
+            target.scheduler().wake(ctx.instanceIdMost(), ctx.instanceIdLeast());
+
+            Thread spinner = Thread.ofPlatform().start(this::takeTheSlot);
+            awaitLatch(refusedOnce);
+            leave.countDown();
+            first.join();
+            boolean refused = isParked() && secondPark.get() == 0;
+            release.countDown();
+            assertThat(awaitCondition(() -> !spinner.isAlive(), 10)).isTrue();
+            other.join();
+            if (!refused) {
+                awaitSecondPark();
+            }
+            return refused;
+        }
+
+        private void takeTheSlot() {
+            FlowContext blockerCtx = newContext("blocker");
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (System.nanoTime() < deadline) {
+                try {
+                    target.scheduler().schedule(blocker, blockerCtx);
+                    return;
+                } catch (FlowEngineException full) {
+                    refusedOnce.countDown();
+                }
+            }
+        }
+
+        private void assertOneWakePassesOnePark() {
+            awaitIdle();
+            assertThat(tryWake(target, ctx)).as("the saga is still there to be woken").isTrue();
+            awaitSecondPark();
+            assertThat(isParked()).as("it waits at the second park for a wake of its own").isTrue();
+            assertThat(post.get()).as("steps past the second park").isZero();
+        }
+
+        private void awaitSecondPark() {
+            assertThat(awaitCondition(() -> secondPark.get() == 1, 5)).as("the second park is reached").isTrue();
+            again.join();
+        }
+
+        private void awaitIdle() {
+            assertThat(awaitCondition(() -> target.stats().activeFlows() == 0, 5)).as("the slot is free").isTrue();
+        }
+
+        private boolean isParked() {
+            return target.scheduler().lookupParked(ctx.instanceIdMost(), ctx.instanceIdLeast()).isPresent();
         }
     }
 }

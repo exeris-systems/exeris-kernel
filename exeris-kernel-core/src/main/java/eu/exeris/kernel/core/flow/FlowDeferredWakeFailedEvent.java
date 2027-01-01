@@ -39,4 +39,11 @@ final class FlowDeferredWakeFailedEvent extends Event {
     @Description("Class name of the failure. Type only — a saga's failure message can carry the "
             + "business payload it was processing.")
     /* default */ String exceptionType;
+
+    /* default */ static void emit(String definitionName, Throwable failure) {
+        FlowDeferredWakeFailedEvent event = new FlowDeferredWakeFailedEvent();
+        event.definitionName = definitionName;
+        event.exceptionType = failure.getClass().getName();
+        event.commit();
+    }
 }

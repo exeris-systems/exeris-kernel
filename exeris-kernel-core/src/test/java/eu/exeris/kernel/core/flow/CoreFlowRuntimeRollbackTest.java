@@ -95,14 +95,14 @@ class CoreFlowRuntimeRollbackTest {
         }
     }
 
-    @ParameterizedTest(name = "store that refuses COMPENSATING: {0}")
-    @ValueSource(booleans = {true, false})
+    @ParameterizedTest(name = "COMPENSATING write: {0}")
+    @ValueSource(strings = {"refused", "error", "persistence off"})
     @DisplayName("close() lets a rollback without a COMPENSATING row run to its end")
-    void rollbackWithoutARowFinishesDuringClose(boolean refusingStore) throws Exception {
-        FakeStore store = refusingStore
-                ? new FakeStore(FlowState.COMPENSATING, () -> new IllegalStateException("store down"))
-                : null;
-        FlowContext context = context("rollback-no-row-" + refusingStore);
+    void rollbackWithoutARowFinishesDuringClose(String write) throws Exception {
+        FakeStore store = "persistence off".equals(write) ? null : new FakeStore(FlowState.COMPENSATING,
+                () -> "error".equals(write)
+                        ? new NoClassDefFoundError("driver") : new IllegalStateException("store down"));
+        FlowContext context = context("rollback-no-row-" + write);
 
         CoreFlowEngine engine = started(store);
         try {
