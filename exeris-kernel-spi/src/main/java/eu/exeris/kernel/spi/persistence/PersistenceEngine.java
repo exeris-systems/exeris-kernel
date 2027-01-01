@@ -104,14 +104,19 @@ public interface PersistenceEngine extends AutoCloseable {
      *         connection becomes available within the configured acquisition timeout, or
      *         {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5006} when a
      *         registered {@link ConnectionInterceptor} fails, or when a
-     *         {@link StorageContext.IsolationStrategy#DEDICATED} context names a datasource key
-     *         absent from {@link PersistenceConfig#dedicatedDataSources()}
+     *         {@link StorageContext.IsolationStrategy#DEDICATED} context names no datasource key, or
+     *         one absent from {@link PersistenceConfig#dedicatedDataSources()}
      * @implSpec With per-tenant pooling disabled, an implementation MAY delegate to
      *           {@link #openConnection()} and issue a parameterised
      *           {@code SET LOCAL exeris.tenant_id} command using the isolation key from the
      *           context. Whichever route it takes, the session keys named on
      *           {@link ConnectionInterceptor} are published on every strategy, so that a
      *           connection never reaches a caller carrying the previous borrower's scope.
+     *           <p>Under {@link StorageContext.IsolationStrategy#DEDICATED} the connection MUST come
+     *           from the datasource configured under {@link StorageContext#dataSourceKey()} and from
+     *           no other. Where the key is absent or not configured the open MUST be refused; the
+     *           shared datasource and another key's datasource never stand in for it. A refused or
+     *           failed open leaves the engine serving other contexts.
      */
     PersistenceConnection openConnection(StorageContext storageContext);
 
@@ -234,8 +239,9 @@ public interface PersistenceEngine extends AutoCloseable {
     /**
      * Shuts down the engine, draining all pools and releasing native resources.
      *
-     * <p>After this call, connection-opening methods and state-changing operations may
-     * reject work, typically by throwing {@link IllegalStateException} or a
+     * <p>After this call {@link #openConnection()} and {@link #openConnection(StorageContext)}
+     * throw {@link IllegalStateException}, whatever the context names. Other state-changing
+     * operations may reject work, typically by throwing {@link IllegalStateException} or a
      * provider-specific exception. Idempotent — multiple calls are safe.
      *
      * @implSpec This contract does not require every method to throw after shutdown: an admission

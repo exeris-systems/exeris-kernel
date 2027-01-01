@@ -32,7 +32,8 @@ import java.util.function.UnaryOperator;
  * {@code KernelProviders.PERSISTENCE_ENGINE} visible, runs only after every subsystem's own
  * {@code initialize()} has already returned (ADR-022 §4). With no engine bound, snapshotting falls
  * back to the heap-resident {@link CommunityFlowSnapshotStore} instead of failing the boot. With an
- * engine bound, {@code initialize()} fails when the snapshot table cannot be queried.
+ * engine bound, {@code initialize()} fails when the snapshot table cannot be queried, or lacks a
+ * column the store reads.
  */
 final class CommunityFlowSubsystem extends AbstractCommunitySubsystem {
 

@@ -25,7 +25,7 @@ import java.util.Objects;
  * @param graphName       the property graph name (e.g. "exeris_graph")
  * @param cachingEnabled  whether query result caching is enabled
  * @param indexingEnabled whether automatic index management is enabled
- * @param syncEnabled     whether dual-write sync is enabled
+ * @param syncEnabled     whether graph sync is enabled
  * @param pathFinderEnabled whether shortest-path algorithms are enabled
  * @param properties      opaque backend-specific configuration map
  *
@@ -80,7 +80,7 @@ public record GraphConfig(
     }
 
     /**
-     * Returns a minimal config for {@code backendType} with caching, indexing, dual-write
+     * Returns a minimal config for {@code backendType} with caching, indexing, graph
      * sync and path-finding all disabled, and an empty properties map.
      *
      * @param backendType logical backend type (e.g. "postgresql", "neo4j")
