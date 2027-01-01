@@ -23,7 +23,8 @@ package eu.exeris.kernel.community.testkit;
  * overlap freely — including one restoring its property snapshot while another is still running.
  *
  * <p>This lock therefore covers <em>starting</em>, not the fixture lifetime: concurrent tests still
- * run concurrently, they just cannot boot at the same instant.
+ * run concurrently, they just cannot boot at the same instant. {@code BootedKernel} is the exception:
+ * it holds the lock until its kernel has stopped.
  *
  * <p>Testkit plumbing, not fixture API. Public only so the fixture subpackages can reach it.
  *

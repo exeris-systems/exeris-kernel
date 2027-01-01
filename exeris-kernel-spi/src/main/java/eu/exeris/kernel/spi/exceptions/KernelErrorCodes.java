@@ -653,14 +653,17 @@ public final class KernelErrorCodes {
     /**
      * Persistence interceptor initialization error: a {@code ConnectionInterceptor}
      * failed to prepare the connection for the given isolation context
-     * (e.g., RLS {@code SET LOCAL} rejected, schema switch refused).
+     * (e.g., RLS {@code SET LOCAL} rejected, schema switch refused), or the engine's
+     * configuration does not let it apply that context's isolation: a
+     * {@code SEPARATED_SCHEMA} context while {@code PersistenceConfig.rlsEnabled} is
+     * {@code false}, or a context that needs an interceptor when none is registered.
      *
-     * <p>The engine discards the connection on this error — it MUST NOT be
-     * returned to the pool.
+     * <p>The engine discards a connection an interceptor failed on — it MUST NOT be
+     * returned to the pool. A refusal for configuration hands out none.
      *
      * <p><b>rawArgs layout for Glass-Box:</b>
      * <ul>
-     *   <li>index 0 – {@code String} interceptorClass (simple class name of the failing interceptor)</li>
+     *   <li>index 0 – {@code String} interceptorClass (simple class name of the failing or required interceptor)</li>
      *   <li>index 1 – {@code String} isolationKey (value from {@code StorageContext.isolationKey()},
      *                                or {@code "[none]"} for system-scope)</li>
      * </ul>

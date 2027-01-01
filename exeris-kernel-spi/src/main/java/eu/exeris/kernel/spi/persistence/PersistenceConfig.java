@@ -42,7 +42,10 @@ import java.util.Objects;
  * @param connectionTimeoutMs    Maximum wait time for a connection from pool (ms).
  * @param idleTimeoutMs          Maximum idle time before connection is evicted (ms).
  * @param maxLifetimeMs          Maximum connection lifetime before forced recycle (ms).
- * @param rlsEnabled             Whether Row-Level Security is active.
+ * @param rlsEnabled             Whether Row-Level Security is active. While {@code false}, an engine
+ *                               refuses a {@code SEPARATED_SCHEMA} context before it hands out a
+ *                               connection ({@link PersistenceEngine#openConnection(
+ *                               eu.exeris.kernel.spi.security.StorageContext)}).
  * @param perTenantPooling       Whether to create per-tenant connection pools.
  * @param useTls                 Whether TLS is required for the connection.
  * @param maxTenantPools         Maximum number of per-tenant pools (if perTenantPooling=true).
