@@ -182,9 +182,13 @@ This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, a
 This is the step for an application that runs flows with compensations.
 
 1. **Resume interrupted sagas after a restart.** Closing the engine used to roll back a saga whose step
-   threw under the interrupt. Its row now stays as last persisted, so a `PARKED` saga waits for a wake
-   after the restart and its later steps run again. If you relied on the close to undo it, wake it or
-   schedule it again.
+   threw under the interrupt. Its row now stays as last persisted, so a `PARKED` saga waits after the
+   restart. Only a wake resumes it: `schedule` and a `Start` are absorbed for a parked instance. It then
+   runs **forward** from the step after that park, so steps that had finished since the park run again.
+   Nothing undoes it unless a later step fails.
+   **With an `IdempotencyGuard` of your own that outlives the engine**, call its `releaseInstance` before
+   you resume a saga after a crash, after a `close()` that returned while a step was still running, or after
+   `eu.exeris.kernel.flow.ClaimReleaseFailed`. A claim left behind makes the engine skip that step.
 2. **A saga without a row is no longer compensated at close**, with persistence off or before its first
    park. Nothing recovers it: schedule it again after the restart, and it runs from its first step.
 3. **Finish interrupted rollbacks at startup.** A `COMPENSATING` row is finished by scheduling its
@@ -194,7 +198,10 @@ This is the step for an application that runs flows with compensations.
    compensation on its stack, including any that 0.13 already ran. The stack may also omit steps that
    0.13 ran after the rollback was interrupted, and those are not compensated. Check these rows by hand
    before a producer can send a `Start` for them.
-4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack.
+   Keep the definition version that a `COMPENSATING` row names deployed: such a row is not migrated.
+4. **Make compensations idempotent.** An interrupted rollback runs again from the top of its stack. Without
+   a `COMPENSATING` row the closing engine repeats the compensation it interrupted and finishes the rest,
+   which can go on after `close()` has returned.
 5. **Send a refused wake again.** A `wake` refused at `maxConcurrentFlows` leaves the saga parked. A wake
    that was accepted while a run held the instance and then found no slot is dropped with
    `eu.exeris.kernel.flow.DeferredWakeFailed`, which names the instance; the next wake resumes the saga

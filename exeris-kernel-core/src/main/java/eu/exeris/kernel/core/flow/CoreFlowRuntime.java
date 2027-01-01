@@ -910,9 +910,10 @@ final class CoreFlowRuntime { // NOPMD
             }
         } finally {
             try {
-                // Whatever its last step returned, a run that a close ends may have left that step
-                // unrecorded; a guard that outlives the engine would make recovery skip it.
-                if (!instance.isTerminal() && !isActiveLifecycle(instance)) {
+                // A run ended by a close, or by an Error, may have left its last step unrecorded;
+                // a claim kept for that step would make the next run skip it.
+                if (!instance.isTerminal()
+                        && (!isActiveLifecycle(instance) || instance.state() != FlowState.PARKED)) {
                     releaseInstanceClaims(instance, isStaleLifecycle(instance));
                 }
             } finally {
@@ -1268,10 +1269,9 @@ final class CoreFlowRuntime { // NOPMD
     }
 
     private void releaseInstanceClaims(RuntimeFlowInstance instance, boolean staleLifecycle) {
-        if (staleLifecycle || guard == null) {
-            return;
+        if (!staleLifecycle && guard != null) {
+            FlowClaimRelease.release(guard, instance);
         }
-        guard.releaseInstance(instance.key().instanceIdMost(), instance.key().instanceIdLeast());
     }
 
     /**

@@ -112,6 +112,9 @@ class CoreFlowRuntimeRollbackTest {
         CoreFlowEngine engine = started(store);
         try {
             schedule(engine, context, _ -> {
+                if (entered.getCount() == 0) {
+                    return FlowOutcome.CONTINUE;
+                }
                 entered.countDown();
                 return blockUntilInterrupted();
             });
@@ -121,10 +124,45 @@ class CoreFlowRuntimeRollbackTest {
         }
         join();
 
-        assertThat(compensated).as("nothing could finish it later").containsExactly("b", "a");
+        assertThat(compensated).as("nothing could finish it later, so b is repeated").containsExactly("b", "b", "a");
         if (store != null) {
             assertThat(store.state(context)).isEqualTo(FlowState.FAILED_ROLLEDBACK);
         }
+    }
+
+    @Test
+    @DisplayName("a rollback without a COMPENSATING row hands no interrupt of the close to the next compensation")
+    void interruptDoesNotReachTheNextCompensation() throws Exception {
+        List<String> order = new CopyOnWriteArrayList<>();
+        AtomicReference<Boolean> interrupted = new AtomicReference<>();
+        FlowContext context = context("rollback-restored-flag");
+
+        try (CoreFlowEngine engine = started(null)) {
+            engine.scheduler().schedule(engine.plans().compile(engine.plans().newDefinition("rollback")
+                    .step("a", _ -> FlowOutcome.CONTINUE, _ -> {
+                        interrupted.set(Thread.currentThread().isInterrupted());
+                        order.add("a");
+                        return FlowOutcome.CONTINUE;
+                    })
+                    .step("b", _ -> FlowOutcome.CONTINUE, _ -> {
+                        worker.set(Thread.currentThread());
+                        order.add("b");
+                        entered.countDown();
+                        try {
+                            return blockUntilInterrupted();
+                        } catch (IllegalStateException _) {
+                            Thread.currentThread().interrupt();
+                            return FlowOutcome.CONTINUE;
+                        }
+                    })
+                    .step("boom", _ -> FlowOutcome.FAIL, null)
+                    .build()), context);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        }
+        join();
+
+        assertThat(order).as("b returned, so it is not repeated").containsExactly("b", "a");
+        assertThat(interrupted).as("the flag seen by a").hasValue(false);
     }
 
     @ParameterizedTest(name = "write attempt {0}")
@@ -200,6 +238,97 @@ class CoreFlowRuntimeRollbackTest {
             assertThat(eventually(() -> store.state(context) == FlowState.COMPLETED)).isTrue();
         }
         assertThat(runs).as("no row says that the step had finished").hasValue(2);
+    }
+
+    @Test
+    @DisplayName("close() releases the claims also when the step restored its interrupt flag")
+    void interruptFlagDoesNotReachTheGuard() throws Exception {
+        FakeStore store = new FakeStore(null, () -> new IllegalStateException("never refused"));
+        IdempotencyGuard durableGuard = new FailingReleaseGuard(() -> Thread.currentThread().isInterrupted());
+        FlowContext context = context("close-claims-flag");
+        AtomicInteger runs = new AtomicInteger();
+        FlowStepAction interrupted = _ -> {
+            if (runs.incrementAndGet() > 1) {
+                return FlowOutcome.CONTINUE;
+            }
+            entered.countDown();
+            try {
+                return blockUntilInterrupted();
+            } finally {
+                Thread.currentThread().interrupt();
+            }
+        };
+
+        try (CoreFlowEngine closed = started(store, durableGuard)) {
+            closed.scheduler().schedule(interruptible(closed, interrupted), context);
+            assertThat(eventually(() -> closed.stats().parkedFlows() == 1 && closed.stats().activeFlows() == 0))
+                    .isTrue();
+            closed.scheduler().wake(context);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        }
+
+        try (CoreFlowEngine restarted = started(store, durableGuard)) {
+            interruptible(restarted, interrupted);
+            restarted.scheduler().wake(context);
+            assertThat(eventually(() -> store.state(context) == FlowState.COMPLETED)).isTrue();
+        }
+        assertThat(runs).as("the interrupted step ran again").hasValue(2);
+    }
+
+    @Test
+    @DisplayName("a guard that cannot release is reported and does not decide how the run ends")
+    void failingReleaseIsReported(@TempDir Path directory) throws Exception {
+        FlowContext context = context("release-fails");
+        AtomicReference<Throwable> escaped = new AtomicReference<>();
+        Path file = directory.resolve("release.jfr");
+
+        try (Recording recording = new Recording();
+             CoreFlowEngine engine = started(new FakeStore(null, () -> null), new FailingReleaseGuard(() -> true))) {
+            recording.enable("eu.exeris.kernel.flow.ClaimReleaseFailed");
+            recording.start();
+            engine.scheduler().schedule(plan(engine, "rollback", _ -> {
+                Thread.currentThread().setUncaughtExceptionHandler((_, failure) -> escaped.set(failure));
+                worker.set(Thread.currentThread());
+                return FlowOutcome.CONTINUE;
+            }, _ -> FlowOutcome.CONTINUE), context);
+            join();
+            recording.dump(file);
+
+            assertThat(engine.stats().completedFlows()).isEqualTo(1);
+        }
+
+        assertThat(escaped).as("what ended the thread").hasValue(null);
+        assertThat(RecordingFile.readAllEvents(file)).filteredOn(event ->
+                "eu.exeris.kernel.flow.ClaimReleaseFailed".equals(event.getEventType().getName()))
+                .singleElement().satisfies(event -> {
+                    assertThat(event.getLong("instanceIdMost")).isEqualTo(context.instanceIdMost());
+                    assertThat(event.getLong("instanceIdLeast")).isEqualTo(context.instanceIdLeast());
+                    assertThat(event.getString("exceptionType")).isEqualTo(IllegalStateException.class.getName());
+                });
+    }
+
+    @Test
+    @DisplayName("a step that throws an Error keeps no claim, so a new submission runs it again")
+    void errorInAStepKeepsNoClaim() throws Exception {
+        FlowContext context = context("step-error");
+        AtomicInteger runs = new AtomicInteger();
+
+        try (CoreFlowEngine engine = started(null)) {
+            FlowExecutionPlan plan = plan(engine, "rollback", _ -> FlowOutcome.CONTINUE, _ -> {
+                if (runs.incrementAndGet() > 1) {
+                    return FlowOutcome.CONTINUE;
+                }
+                Thread.currentThread().setUncaughtExceptionHandler((_, _) -> { });
+                worker.set(Thread.currentThread());
+                throw new NoClassDefFoundError("step driver");
+            });
+            engine.scheduler().schedule(plan, context);
+            join();
+            engine.scheduler().schedule(plan, context);
+
+            assertThat(eventually(() -> engine.stats().completedFlows() == 1)).isTrue();
+            assertThat(runs).as("the step had not finished").hasValue(2);
+        }
     }
 
     @Test
@@ -400,6 +529,28 @@ class CoreFlowRuntimeRollbackTest {
         UUID id = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
         return new HeapFlowContext(id.getMostSignificantBits(), id.getLeastSignificantBits(),
                 "rollback", 0, FlowState.CREATED, 0L);
+    }
+
+    /** Keeps its claims across engines, and refuses to release them while the condition holds. */
+    private record FailingReleaseGuard(BooleanSupplier failing, IdempotencyGuard delegate)
+            implements IdempotencyGuard {
+
+        FailingReleaseGuard(BooleanSupplier failing) {
+            this(failing, new CoreIdempotencyGuard());
+        }
+
+        @Override
+        public boolean tryClaimStep(long instanceIdMost, long instanceIdLeast, int stepIndex) {
+            return delegate.tryClaimStep(instanceIdMost, instanceIdLeast, stepIndex);
+        }
+
+        @Override
+        public void releaseInstance(long instanceIdMost, long instanceIdLeast) {
+            if (failing.getAsBoolean()) {
+                throw new IllegalStateException("guard store unavailable");
+            }
+            delegate.releaseInstance(instanceIdMost, instanceIdLeast);
+        }
     }
 
     /** Grants every claim and counts the releases. */
