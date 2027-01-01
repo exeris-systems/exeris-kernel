@@ -168,6 +168,8 @@ public interface FlowEngine extends AutoCloseable {
      * bounded per-thread deadline, then releases off-heap memory. This is not an unbounded
      * graceful drain — PARKED checkpoints persisted before {@code close()} survive for
      * restart recovery, but in-flight RUNNING progress past the last checkpoint may be lost.
+     * The close is not a failure of the step it interrupts: the instance is not compensated for it
+     * and stays as it was last persisted, so an instance without a durable row is gone.
      * Emits a {@code FlowEngineShutdownEvent} JFR event.
      */
     @Override

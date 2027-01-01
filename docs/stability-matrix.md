@@ -68,7 +68,7 @@ this is informational and **not** a dependency of the open-core surface.
 |---|---|---|---|---|---|
 | `…spi.diagnostics` | **stable** | 0.9.0 | ADR-033 | `AbstractKernelDiagnosticsTck` (+ JSON schema fixture) | `KernelDiagnosticsProvider` priority=100 (follow-up) |
 | `…spi.persistence` | **stable** | 0.5.0 | ADR-012, ADR-022, ADR-080 [^rowcursor] [^scopetag] [^tenantless] | `AbstractPersistenceProviderTck`, `…EngineTck`, `…OutboxGuaranteeTck`, `AbstractRowCursorTypeSetTck`, `AbstractRlsBypassRoleCheckTck`, `AbstractDedicatedRoutingTck`, +7 | yes (slab/FFM tier) |
-| `…spi.flow` | **stable** | 0.5.0 | ADR-013 [^flowterminal] | `AbstractFlowEngineTck`, `…SagaRecoveryTck`, `…IdempotencyGuardTck`, +4 | v0.11 record-component note below |
+| `…spi.flow` | **stable** | 0.5.0 | ADR-013 [^flowterminal] | `AbstractFlowEngineTck`, `…SagaRecoveryTck`, `…IdempotencyGuardTck`, +6 | v0.11 record-component note below |
 
 > **`spi.flow` in v0.11 — `FlowSnapshot` gains three record components.** `currentStepName` (ADR-062), `definitionVersion` (ADR-064) and `compensationStepNames` (ADR-064 amendment A5) move the canonical constructor from eleven parameters to fourteen. The 0.10.0 constructor descriptor is **restored as an overload**, so code compiled against 0.10.0 still constructs snapshots — and all three new components default to their fail-closed sentinels (`Optional.empty()`, `VERSION_ABSENT`, an empty identity array), so the bridge buys compilation and never a bypass of the resume guards those decisions added (`AbstractFlowDefinitionVersioningTck$StabilityCompatibility` asserts both halves). The intermediate twelve- and thirteen-parameter descriptors never shipped in a release, so no further bridge is owed — one overload covers the whole step from 0.10.0.
 >
@@ -84,8 +84,10 @@ this is informational and **not** a dependency of the open-core surface.
 >
 > **`spi.flow` in 1.0 — `FlowSnapshot` gains five record components, `FlowSnapshotStore` eight operations (ADR-116).** `scope`, `dueAt`, `suspendedAt`, `stepAttempts` and `traceContext` move the canonical constructor from fourteen parameters to nineteen, with the fourteen-parameter one restored as an overload passing the empty values. Record deconstruction patterns stop compiling, which no binary gate reports. The new store operations are `default` methods: `supportsDurableExecution()` answers `false` and the rest throw, so an existing store keeps compiling and linking.
 | `…spi.memory` | **stable** | 0.5.0 | — (foundational) | `AbstractMemoryAllocatorTck`, `…LoanedBufferTck`, `…MemoryGovernorTck`, +5 | yes (slab pools) |
-| `…spi.transport` | **stable** | 0.5.0 | ADR-007 | `AbstractTransportProviderTck`, `…EngineTck`, `…StreamTck`, `…ConnectionTck` | yes (`io_uring`/QUIC) |
+| `…spi.transport` | **stable** | 0.5.0 | ADR-007 | `AbstractTransportProviderTck`, `…EngineTck`, `…StreamTck`, `…ConnectionTck`, `AbstractBootedTransportTck` | yes (`io_uring`/QUIC) |
 
+> **`spi.transport` in 1.0 — `TransportKernelProviders`.** The slot `TRANSPORT_STREAM_HANDLER`, through which a booted application supplies its `StreamHandler`, is new in 1.0 and stable with the package; `AbstractBootedTransportTck` pins it.
+>
 > **`spi.transport` in v0.13 — the stream write contract and a `TransportConfig` component.** `TransportStream` states three implementor obligations that `AbstractTransportStreamTck` pins: every transition that ends a stream wakes the threads blocked in `read` or `write`; `queueWrite` never waits for the peer (the one wait it may make is for the connection to be established, `EX-NET-4003`) and releases a loan once its bytes have left the stream's queue or the stream ends, not before; `write` blocks at `TransportConfig#maxQueuedWriteBytes()` and never on an event-loop thread. A transport whose `queueWrite` sends synchronously no longer conforms. `TransportConfig` gains the component `maxQueuedWriteBytes` (ADR-071), which moves the canonical constructor from nine parameters to ten. The 0.12 nine-argument descriptor is **restored as an overload**, and it and the eight-argument bridge apply the 256 KiB default, so code compiled against 0.12 still constructs the record and is bounded. A record deconstruction pattern or reflection over the component list sees a different shape and no bridge can hide that; **no automated gate reports it**, which is why the note is here. The changes are behaviour and an additive overload, so the gate passes clean.
 | `…spi.exceptions`² | **stable** | 0.5.0 | — (Glass-Box contract); ADR-083 (fault origin) [^eventbuscode] [^eventisolationcode] | `AbstractDisclosureModeTck` (+ `ExerisKernelExceptionGlassBoxTckTest` in TCK, incl. `$FaultOriginContract`) | — |
 | `…spi.telemetry` | **stable** | 0.5.0 | — (Glass-Box contract) | `AbstractTelemetryProviderTck`, `…SinkTck`, `…RingBufferTck`, `…JfrTelemetrySinkTck` | yes (binary glass-box sink) |
@@ -359,7 +361,8 @@ maturity change here.
     throws so the bounded cases fail rather than skip, and must satisfy
     `CompletedInstanceAcrossRestart`; `RestartUnderLoad` expects the `COMPLETED` row. No signature
     changes, so the API-diff gate reports nothing; the note is here because the stricter reading of
-    `save`/`load` is a change in behaviour that no diff reports.
+    `save`/`load` is a change in behaviour that no diff reports. **1.0:** `AbstractSagaRollbackTck`
+    adds the rollback, close and capacity contract; a flow binding has to bind it.
 
 [^graphpath]: **Contract widening and source-incompatible change, 0.13 (ADR-102).** `GraphHop`,
     `GraphPathSpec`, `GraphSession.traversePath`/`streamPathJson` and `GraphDialect.buildPathQuery` are

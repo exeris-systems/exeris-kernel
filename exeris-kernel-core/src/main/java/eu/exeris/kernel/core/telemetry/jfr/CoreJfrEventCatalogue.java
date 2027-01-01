@@ -86,6 +86,7 @@ public final class CoreJfrEventCatalogue {
                     "eu.exeris.kernel.core.flow.FlowStepFailedEvent",
                     "eu.exeris.kernel.core.flow.FlowTimeoutEvent",
                     "eu.exeris.kernel.core.flow.FlowDeferredWakeFailedEvent",
+                    "eu.exeris.kernel.core.flow.FlowClaimReleaseFailedEvent",
                     "eu.exeris.kernel.core.flow.FlowSnapshotPersistFailedEvent",
                     "eu.exeris.kernel.core.flow.FlowSchemaMismatchEvent",
                     "eu.exeris.kernel.core.flow.WakeOnLoadFallbackEvent",

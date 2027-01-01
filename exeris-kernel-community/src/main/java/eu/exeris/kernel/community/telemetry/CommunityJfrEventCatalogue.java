@@ -57,6 +57,7 @@ public final class CommunityJfrEventCatalogue {
             // events — per publish, per append and per queue overflow; an overflow arrives as a burst.
             Map.entry("events", List.of(
                     "eu.exeris.kernel.community.events.jfr.CommunityEventQueueOverflowEvent",
+                    "eu.exeris.kernel.community.events.jfr.CommunityEventPayloadDecodeFailedEvent",
                     "eu.exeris.kernel.community.events.jfr.CommunityEventPayloadEncodeFailedEvent",
                     "eu.exeris.kernel.community.events.jfr.EventLogAppendConflictEvent",
                     "eu.exeris.kernel.community.events.jfr.EventLogAppendFailedEvent",
