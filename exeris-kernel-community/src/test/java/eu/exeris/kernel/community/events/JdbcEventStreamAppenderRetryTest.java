@@ -14,11 +14,14 @@ import eu.exeris.kernel.spi.exceptions.events.EventEngineException;
 import eu.exeris.kernel.spi.persistence.PersistenceConfig;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceEngine;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -52,10 +55,14 @@ class JdbcEventStreamAppenderRetryTest {
     }
 
     private long append(EventStreamAppender appender) {
+        return append(appender, EventStreamAppender.ANY_VERSION, 7);
+    }
+
+    private long append(EventStreamAppender appender, long expectedVersion, int eventType) {
         UUID eventId = UUID.randomUUID();
-        return appender.append(stream, EventStreamAppender.ANY_VERSION,
+        return appender.append(stream, expectedVersion,
                 new EventDescriptor(eventId.getMostSignificantBits(), eventId.getLeastSignificantBits(),
-                        stream.streamIdHigh(), stream.streamIdLow(), 7, EventDescriptor.FLAG_PERSISTENT, 0L),
+                        stream.streamIdHigh(), stream.streamIdLow(), eventType, EventDescriptor.FLAG_PERSISTENT, 0L),
                 EventPayload.empty()).committedSequence();
     }
 
@@ -114,18 +121,45 @@ class JdbcEventStreamAppenderRetryTest {
         assertThat(losses).hasValue(20);
     }
 
-    @Test
-    @DisplayName("an integrity violation that leaves the head in place fails with EX-EVENT-6001")
-    void refusalThatDoesNotMoveTheHeadFails() {
+    private void alterLog(String change) {
         try (PersistenceConnection conn = engine.openConnection()) {
-            conn.executeUpdate("ALTER TABLE exeris_event_log ADD CHECK (event_type_ordinal <> 7)");
+            conn.executeUpdate(change);
         }
-        var appender = new JdbcEventStreamAppender(engine, "retry");
+    }
 
-        assertThatThrownBy(() -> append(appender))
+    private static void assertAppendFailed(ThrowingCallable append, String message) {
+        assertThatThrownBy(append)
                 .isInstanceOfSatisfying(EventEngineException.class,
                         e -> assertThat(e.errorCode()).isEqualTo(KernelErrorCodes.EX_EVENT_6001))
-                .hasMessageContaining("stood still");
+                .hasMessageContaining(message);
+    }
+
+    @Test
+    @DisplayName("a duplicate key that leaves the head in place fails with EX-EVENT-6001")
+    void duplicateThatDoesNotMoveTheHeadFails() {
+        var appender = new JdbcEventStreamAppender(engine, "retry");
+        append(appender);
+        alterLog("CREATE UNIQUE INDEX one_per_type ON exeris_event_log (event_type_ordinal)");
+
+        assertAppendFailed(() -> append(appender), "stood still");
+    }
+
+    @ParameterizedTest(name = "expectedVersion {0}")
+    @ValueSource(longs = {EventStreamAppender.ANY_VERSION, 0L})
+    @DisplayName("another integrity violation fails at once, while other writers advance the head")
+    void otherViolationIsNotRetried(long expectedVersion) {
+        alterLog("ALTER TABLE exeris_event_log ADD CHECK (event_type_ordinal <> 7)");
+        var competitor = new JdbcEventStreamAppender(engine, "competitor");
+        var commits = new AtomicInteger();
+        var appender = new JdbcEventStreamAppender(contended(() -> {
+            if (commits.get() < 10) {
+                commits.incrementAndGet();
+                append(competitor, EventStreamAppender.ANY_VERSION, 8);
+            }
+        }), "retry");
+
+        assertAppendFailed(() -> append(appender, expectedVersion, 7), "Failed to append");
+        assertThat(commits).hasValue(1);
     }
 
     @Test

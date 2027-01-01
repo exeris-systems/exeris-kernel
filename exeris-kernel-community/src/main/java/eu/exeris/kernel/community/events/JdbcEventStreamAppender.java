@@ -34,10 +34,10 @@ import java.util.Objects;
  * ({@code SELECT COALESCE(MAX(committed_sequence), 0)}) and inserts at {@code head + 1}:
  * <ul>
  *   <li>{@link EventStreamAppender#ANY_VERSION} — append unconditionally; on a concurrent race
- *       (SQLSTATE class 23 on the PK) retry at the new head for as long as the head has advanced.
+ *       (SQLSTATE 23505 on the PK) retry at the new head for as long as the head has advanced.
  *       A head that advanced is another writer's commit, so the stream as a whole makes progress and
- *       no attempt count applies. A head that stood still means the constraint was not a lost race,
- *       and the append fails.</li>
+ *       no attempt count applies. A head that stood still means the duplicate was not a lost race,
+ *       and the append fails, as it does at once for any other integrity violation.</li>
  *   <li>{@code expectedVersion >= 0} — require the head to equal {@code expectedVersion}; on
  *       mismatch (or a lost INSERT race) fail closed with
  *       {@link EventStreamAppendConflictException} ({@code EX-EVENT-6008}), leaving the head
@@ -78,9 +78,9 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
                     + "isolation_ordinal) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-    // SQLSTATE class 23 = ANSI integrity-constraint violation (Postgres 23505, H2 23505). Used to
-    // detect a concurrent-INSERT race on the composite PK under READ_COMMITTED (TOCTOU vs SELECT MAX).
-    private static final String SQLSTATE_CLASS_INTEGRITY = "23";
+    // The SQLSTATE of a duplicate key in PostgreSQL and H2. On this table it means that a concurrent
+    // writer inserted at the same sequence first. No other integrity violation is a lost race.
+    private static final String SQLSTATE_DUPLICATE_KEY = "23505";
     private static final String SQLSTATE_UNKNOWN = "UNKNOWN";
     private static final long EMPTY_HEAD = 0L;
     /** No insert has been refused yet; below every head, the empty one included. */
@@ -119,8 +119,9 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
      * @throws EventStreamAppendConflictException EX-EVENT-6008 if {@code expectedVersion} does
      *         not match the stream head, or a concurrent writer won the insert race while an
      *         explicit version was expected
-     * @throws EventEngineException EX-EVENT-6001 for a non-conflict database failure, for an
-     *         integrity violation that left the head where it was, or when the thread is
+     * @throws EventEngineException EX-EVENT-6001 for a non-conflict database failure, a
+     *         violation of any constraint but a duplicate key included, for a duplicate key that left
+     *         the head where it was, or when the thread is
      *         interrupted while an {@link #ANY_VERSION} append is being retried
      */
     @Override
@@ -136,7 +137,7 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
         return appendCopied(streamId, expectedVersion, descriptor, bytes);
     }
 
-    // The read-head + INSERT + SQLSTATE-23 race resolution is one transactional unit; the
+    // The read-head + INSERT + duplicate-key race resolution is one transactional unit; the
     // conflict throw and the ANY_VERSION retry are transactional control flow, not error misuse.
     private AppendResult appendCopied(StreamId streamId, long expectedVersion,
                                       EventDescriptor descriptor, byte[] bytes) {
@@ -153,7 +154,7 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
                 if (refusal != null && head <= refusedAtHead) {
                     conn.rollback();
                     throw appendFailed(streamId,
-                            "Append refused by an integrity constraint while the stream head stood still",
+                            "Append refused as a duplicate key while the stream head stood still",
                             refusal);
                 }
                 long next = head + 1L;
@@ -186,12 +187,12 @@ public final class JdbcEventStreamAppender implements EventStreamAppender {
     /** Returns only for a lost insert race that an {@code ANY_VERSION} append may retry. */
     private void requireLostRace(StreamId streamId, long expectedVersion, long next,
                                  PersistenceProviderException refused) {
-        if (!sqlState(refused).startsWith(SQLSTATE_CLASS_INTEGRITY)) {
+        if (!SQLSTATE_DUPLICATE_KEY.equals(sqlState(refused))) {
             throw appendFailed(streamId, "Failed to append event to stream log", refused);
         }
         if (expectedVersion != ANY_VERSION) {
             // A concurrent writer took the head the OCC caller expected — fail closed,
-            // preserving the SQLSTATE-23 cause that revealed the lost race.
+            // preserving the duplicate-key cause that revealed the lost race.
             EventLogAppendConflictEvent.emit(engineName, EventLogAppendConflictEvent.PHASE_INSERT_TOCTOU,
                     streamId.streamType(), expectedVersion, next);
             throw EventStreamAppendConflictException.versionConflict(

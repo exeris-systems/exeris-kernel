@@ -13,7 +13,7 @@ import jdk.jfr.StackTrace;
 
 /**
  * Emitted when {@code JdbcEventStreamAppender.append} fails for a non-conflict reason (driver
- * timeout, connection lost, an integrity violation that left the head in place, etc.) before the
+ * timeout, connection lost, an integrity violation that is no lost race, etc.) before the
  * appender wraps the cause as an {@code EventEngineException} (ADR-049). Gives operators a
  * post-mortem trail the per-call exception does not — the sibling of
  * {@code FlowSnapshotSaveFailedEvent} (JFR-091).
@@ -31,7 +31,7 @@ import jdk.jfr.StackTrace;
 @Label("Event-Log Append Failed")
 @Category({"Exeris Kernel", "Events"})
 @Description("Emitted when JdbcEventStreamAppender.append fails for a non-conflict reason (driver "
-        + "error, or an integrity violation that left the head in place). Carries stream type, SQLSTATE, "
+        + "error, or an integrity violation that is no lost race). Carries stream type, SQLSTATE, "
         + "and the failing exception class — never payload bytes or the failure message (secret-safe).")
 @StackTrace(false)
 public final class EventLogAppendFailedEvent extends Event {
