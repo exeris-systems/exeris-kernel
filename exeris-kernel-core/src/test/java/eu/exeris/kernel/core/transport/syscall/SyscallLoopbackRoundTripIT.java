@@ -134,7 +134,8 @@ class SyscallLoopbackRoundTripIT {
                     MemorySegment.copy(MemorySegment.ofArray(PAYLOAD), 0L, outbound, 0L,
                             PAYLOAD.length);
 
-                    long sent = call(handles.send(), fd(handles.send(), clientFd), outbound,
+                    MemorySegment state = SyscallCallState.allocate(arena);
+                    long sent = call(handles.send(), state, fd(handles.send(), clientFd), outbound,
                             length(handles.send(), PAYLOAD.length), 0);
                     assertThat(sent)
                             .as("send() must report the exact byte count — a size_t/ssize_t mapped to "
@@ -142,7 +143,7 @@ class SyscallLoopbackRoundTripIT {
                             .isEqualTo(PAYLOAD.length);
 
                     MemorySegment inbound = arena.allocate(PAYLOAD.length);
-                    long received = call(handles.recv(), fd(handles.recv(), acceptedFd), inbound,
+                    long received = call(handles.recv(), state, fd(handles.recv(), acceptedFd), inbound,
                             length(handles.recv(), PAYLOAD.length), 0);
                     assertThat(received).as("recv() byte count").isEqualTo(PAYLOAD.length);
 
@@ -240,14 +241,21 @@ class SyscallLoopbackRoundTripIT {
 
     /** Boxes a descriptor as the width this platform's resolved signature declares for it. */
     private static Object fd(MethodHandle handle, long descriptor) {
-        return handle.type().parameterType(0) == long.class
+        return handle.type().parameterType(descriptorIndex(handle)) == long.class
                 ? (Object) descriptor
                 : (Object) (int) descriptor;
     }
 
+    /** A handle that captures its call state takes the capture segment ahead of the descriptor. */
+    private static int descriptorIndex(MethodHandle handle) {
+        return handle.type().parameterCount() > 0 && handle.type().parameterType(0) == MemorySegment.class
+                ? 1
+                : 0;
+    }
+
     /** Same idea for the send/recv length: {@code size_t} on POSIX, {@code int} on Winsock. */
     private static Object length(MethodHandle handle, int bytes) {
-        return handle.type().parameterType(2) == long.class
+        return handle.type().parameterType(descriptorIndex(handle) + 2) == long.class
                 ? (Object) (long) bytes
                 : (Object) bytes;
     }
