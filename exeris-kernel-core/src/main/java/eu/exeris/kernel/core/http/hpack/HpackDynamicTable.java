@@ -114,14 +114,14 @@ public final class HpackDynamicTable {
      * insertion empties the table instead, per §4.4's "not an error" clause for oversized
      * entries.
      *
-     * <p>The entry is sized as the UTF-8 encoding of {@code name} and {@code value}, which is
+     * <p>The entry is sized at one octet per char of {@code name} and {@code value}, which is
      * the form {@link HpackEncoder} writes them in.
      *
      * @param name  header field name
      * @param value header field value
      */
     public void add(String name, String value) {
-        add(name, value, (long) HpackUtf8.byteLength(name) + HpackUtf8.byteLength(value));
+        add(name, value, (long) name.length() + value.length());
     }
 
     /**

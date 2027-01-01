@@ -31,11 +31,11 @@ class HpackDynamicTableTest {
     }
 
     @Test
-    @DisplayName("add(name, value) sizes the entry as the UTF-8 encoding the encoder writes")
-    void twoArgumentAddSizesAsUtf8() {
+    @DisplayName("add(name, value) sizes the entry at one octet per char, as the encoder writes it")
+    void twoArgumentAddSizesOneOctetPerChar() {
         HpackDynamicTable table = new HpackDynamicTable(4096);
         table.add("x", "\u00e9");
-        assertThat(table.byteSize()).isEqualTo(1 + 2 + 32);
+        assertThat(table.byteSize()).isEqualTo(1 + 1 + 32);
     }
 
     @Test

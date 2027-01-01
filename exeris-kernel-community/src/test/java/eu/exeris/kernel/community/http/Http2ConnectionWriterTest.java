@@ -13,6 +13,7 @@ import eu.exeris.kernel.core.http.http2.Http2ErrorCode;
 import eu.exeris.kernel.core.http.http2.Http2FlowController;
 import eu.exeris.kernel.core.http.http2.Http2FrameType;
 import eu.exeris.kernel.core.http.sse.SseEventEncoder;
+import eu.exeris.kernel.spi.http.HttpHeader;
 import eu.exeris.kernel.spi.http.HttpResponse;
 import eu.exeris.kernel.spi.http.HttpStatus;
 import eu.exeris.kernel.spi.http.HttpVersion;
@@ -373,6 +374,27 @@ class Http2ConnectionWriterTest {
             assertThat(fields).containsExactly(":status=200",
                     "content-type=text/event-stream; charset=utf-8", "cache-control=no-cache");
         }
+    }
+
+    @Test
+    @DisplayName("a refused response leaves the HPACK table in step with the peer")
+    void refusedResponseInsertsNothing() {
+        HttpResponse refused = HttpResponse.noBody(HttpStatus.OK, HttpVersion.HTTP_2,
+                List.of(new HttpHeader("x-new", "1"), new HttpHeader("x-bad", "\u0100")));
+        assertThatThrownBy(() -> writer.writeRespondOnce(1, 0, refused))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        writer.writeRespondOnce(3, 0, HttpResponse.noBody(HttpStatus.OK, HttpVersion.HTTP_2,
+                List.of(new HttpHeader("x-new", "1"))));
+
+        List<Frame> heads = transport.seen().stream()
+                .filter(f -> f.type() == Http2FrameType.HEADERS.code()).toList();
+        assertThat(heads).extracting(Frame::streamId).containsExactly(3);
+        List<String> fields = new ArrayList<>();
+        new HpackDecoder(new HpackDynamicTable(4096), ALLOCATOR, 65_536, 65_536)
+                .decode(MemorySegment.ofArray(heads.get(0).payload()), 0, heads.get(0).payload().length,
+                        (name, value, sensitive) -> fields.add(name + "=" + value));
+        assertThat(fields).containsExactly(":status=200", "x-new=1", "content-length=0");
     }
 
     private static void awaitUninterruptibly(java.util.concurrent.CountDownLatch latch) {

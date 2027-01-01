@@ -75,6 +75,38 @@ class Http1ResponseEncoderTest {
         }
     }
 
+    @Test
+    void writesAHeaderValueOneOctetPerChar() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buf = arena.allocate(64);
+            String value = "a\t\u0080\u00C3\u00A9\u00FF";
+
+            long pos = Http1ResponseEncoder.writeHeader(buf, 0, "X-Test", value);
+
+            byte[] written = buf.asSlice(0, pos).toArray(ValueLayout.JAVA_BYTE);
+            assertThat(written).isEqualTo(("X-Test: " + value + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        }
+    }
+
+    @Test
+    void refusesWhatOneOctetCannotCarryAndWhatAFieldMayNotHold() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buf = arena.allocate(64);
+
+            assertThatThrownBy(() -> Http1ResponseEncoder.writeHeader(buf, 0, "X-Test", "a\u0100"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("above U+00FF");
+            for (String refused : new String[] {"a\rb", "a\nb", "a\0b", "a\u007Fb"}) {
+                assertThatThrownBy(() -> Http1ResponseEncoder.writeHeader(buf, 0, "X-Test", refused))
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("ASCII control character");
+            }
+            assertThatThrownBy(() -> Http1ResponseEncoder.writeHeader(buf, 0, "X-T\u00E9st", "v"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Non-ASCII");
+        }
+    }
+
     private static String readAscii(MemorySegment seg, long end) {
         byte[] bytes = new byte[(int) end];
         MemorySegment.copy(seg, ValueLayout.JAVA_BYTE, 0, bytes, 0, (int) end);

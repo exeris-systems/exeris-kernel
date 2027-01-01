@@ -21,6 +21,9 @@ package eu.exeris.kernel.spi.http;
  *
  * @implSpec {@link #decide(HttpRequest, HttpAttemptOutcome, int)} is invoked once per completed
  *           attempt that did not succeed, with the zero-based {@code attemptIndex} of that attempt.
+ *           A request that {@link HttpClientEngine#send(HttpRequest)} refuses with
+ *           {@link IllegalArgumentException} is not such an attempt: the refusal reaches the
+ *           façade's caller and the policy is not asked.
  *           An implementation:
  *           <ul>
  *             <li>MUST NOT read, retain, or close the request body {@code LoanedBuffer} reachable
