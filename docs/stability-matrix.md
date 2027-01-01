@@ -100,7 +100,7 @@ this is informational and **not** a dependency of the open-core surface.
 | `…spi.security` | **stable** | 0.5.0 | ADR-012, ADR-014 (RBAC) | `AbstractSecurityProviderTck`, `…RequiresRoleTck`, `…CitadelGuardTck`, +6 | — |
 | `…spi.security.identity` | **stable** | 0.10.0 | ADR-040 | `AbstractIdentityProviderTck` | — |
 | `…spi.crypto`⁴ | **stable** | 0.5.0 | ADR-008 (TLS engine) | `AbstractCryptoEngineTck` | yes (FFM crypto) |
-| `…spi.scheduling` | **stable** | 0.11.0 | ADR-057 | `AbstractJobSchedulerTck` | — |
+| `…spi.scheduling` | **stable** | 0.11.0 | ADR-057 | `AbstractJobSchedulerTck`, `AbstractBootedSchedulingTck` | — |
 | `…spi.storage.blob` | **stable** | 0.11.0 | ADR-056 | `AbstractBlobStorageTck` | — |
 | `…spi.time` | **preview** | 0.12.0 | ADR-082 | — (no provider contract; `TimeSource` is bound, not discovered) | — |
 | `…spi.websocket`³ | **preview** | 0.12.0 | ADR-084 | `AbstractWebSocketExchangeTck`, `…WebSocketProviderTck` | — |

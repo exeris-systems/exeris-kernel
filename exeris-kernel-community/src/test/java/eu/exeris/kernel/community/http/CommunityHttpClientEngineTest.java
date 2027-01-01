@@ -11,8 +11,10 @@ import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import eu.exeris.kernel.spi.exceptions.http.HttpException;
 import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.http.HttpConfig;
+import eu.exeris.kernel.spi.http.HttpHeader;
 import eu.exeris.kernel.spi.http.HttpMethod;
 import eu.exeris.kernel.spi.http.HttpRequest;
+import eu.exeris.kernel.spi.http.HttpResponse;
 import eu.exeris.kernel.spi.http.HttpVersion;
 import eu.exeris.kernel.spi.memory.LoanedBuffer;
 import eu.exeris.kernel.spi.memory.MemoryAllocator;
@@ -34,7 +36,9 @@ import java.io.UncheckedIOException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -253,6 +257,101 @@ class CommunityHttpClientEngineTest {
         }
     }
 
+    @Test
+    @DisplayName("An unwritable request header is refused before a connection, and the body stays the caller's")
+    void unwritableHeaderIsRefusedBeforeAConnection() {
+        AtomicInteger connects = new AtomicInteger();
+        TransportEngine transport = countingTransport(connects, new ArrayList<>());
+
+        try (CommunityHttpClientEngine engine = new CommunityHttpClientEngine(
+                HttpConfig.defaultClient(), allocator, transport, false, "localhost:8080");
+             LoanedBuffer body = allocator.allocateNetwork(16)) {
+            engine.start();
+            body.setSize(4);
+            HttpRequest request = new HttpRequest(HttpMethod.POST, "/test", HttpVersion.HTTP_1_1,
+                    List.of(new HttpHeader("x-bad", "a\u0100b")), body);
+
+            assertThatThrownBy(() -> engine.send(request)).isExactlyInstanceOf(IllegalArgumentException.class);
+
+            assertThat(connects).hasValue(0);
+            assertThat(body.isAlive()).isTrue();
+            assertThat(body.refCount()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("A refused request leaves the pooled connection open for the next one")
+    void unwritableHeaderKeepsThePooledConnection() {
+        AtomicInteger connects = new AtomicInteger();
+        List<StubConnection> connections = new ArrayList<>();
+        TransportEngine transport = countingTransport(connects, connections);
+
+        try (CommunityHttpClientEngine engine = new CommunityHttpClientEngine(
+                HttpConfig.defaultClient(), allocator, transport, false, "localhost:8080")) {
+            engine.start();
+            HttpRequest accepted = HttpRequest.noBody(HttpMethod.GET, "/test", HttpVersion.HTTP_1_1, List.of());
+            HttpRequest refused = accepted.withAdditionalHeaders(List.of(new HttpHeader("x-bad", "a\rb")));
+            sendAndRelease(engine, accepted);
+
+            assertThatThrownBy(() -> engine.send(refused)).isExactlyInstanceOf(IllegalArgumentException.class);
+
+            assertThat(connections).singleElement().extracting(StubConnection::isOpen).isEqualTo(true);
+            sendAndRelease(engine, accepted);
+            assertThat(connects).hasValue(1);
+        }
+    }
+
+    @Test
+    @DisplayName("The authority is held to the field rule only when the engine writes it as Host")
+    void authorityIsCheckedWhenItBecomesTheHostField() {
+        AtomicInteger connects = new AtomicInteger();
+        TransportEngine transport = countingTransport(connects, new ArrayList<>());
+
+        try (CommunityHttpClientEngine engine = new CommunityHttpClientEngine(
+                HttpConfig.defaultClient(), allocator, transport, false, "h\u0100st:8080")) {
+            engine.start();
+            HttpRequest unnamed = HttpRequest.noBody(HttpMethod.GET, "/test", HttpVersion.HTTP_1_1, List.of());
+
+            assertThatThrownBy(() -> engine.send(unnamed)).isExactlyInstanceOf(IllegalArgumentException.class);
+            assertThat(connects).hasValue(0);
+
+            sendAndRelease(engine, unnamed.withAdditionalHeaders(List.of(new HttpHeader("host", "example"))));
+            assertThat(connects).hasValue(1);
+        }
+    }
+
+    private static void sendAndRelease(CommunityHttpClientEngine engine, HttpRequest request) {
+        HttpResponse response = engine.send(request);
+        assertThat(response.status().code()).isEqualTo(200);
+        if (response.body() != null) {
+            response.body().close();
+        }
+    }
+
+    /** A transport whose connections answer every request written with an empty keep-alive 200. */
+    private static TransportEngine countingTransport(AtomicInteger connects, List<StubConnection> connections) {
+        byte[] response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+        return new StubTransportEngine() {
+            @Override
+            public TransportConnection connect(String host, int port) {
+                connects.incrementAndGet();
+                StubConnection connection = new StubConnection(response) {
+                    @Override
+                    public TransportStream openStream() {
+                        return new StubStream(this, response) {
+                            @Override
+                            public void write(MemorySegment source, int length) {
+                                rewind();
+                            }
+                        };
+                    }
+                };
+                connections.add(connection);
+                return connection;
+            }
+        };
+    }
+
     private abstract static class StubTransportEngine implements TransportEngine {
         @Override
         public void setStreamHandler(StreamHandler handler) {
@@ -352,6 +451,10 @@ class CommunityHttpClientEngineTest {
         StubStream(StubConnection connection, byte[] wire) {
             this.connection = connection;
             this.wire = wire;
+        }
+
+        /* default */ void rewind() {
+            offset = 0;
         }
 
         @Override

@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.community.bootstrap.booted;
 
+import eu.exeris.kernel.community.testkit.runtime.BootedKernel;
 import eu.exeris.kernel.tck.contract.bootstrap.booted.AbstractBootedTransportTck;
 import org.junit.jupiter.api.DisplayName;
 
@@ -12,6 +13,6 @@ class CommunityBootedTransportTckTest extends AbstractBootedTransportTck {
 
     @Override
     protected void boot(BootSpec spec) throws Exception {
-        CommunityBootedKernels.boot(spec);
+        BootedKernel.boot(spec);
     }
 }

@@ -31,6 +31,17 @@
             <groupId>eu.exeris</groupId>
             <artifactId>exeris-kernel-core</artifactId>
         </dependency>
+        <!--
+            Compile scope and optional: BootedKernel takes the TCK's BootSpec, and a consumer of the
+            fixtures alone does not inherit the contract suites. One that binds a booted suite already
+            declares this module itself, at test scope.
+        -->
+        <dependency>
+            <groupId>eu.exeris</groupId>
+            <artifactId>exeris-kernel-tck</artifactId>
+            <scope>compile</scope>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>

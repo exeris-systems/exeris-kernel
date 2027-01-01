@@ -10,6 +10,8 @@ import org.junit.jupiter.api.*;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +31,65 @@ class HpackEncoderTest {
     @AfterAll
     static void teardown() {
         testArena.close();
+    }
+
+    // =========================================================================
+    // Charset — one octet per char
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Field charset — one octet per char, refusal before any state moves")
+    class FieldCharset {
+
+        @Test
+        @DisplayName("A literal value is its ISO-8859-1 octets, and the table counts each once")
+        void writesOneOctetPerChar() {
+            HpackDynamicTable table = new HpackDynamicTable(4096);
+            HpackEncoder encoder = new HpackEncoder(table, allocator, false);
+            MemorySegment buf = testArena.allocate(64);
+            String value = "\u0080\u00C3\u00A9\u00FF";
+
+            long len = encoder.encodeHeader(buf, 0, "x-obs", value, false);
+
+            byte[] tail = buf.asSlice(len - 5, 5).toArray(ValueLayout.JAVA_BYTE);
+            assertThat(tail).containsExactly(4, (byte) 0x80, (byte) 0xC3, (byte) 0xA9, (byte) 0xFF);
+            assertThat(table.byteSize()).isEqualTo(5 + 4 + 32);
+        }
+
+        @Test
+        @DisplayName("Huffman coding is chosen and applied over the same octets")
+        void huffmanRoundTripsOctets() {
+            HpackEncoder encoder = encoder(true);
+            MemorySegment buf = testArena.allocate(256);
+            String value = "aaaaaaaaaaaaaaaaaaaa\u00E9";
+
+            long len = encoder.encodeHeader(buf, 0, "x-obs", value, false);
+            List<String> decoded = new ArrayList<>();
+            new HpackDecoder(new HpackDynamicTable(4096), allocator, 65_536, 65_536)
+                    .decode(buf, 0, len, (name, val, neverIndexed) -> decoded.add(val));
+
+            assertThat(len).isLessThan((long) value.length() + 8);
+            assertThat(decoded).containsExactly(value);
+        }
+
+        @Test
+        @DisplayName("A refused field writes nothing and leaves the dynamic table as it was")
+        void refusalLeavesNoState() {
+            for (boolean sensitive : new boolean[] {false, true}) {
+                HpackDynamicTable table = new HpackDynamicTable(4096);
+                HpackEncoder encoder = new HpackEncoder(table, allocator, false);
+                MemorySegment buf = testArena.allocate(64);
+                for (String refused : new String[] {"a\u0100", "a\rb", "a\nb", "a\0b"}) {
+                    assertThatThrownBy(() -> encoder.encodeHeader(buf, 0, "x-bad", refused, sensitive))
+                            .isInstanceOf(IllegalArgumentException.class);
+                }
+                assertThatThrownBy(() -> encoder.encodeHeader(buf, 0, "x-\u00E9", "v", sensitive))
+                        .isInstanceOf(IllegalArgumentException.class);
+
+                assertThat(table.size()).isZero();
+                assertThat(buf.toArray(ValueLayout.JAVA_BYTE)).containsOnly(0);
+            }
+        }
     }
 
     // =========================================================================
