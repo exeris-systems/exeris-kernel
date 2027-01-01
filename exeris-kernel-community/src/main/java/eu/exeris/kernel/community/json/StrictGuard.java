@@ -29,11 +29,11 @@ abstract class StrictGuard extends DelegatingDeserializer {
     }
 
     /**
+     * Judges the current token before it is read.
+     *
      * @return whether the value at the current token would be changed or guessed by reading it
      */
-    /* default */ boolean refuses(JsonParser parser, DeserializationContext context) {
-        return false;
-    }
+    /* default */ abstract boolean refuses(JsonParser parser, DeserializationContext context);
 
     // A check that fails for any reason refuses, so that no other exception type leaves the decoder.
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
@@ -43,7 +43,7 @@ abstract class StrictGuard extends DelegatingDeserializer {
             refused = refuses(parser, context);
         } catch (JacksonException failure) {
             throw failure;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
             refused = true;
         }
         if (refused) {
@@ -78,7 +78,11 @@ abstract class StrictGuard extends DelegatingDeserializer {
         return !context.isEnabled(MapperFeature.ALLOW_COERCION_OF_SCALARS);
     }
 
-    /** @return whether a value the target holds only in part is refused */
+    /**
+     * Reads the one switch for a value the target would hold only in part.
+     *
+     * @return whether such a value is refused
+     */
     /* default */ static boolean lossRefused(DeserializationContext context) {
         return !context.isEnabled(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     }

@@ -21,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.time.Year;
 import java.time.ZonedDateTime;
 import java.util.Calendar;
+import javax.xml.datatype.XMLGregorianCalendar;
 
 /**
  * Dates and times, {@code java.time} and the types that predate it: no number, boolean or numeric
@@ -89,7 +90,7 @@ final class TemporalGuard extends StrictGuard {
     private static boolean readsDigitsAsANumber(Class<?> target) {
         return target == Instant.class || target == OffsetDateTime.class || target == ZonedDateTime.class
                 || target == Month.class || Calendar.class.isAssignableFrom(target)
-                || isLegacyDate(target) || "XMLGregorianCalendar".equals(target.getSimpleName());
+                || isLegacyDate(target) || target == XMLGregorianCalendar.class;
     }
 
     // CHECKSTYLE:OFF - java.util.Date is a target the contract covers

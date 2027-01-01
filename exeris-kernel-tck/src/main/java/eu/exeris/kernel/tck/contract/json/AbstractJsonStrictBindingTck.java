@@ -179,72 +179,208 @@ public abstract class AbstractJsonStrictBindingTck {
     }
 
     /** An enum target. */
-    public enum Colour { RED, GREEN }
+    public enum Colour {
+        /** The first constant. */
+        RED,
+        /** The second constant. */
+        GREEN
+    }
 
-    /** Integral targets, primitive and boxed. */
+    /**
+     * Integral targets, primitive and boxed.
+     *
+     * @param i the {@code int} component
+     * @param boxedInt the {@code Integer} component
+     * @param l the {@code long} component
+     * @param boxedLong the {@code Long} component
+     * @param s the {@code short} component
+     * @param boxedShort the {@code Short} component
+     * @param b the {@code byte} component
+     * @param boxedByte the {@code Byte} component
+     * @param big the {@code BigInteger} component
+     * @param atomicInt the {@code AtomicInteger} component
+     * @param atomicLong the {@code AtomicLong} component
+     * @param optionalInt the {@code OptionalInt} component
+     * @param optionalLong the {@code OptionalLong} component
+     */
     public record Integrals(int i, Integer boxedInt, long l, Long boxedLong, short s, Short boxedShort,
             byte b, Byte boxedByte, BigInteger big, AtomicInteger atomicInt, AtomicLong atomicLong,
             OptionalInt optionalInt, OptionalLong optionalLong) {
     }
 
-    /** Floating-point, decimal and open numeric targets. */
+    /**
+     * Floating-point, decimal and open numeric targets.
+     *
+     * @param d the {@code double} component
+     * @param boxedDouble the {@code Double} component
+     * @param f the {@code float} component
+     * @param boxedFloat the {@code Float} component
+     * @param decimal the {@code BigDecimal} component
+     * @param number the {@code Number} component
+     * @param optionalDouble the {@code OptionalDouble} component
+     */
     public record Decimals(double d, Double boxedDouble, float f, Float boxedFloat, BigDecimal decimal,
             Number number, OptionalDouble optionalDouble) {
     }
 
-    /** Boolean targets. */
+    /**
+     * Boolean targets.
+     *
+     * @param flag the {@code boolean} component
+     * @param boxedFlag the {@code Boolean} component
+     * @param atomicFlag the {@code AtomicBoolean} component
+     */
     public record Flags(boolean flag, Boolean boxedFlag, AtomicBoolean atomicFlag) {
     }
 
-    /** Text and string-backed targets. */
+    /**
+     * Text and string-backed targets.
+     *
+     * @param text the {@code String} component
+     * @param c the {@code char} component
+     * @param boxedChar the {@code Character} component
+     * @param builder the {@code StringBuilder} component
+     * @param sequence the {@code CharSequence} component
+     * @param uri the {@code URI} component
+     * @param uuid the {@code UUID} component
+     */
     public record Texts(String text, char c, Character boxedChar, StringBuilder builder, CharSequence sequence,
             URI uri, UUID uuid) {
     }
 
-    /** Enum targets. */
+    /**
+     * Enum targets.
+     *
+     * @param colour the {@code Colour} component
+     * @param month the {@code Month} component
+     * @param day the {@code DayOfWeek} component
+     */
     public record Enums(Colour colour, Month month, DayOfWeek day) {
     }
 
-    /** Every {@code java.time} value type a body can carry. */
+    /**
+     * Every {@code java.time} value type a body can carry.
+     *
+     * @param instant the {@code Instant} component
+     * @param offsetDateTime the {@code OffsetDateTime} component
+     * @param zonedDateTime the {@code ZonedDateTime} component
+     * @param localDate the {@code LocalDate} component
+     * @param localDateTime the {@code LocalDateTime} component
+     * @param localTime the {@code LocalTime} component
+     * @param offsetTime the {@code OffsetTime} component
+     * @param duration the {@code Duration} component
+     * @param period the {@code Period} component
+     * @param year the {@code Year} component
+     * @param yearMonth the {@code YearMonth} component
+     * @param monthDay the {@code MonthDay} component
+     * @param zoneId the {@code ZoneId} component
+     * @param zoneOffset the {@code ZoneOffset} component
+     */
     public record Temporals(Instant instant, OffsetDateTime offsetDateTime, ZonedDateTime zonedDateTime,
             LocalDate localDate, LocalDateTime localDateTime, LocalTime localTime, OffsetTime offsetTime,
             Duration duration, Period period, Year year, YearMonth yearMonth, MonthDay monthDay,
             ZoneId zoneId, ZoneOffset zoneOffset) {
     }
 
-    /** A record component inside another record. */
+    /**
+     * A record component inside another record.
+     *
+     * @param quantity the {@code int} component
+     * @param at the {@code Instant} component
+     * @param note the {@code String} component
+     */
     public record Inner(int quantity, Instant at, String note) {
     }
 
-    /** Nested values, collections, arrays, maps and reference types. */
+    /**
+     * Nested values, collections, arrays, maps and reference types.
+     *
+     * @param inner the {@code Inner} component
+     * @param items the {@code List<Inner>} component
+     * @param numbers the {@code List<Integer>} component
+     * @param ids the {@code Set<Long>} component
+     * @param names the {@code List<String>} component
+     * @param boxed the {@code Integer[]} component
+     * @param ints the {@code int[]} component
+     * @param longs the {@code long[]} component
+     * @param doubles the {@code double[]} component
+     * @param floats the {@code float[]} component
+     * @param flags the {@code boolean[]} component
+     * @param strings the {@code String[]} component
+     * @param counts the {@code Map<String, Integer>} component
+     * @param times the {@code Map<String, Instant>} component
+     * @param due the {@code Optional<LocalDate>} component
+     * @param reference the {@code AtomicReference<Integer>} component
+     */
     public record Containers(Inner inner, List<Inner> items, List<Integer> numbers, Set<Long> ids,
             List<String> names, Integer[] boxed, int[] ints, long[] longs, double[] doubles, float[] floats,
             boolean[] flags, String[] strings, Map<String, Integer> counts, Map<String, Instant> times,
             Optional<LocalDate> due, AtomicReference<Integer> reference) {
     }
 
-    /** Byte and short targets held in arrays, collections and map keys and values. */
+    /**
+     * Byte and short targets held in arrays, collections and map keys and values.
+     *
+     * @param bytes the {@code byte[]} component
+     * @param boxedBytes the {@code Byte[]} component
+     * @param byteList the {@code List<Byte>} component
+     * @param shorts the {@code short[]} component
+     * @param byByte the {@code Map<Byte, Byte>} component
+     * @param byShort the {@code Map<Short, Integer>} component
+     */
     public record Narrow(byte[] bytes, Byte[] boxedBytes, List<Byte> byteList, short[] shorts,
             Map<Byte, Byte> byByte, Map<Short, Integer> byShort) {
     }
 
     // CHECKSTYLE:OFF - java.util.Date is what the contract is about
-    /** The date types that predate {@code java.time}. */
+    /**
+     * The date types that predate {@code java.time}.
+     *
+     * @param date the {@code Date} component
+     * @param calendar the {@code Calendar} component
+     * @param gregorian the {@code GregorianCalendar} component
+     * @param sqlDate the {@code java.sql.Date} component
+     * @param timestamp the {@code Timestamp} component
+     * @param time the {@code java.sql.Time} component
+     * @param xml the {@code XMLGregorianCalendar} component
+     */
     public record LegacyDates(Date date, Calendar calendar, GregorianCalendar gregorian, java.sql.Date sqlDate,
             Timestamp timestamp, java.sql.Time time, XMLGregorianCalendar xml) {
     }
 
-    /** Map keys whose text a lenient binding would reinterpret. */
+    /**
+     * Map keys whose text a lenient binding would reinterpret.
+     *
+     * @param byDate the {@code Map<Date, Integer>} component
+     * @param byCalendar the {@code Map<Calendar, Integer>} component
+     * @param byMonth the {@code Map<Month, Integer>} component
+     * @param byDouble the {@code Map<Double, Integer>} component
+     * @param byFloat the {@code Map<Float, Integer>} component
+     * @param byName the {@code Map<String, Integer>} component
+     */
     public record Keys(Map<Date, Integer> byDate, Map<Calendar, Integer> byCalendar, Map<Month, Integer> byMonth,
             Map<Double, Integer> byDouble, Map<Float, Integer> byFloat, Map<String, Integer> byName) {
     }
     // CHECKSTYLE:ON
 
-    /** Targets that take whatever the document holds. */
+    /**
+     * Targets that take whatever the document holds.
+     *
+     * @param value the {@code Object} component
+     * @param number the {@code Number} component
+     * @param map the {@code Map<String, Object>} component
+     * @param list the {@code List<Object>} component
+     */
     public record Open(Object value, Number number, Map<String, Object> map, List<Object> list) {
     }
 
-    /** String-backed values whose written form is the empty string. */
+    /**
+     * String-backed values whose written form is the empty string.
+     *
+     * @param uri the {@code URI} component
+     * @param locale the {@code Locale} component
+     * @param pattern the {@code Pattern} component
+     */
     public record WrittenEmpty(URI uri, Locale locale, Pattern pattern) {
     }
 
@@ -436,7 +572,46 @@ public abstract class AbstractJsonStrictBindingTck {
                 Arguments.of("zoneOffset", "+01:00", ZoneOffset.ofHours(1)));
     }
 
-    /** Every value type whose written form is not obvious. Instants are UTC: an offset is not preserved. */
+    /**
+     * Every value type whose written form is not obvious. Instants are UTC: an offset is not preserved.
+     *
+     * @param instant the {@code Instant} component
+     * @param offsetDateTime the {@code OffsetDateTime} component
+     * @param zonedDateTime the {@code ZonedDateTime} component
+     * @param localDate the {@code LocalDate} component
+     * @param localDateTime the {@code LocalDateTime} component
+     * @param localTime the {@code LocalTime} component
+     * @param offsetTime the {@code OffsetTime} component
+     * @param duration the {@code Duration} component
+     * @param period the {@code Period} component
+     * @param year the {@code Year} component
+     * @param yearMonth the {@code YearMonth} component
+     * @param monthDay the {@code MonthDay} component
+     * @param month the {@code Month} component
+     * @param day the {@code DayOfWeek} component
+     * @param zoneId the {@code ZoneId} component
+     * @param zoneOffset the {@code ZoneOffset} component
+     * @param notANumber the {@code double} component
+     * @param infinite the {@code Double} component
+     * @param negativeInfinite the {@code float} component
+     * @param doubles the {@code double[]} component
+     * @param floats the {@code float[]} component
+     * @param decimal the {@code BigDecimal} component
+     * @param big the {@code BigInteger} component
+     * @param colour the {@code Colour} component
+     * @param letter the {@code char} component
+     * @param letters the {@code char[]} component
+     * @param bytes the {@code byte[]} component
+     * @param uuid the {@code UUID} component
+     * @param uri the {@code URI} component
+     * @param optionalInt the {@code OptionalInt} component
+     * @param optionalInstant the {@code Optional<Instant>} component
+     * @param byInstant the {@code Map<Instant, Integer>} component
+     * @param byColour the {@code Map<Colour, Year>} component
+     * @param byNumber the {@code Map<Integer, Month>} component
+     * @param items the {@code List<Inner>} component
+     * @param absent the {@code Inner} component
+     */
     public record Everything(Instant instant, OffsetDateTime offsetDateTime, ZonedDateTime zonedDateTime,
             LocalDate localDate, LocalDateTime localDateTime, LocalTime localTime, OffsetTime offsetTime,
             Duration duration, Period period, Year year, YearMonth yearMonth, MonthDay monthDay, Month month,
@@ -529,7 +704,38 @@ public abstract class AbstractJsonStrictBindingTck {
         }
     }
 
-    /** A document as the 0.13.x codecs wrote it, with Jackson 3 defaults. */
+    /**
+     * A document as the 0.13.x codecs wrote it, with Jackson 3 defaults.
+     *
+     * @param i the {@code Instant} component
+     * @param o the {@code OffsetDateTime} component
+     * @param z the {@code ZonedDateTime} component
+     * @param ld the {@code LocalDate} component
+     * @param ldt the {@code LocalDateTime} component
+     * @param lt the {@code LocalTime} component
+     * @param ot the {@code OffsetTime} component
+     * @param d the {@code Duration} component
+     * @param p the {@code Period} component
+     * @param y the {@code Year} component
+     * @param ym the {@code YearMonth} component
+     * @param md the {@code MonthDay} component
+     * @param m the {@code Month} component
+     * @param dw the {@code DayOfWeek} component
+     * @param zi the {@code ZoneId} component
+     * @param zo the {@code ZoneOffset} component
+     * @param nan the {@code double} component
+     * @param inf the {@code double} component
+     * @param da the {@code double[]} component
+     * @param bd the {@code BigDecimal} component
+     * @param c the {@code Colour} component
+     * @param ch the {@code char} component
+     * @param oi the {@code OptionalInt} component
+     * @param op the {@code Optional<Instant>} component
+     * @param mk the {@code Map<Instant, Integer>} component
+     * @param mik the {@code Map<Integer, Year>} component
+     * @param bytes the {@code byte[]} component
+     * @param chars the {@code char[]} component
+     */
     public record Released013(Instant i, OffsetDateTime o, ZonedDateTime z, LocalDate ld, LocalDateTime ldt,
             LocalTime lt, OffsetTime ot, Duration d, Period p, Year y, YearMonth ym, MonthDay md, Month m,
             DayOfWeek dw, ZoneId zi, ZoneOffset zo, double nan, double inf, double[] da, BigDecimal bd,

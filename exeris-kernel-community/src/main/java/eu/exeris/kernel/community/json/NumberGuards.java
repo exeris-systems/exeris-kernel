@@ -12,15 +12,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.util.TokenBuffer;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Map;
 import java.util.OptionalDouble;
 
 /** Numeric targets that Jackson fills with part of a number: a narrower byte, an infinity, a rounded integer. */
-// The parser is what a guard reads, and new BigDecimal(double) is wanted: it is the exact value the
-// double holds, which is what an integer is compared against.
-@SuppressWarnings({"PMD.LawOfDemeter", "PMD.AvoidDecimalLiteralsInBigDecimalConstructor"})
+// The parser is what a guard reads.
+@SuppressWarnings("PMD.LawOfDemeter")
 final class NumberGuards {
 
     private NumberGuards() {
@@ -41,9 +39,15 @@ final class NumberGuards {
         };
     }
 
+    /**
+     * Whether {@code float}, or else {@code double}, holds {@code value} exactly: its set bits span no more
+     * than the significand, and its magnitude stays below the first power of two the type cannot reach.
+     */
     /* default */ static boolean holds(BigInteger value, boolean narrow) {
-        double held = narrow ? value.floatValue() : value.doubleValue();
-        return Double.isFinite(held) && new BigDecimal(held).compareTo(new BigDecimal(value)) == 0;
+        BigInteger magnitude = value.abs();
+        int significantBits = magnitude.bitLength() - Math.max(magnitude.getLowestSetBit(), 0);
+        return significantBits <= (narrow ? Float.PRECISION : Double.PRECISION)
+                && magnitude.bitLength() <= (narrow ? Float.MAX_EXPONENT : Double.MAX_EXPONENT) + 1;
     }
 
     /** {@code byte} reads 128 to 255 as a negative number. */
@@ -153,6 +157,12 @@ final class NumberGuards {
         @Override
         protected ValueDeserializer<?> newDelegatingInstance(ValueDeserializer<?> delegate) {
             return new OpenValue(delegate);
+        }
+
+        /** An infinity shows only in the value that was read. */
+        @Override
+        /* default */ boolean refuses(JsonParser parser, DeserializationContext context) {
+            return false;
         }
 
         @Override

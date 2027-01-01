@@ -1,3 +1,12 @@
+---
+title: "ADR-046: Event-Payload Codec SPI — a pluggable serialization seam for domain-event payloads"
+type: adr
+slug: adr/ADR-046
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-046: Event-Payload Codec SPI — a pluggable serialization seam for domain-event payloads
 
 | Attribute       | Value                                                                                                    |

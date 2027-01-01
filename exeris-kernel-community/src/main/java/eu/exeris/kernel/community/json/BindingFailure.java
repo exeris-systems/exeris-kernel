@@ -55,8 +55,7 @@ public final class BindingFailure extends RuntimeException {
             message.append('[').append(step.getIndex()).append(']');
             return;
         }
-        Object from = step.from();
-        Class<?> owner = from instanceof Class<?> type ? type : from == null ? null : from.getClass();
+        Class<?> owner = ownerOf(step.from());
         String name = "?";
         if (owner != null && owner.isRecord()) {
             for (RecordComponent component : owner.getRecordComponents()) {
@@ -66,5 +65,13 @@ public final class BindingFailure extends RuntimeException {
             }
         }
         message.append('.').append(name);
+    }
+
+    /** The class a path step belongs to: Jackson names it or hands over an instance of it. */
+    private static Class<?> ownerOf(Object from) {
+        if (from == null || from instanceof Class<?>) {
+            return (Class<?>) from;
+        }
+        return from.getClass();
     }
 }

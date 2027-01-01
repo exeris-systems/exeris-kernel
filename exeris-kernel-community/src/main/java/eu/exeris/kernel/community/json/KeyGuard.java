@@ -61,7 +61,7 @@ final class KeyGuard extends KeyDeserializer {
             refused = refuses(key.trim(), context);
         } catch (JacksonException failure) {
             throw failure;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
             // Not a number: the delegate says what is wrong with it.
             refused = false;
         }

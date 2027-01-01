@@ -54,7 +54,9 @@ class CommunityEventPayloadCodecJfrTest {
                     .resolve(Order.class, "application/json");
             try (EventPayload payload = CommunityHeapEventPayload.wrap(
                     "{\"quantity\":12.7}".getBytes(StandardCharsets.UTF_8))) {
-                assertThatThrownBy(() -> codec.decode(payload, Order.class, EventCodecContext.json("OrderPlaced")))
+                EventCodecContext context = EventCodecContext.json("OrderPlaced");
+
+                assertThatThrownBy(() -> codec.decode(payload, Order.class, context))
                         .isInstanceOf(IllegalStateException.class);
             }
 

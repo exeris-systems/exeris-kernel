@@ -18,7 +18,11 @@ final class NumberShapeGuards {
     private NumberShapeGuards() {
     }
 
-    /** @return whether {@code property}, or else the type, declares a numeric shape */
+    /**
+     * Looks for a numeric shape on the property, then on the type.
+     *
+     * @return whether either declares one
+     */
     /* default */ static boolean numeric(DeserializationContext context, BeanProperty property, Class<?> type,
             boolean declaredByType) {
         if (property == null) {
@@ -41,6 +45,11 @@ final class NumberShapeGuards {
         @Override
         protected ValueDeserializer<?> newDelegatingInstance(ValueDeserializer<?> delegate) {
             return new Enumeration(delegate, numbers);
+        }
+
+        @Override
+        /* default */ boolean refuses(JsonParser parser, DeserializationContext context) {
+            return false;
         }
 
         @Override
@@ -77,6 +86,11 @@ final class NumberShapeGuards {
         @Override
         protected ValueDeserializer<?> newDelegatingInstance(ValueDeserializer<?> delegate) {
             return new Booleans(delegate, numbers);
+        }
+
+        @Override
+        /* default */ boolean refuses(JsonParser parser, DeserializationContext context) {
+            return false;
         }
 
         @Override

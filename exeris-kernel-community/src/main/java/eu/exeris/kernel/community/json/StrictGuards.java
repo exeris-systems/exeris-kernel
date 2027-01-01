@@ -32,6 +32,7 @@ import tools.jackson.databind.type.ArrayType;
 import java.time.Month;
 import java.util.List;
 import java.util.Set;
+import javax.xml.datatype.XMLGregorianCalendar;
 
 /**
  * Wraps the built-in deserializers that ignore the coercion settings.
@@ -126,7 +127,7 @@ final class StrictGuards extends ValueDeserializerModifier {
         }
         String name = deserializer.getClass().getName();
         if (LEGACY_DATES.contains(name)
-                || name.startsWith(XML_PACKAGE_PREFIX) && "XMLGregorianCalendar".equals(type.getSimpleName())) {
+                || name.startsWith(XML_PACKAGE_PREFIX) && type == XMLGregorianCalendar.class) {
             return new TemporalGuard(deserializer);
         }
         if (name.startsWith("tools.jackson.databind.deser.jdk.UntypedObjectDeserializer")) {

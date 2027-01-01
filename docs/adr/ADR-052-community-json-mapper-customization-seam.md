@@ -1,3 +1,12 @@
+---
+title: "ADR-052: Community JSON Mapper Customization Seam — JsonMapperCustomizer / JsonMapperScope"
+type: adr
+slug: adr/ADR-052
+visibility: public
+owning-repo: exeris-kernel
+status: active
+---
+
 # ADR-052: Community JSON Mapper Customization Seam — `JsonMapperCustomizer` / `JsonMapperScope`
 
 | Attribute       | Value                                                                                                       |

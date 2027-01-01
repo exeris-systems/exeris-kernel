@@ -205,6 +205,28 @@ class CommunityJsonMappersTest {
         assertThatThrownBy(() -> mapper.readValue(json, Stamped.class)).isInstanceOf(DatabindException.class);
     }
 
+    /** The edges of what {@code float} and {@code double} hold exactly, against the exact value each holds. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anIntegerIsHeldExactlyOrRefused(boolean narrow) {
+        int precision = narrow ? Float.PRECISION : Double.PRECISION;
+        BigInteger largest = new BigDecimal(narrow ? Float.MAX_VALUE : Double.MAX_VALUE).toBigInteger();
+        List<BigInteger> edges = new ArrayList<>(List.of(BigInteger.ZERO, BigInteger.ONE, largest,
+                largest.add(BigInteger.ONE), largest.shiftLeft(1)));
+        for (int bit = precision - 2; bit <= precision + 2; bit++) {
+            BigInteger power = BigInteger.ONE.shiftLeft(bit);
+            edges.addAll(List.of(power, power.add(BigInteger.ONE), power.subtract(BigInteger.ONE)));
+        }
+        for (BigInteger edge : edges) {
+            for (BigInteger value : List.of(edge, edge.negate())) {
+                double held = narrow ? value.floatValue() : value.doubleValue();
+                boolean exact = Double.isFinite(held) && new BigDecimal(held).toBigInteger().equals(value);
+
+                assertThat(NumberGuards.holds(value, narrow)).as("%s", value).isEqualTo(exact);
+            }
+        }
+    }
+
     @Test
     void anApplicationsConvertingDeserializerIsLeftAlone() {
         JsonMapperCustomizer converting = (scope, builder) -> builder.addModule(new SimpleModule()
@@ -328,7 +350,7 @@ class CommunityJsonMappersTest {
         Object value;
         try {
             value = mapper.readValue(json, target);
-        } catch (JacksonException refused) {
+        } catch (JacksonException _) {
             return "refused";
         }
         String text = Arrays.deepToString(new Object[] {value});
