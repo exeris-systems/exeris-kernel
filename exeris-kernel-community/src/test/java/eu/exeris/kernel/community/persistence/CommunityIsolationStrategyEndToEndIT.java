@@ -70,7 +70,7 @@ class CommunityIsolationStrategyEndToEndIT {
         PersistenceConfig mainCfg = new PersistenceConfig(
                 "jdbc:h2:mem:e2e_main_" + System.nanoTime() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
                 "sa", "", 8, 2, 5_000L, 60_000L, 600_000L,
-                false, true, false, 4, Map.of(),
+                true, true, false, 4, Map.of(),
                 Map.of(DEDICATED_KEY, dedicatedCfg));
 
         engine = new CommunityPersistenceProvider().createEngine(mainCfg);

@@ -5,6 +5,7 @@
 package eu.exeris.kernel.community.persistence;
 
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
+import eu.exeris.kernel.spi.persistence.PersistenceEngine;
 
 /**
  * Package-private capability seam: implemented by engines that can open a physical
@@ -15,7 +16,6 @@ import eu.exeris.kernel.spi.persistence.PersistenceConnection;
  *
  * @since 0.6
  */
-@FunctionalInterface
 /* default */ interface PhysicalConnectionSource {
 
     /**
@@ -24,4 +24,20 @@ import eu.exeris.kernel.spi.persistence.PersistenceConnection;
      * @return a new physical {@link PersistenceConnection}
      */
     PersistenceConnection openPhysical();
+
+    /**
+     * Refuses when the ambient {@code StorageContext} is one this source cannot serve. A contextless
+     * acquire asks it, including one answered from a session already held.
+     *
+     * @throws eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException
+     *         {@code EX-PERS-5006} if the ambient context's isolation cannot be applied
+     */
+    void requireAmbientContextServable();
+
+    /** Asks {@code engine} {@link #requireAmbientContextServable()} when it is such a source. */
+    static void checkAmbientContext(PersistenceEngine engine) {
+        if (engine instanceof PhysicalConnectionSource source) {
+            source.requireAmbientContextServable();
+        }
+    }
 }
