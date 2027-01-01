@@ -11,7 +11,7 @@ slug: adr/ADR-116
 
 | Attribute       | Value                                                                                      |
 |:----------------|:--------------------------------------------------------------------------------------------|
-| **Status**      | **ACCEPTED** (2026-12-27)                                                                  |
+| **Status**      | **ACCEPTED** (2026-12-27, upd. 2027-01-01)                                                 |
 | **Deciders**    | Arkadiusz Przychocki                                                                       |
 | **Date**        | 2026-12-23                                                                                 |
 | **Amended**     | 2027-01-01 — A1: an explicit `schedule` or `Start` finishes a never-leased `COMPENSATING` row (§1, §2, obligation 5.6, §7, rows written by 0.13); accepted with the pull request that carries it |

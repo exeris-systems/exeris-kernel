@@ -305,7 +305,7 @@ not listed here.
 > **Not exhaustive.** A `configProvider.get*(...)` grep across this repository turns up several
 > dozen real, code-read keys this table does not list — most of `http.*` (`h2cUpgradeEnabled`,
 > `maxHeaderBlockSize`, `maxResponseBodyBytes`, …), most of
-> `persistence.*` (`perTenantPooling`, `rlsEnabled`,
+> `persistence.*` (`perTenantPooling`,
 > `useTls`, `maxTenantPools`, `minIdleConnections`, `pool.warmup.*`, …), most of `event.*`
 > (`event.engineName`, `event.queueCapacity`, `event.outboxEnabled`, …), `flow.*`, `graph.*`, `scheduling.schedulerName`,
 > `transport.auto.{minReactors,maxReactors,reserveCores}`, and the plain `network.certPath` /
@@ -336,6 +336,7 @@ not listed here.
 | `persistence.password`                             | `string`  | `""`                | ❌ IMMUTABLE | ✅ WIRED    | Database password — **SECRET**, redacted in telemetry    |
 | `persistence.maxPoolSize`                          | `int`     | adaptive when unset (`max(min(cores × 2, 32), 2)`) | ❌ IMMUTABLE | ✅ WIRED    | JDBC connection pool max connections (alias `persistence.pool.maxSize`); explicit config overrides the adaptive Community bootstrap sizing, and a value below `2` is refused |
 | `persistence.runMigrations`                        | `boolean` | `false`             | ❌ IMMUTABLE | ✅ WIRED    | Run schema migrations on startup (`PersistenceSettings.runMigrations`). With `flow.persistenceEnabled=true` and a persistence engine, the boot fails if `exeris_saga_state` is absent ([flow](flow.md)) |
+| `persistence.rlsEnabled`                           | `boolean` | `false`             | ❌ IMMUTABLE | ✅ WIRED    | Registers `RlsConnectionInterceptor` on the Community engine: session keys on every connection, and `search_path` under `SEPARATED_SCHEMA`. That strategy requires `true`; a connection opened under it otherwise is refused with `EX-PERS-5006` ([persistence](persistence.md#multi-tenancy-isolation-strategies)) |
 | `persistence.rlsAllowBypassRole`                   | `boolean` | `false`             | ❌ IMMUTABLE | ✅ WIRED    | Consent to a database role that bypasses row-level security (ADR-012 §4c.4). The Community engine checks the role when `RlsConnectionInterceptor` is registered and, on PostgreSQL, refuses a `SUPERUSER` or `BYPASSRLS` role with `EX-PERS-5009`; with the key set it boots instead, logging an ERROR line and emitting the JFR event `eu.exeris.kernel.persistence.RlsBypassRole` on every boot. A probe that cannot run is refused with `EX-PERS-5001` whatever the key says. Not checked on other databases. Limits: a later `SET ROLE` is not observed, the table-owner exemption of a table that is not `FORCE`'d is not detected, and a dedicated pool is probed before it is first used and refused at its first request. |
 | `telemetry.jfrEnabled`                             | `boolean` | `true`              | ❌ IMMUTABLE | ✅ WIRED    | Enable JFR telemetry sink (`TelemetrySettings.jfrEnabled`) |
 | `telemetry.metricsEnabled`                         | `boolean` | `true`              | ❌ IMMUTABLE | ✅ WIRED    | Enable Prometheus metrics endpoint (`TelemetrySettings.metricsEnabled`) |

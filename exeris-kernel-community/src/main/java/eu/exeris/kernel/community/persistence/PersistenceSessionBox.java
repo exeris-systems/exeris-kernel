@@ -116,8 +116,12 @@ public final class PersistenceSessionBox {
      *
      * @return the active session; {@code null} if no {@code PersistenceEngine} is available, or
      *         if an existing request session was already acquired under a different scope key
+     * @throws eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException
+     *         {@code EX-PERS-5006} under an ambient {@code SEPARATED_SCHEMA} context whose isolation
+     *         a Community engine cannot apply, whether or not a session is already held
      */
     public RequestPersistenceSession getOrAcquire() {
+        PhysicalConnectionSource.checkAmbientContext(engine);
         return getOrAcquire(this::openBackingConnection);
     }
 
