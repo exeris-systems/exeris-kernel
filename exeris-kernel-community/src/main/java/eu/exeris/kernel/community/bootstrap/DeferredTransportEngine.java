@@ -96,9 +96,8 @@ final class DeferredTransportEngine implements TransportEngine {
     }
 
     private StreamHandler withAllocator(StreamHandler handler) {
-        MemoryAllocator bound = allocator.get();
-        return stream -> ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, bound)
-                .run(() -> handler.handle(stream));
+        ScopedValue.Carrier bindings = ScopedValue.where(KernelProviders.MEMORY_ALLOCATOR, allocator.get());
+        return stream -> bindings.run(() -> handler.handle(stream));
     }
 
     @Override
