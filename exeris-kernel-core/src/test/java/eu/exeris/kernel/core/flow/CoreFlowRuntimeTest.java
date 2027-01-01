@@ -211,6 +211,13 @@ class CoreFlowRuntimeTest {
                     .as("a run that leaves the park answers the recorded wake as well")
                     .isEqualTo(1);
             instance.state(FlowState.PARKED);
+            instance.markNotScheduled();
+            assertThat(instance.beginScheduleAfterDeferredWake())
+                    .as("so it is not honoured again at the next park")
+                    .isNegative();
+
+            assertThat(instance.beginScheduleAfterWake()).isEqualTo(1);
+            instance.state(FlowState.PARKED);
             assertThat(instance.beginScheduleAfterWake()).isNegative();
             assertThat(instance.beginScheduleAfterDeferredWake())
                     .as("an earlier run that ends late must not start beside the one that holds it")
