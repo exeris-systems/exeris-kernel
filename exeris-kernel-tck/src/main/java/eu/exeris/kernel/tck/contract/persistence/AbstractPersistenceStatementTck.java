@@ -32,6 +32,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 public abstract class AbstractPersistenceStatementTck {
 
+    /** Creates the contract. */
+    public AbstractPersistenceStatementTck() {
+        super();
+    }
+
+    /**
+     * Creates the engine under test, over a database that runs a {@code SELECT} without a table.
+     *
+     * @return a started engine; the suite closes it
+     */
     protected abstract PersistenceEngine createEngine();
 
     private String run(String sql, int binds) {
