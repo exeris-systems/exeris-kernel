@@ -444,6 +444,45 @@ The Community carrier transfers bytes from the network socket directly into off-
 
 ---
 
+## Standalone transport
+
+With `transport.mode` (or `network.transportMode`) set to `SERVER`, `CLIENT` or `DUAL`, the `transport`
+subsystem starts an engine of its own and publishes it in `KernelProviders.TRANSPORT_ENGINE`; unset or
+`DISABLED`, it does nothing. The engine is bound while the subsystems initialise and built and started in the
+subsystem's `start()`.
+
+A `SERVER` or `DUAL` engine delivers its streams to the application's `StreamHandler`, supplied into the
+boot:
+
+```java
+ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+        .run(() -> KernelBootstrap.builder().build().boot(app::main));
+```
+
+- With nothing bound, a `SERVER` or `DUAL` boot is refused with `EX-NET-4004` naming the slot. `CLIENT`
+  needs no handler.
+- The engine has started when `kernelMain` runs, so `setStreamHandler` there throws
+  `IllegalStateException`.
+- The handler runs on a virtual thread per stream, with `KernelProviders.MEMORY_ALLOCATOR` bound to the
+  transport's allocator, as an HTTP handler has it. It carries none of the boot's other provider bindings.
+- Streams arrive as soon as the listener is up, before the subsystems that start later and before
+  `kernelMain`. A handler must not depend on anything `kernelMain` sets up without waiting for it.
+- `transport.certPath` and `transport.keyPath` (or the `network.` forms) make the listener speak TLS. A
+  `CLIENT` engine speaks verified TLS when a crypto provider is bound and `exeris.transport.tls` is not
+  `false` (§"Client TLS").
+- `transport.port` defaults to `network.port`. Setting `network.port` also starts the HTTP server, unless
+  `http.mode` says otherwise or the boot does not select the `http` subsystem, so a kernel that has both
+  gives each its own port. Equal `transport.port` and `http.port` are refused before either binds, judged
+  when `http.mode` or `http.port` is set; a clash through `network.port` alone fails the later bind.
+- A transport that cannot start fails the boot with `EX-NET-4004`; for a `SERVER` or `DUAL` engine the
+  cause names the address, the port and their keys. The engine is closed, so a degraded boot cannot start
+  it again.
+- The HTTP and WebSocket servers build their own carriers and do not read the slot.
+
+`AbstractBootedTransportTck` holds a booted kernel to this.
+
+---
+
 ## Provider Selection — Descending Priority + First-Available
 
 `CommunityTransportSubsystem` resolves a `TransportProvider` at bootstrap via the shared
