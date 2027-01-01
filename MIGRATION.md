@@ -24,30 +24,6 @@ upgrade in full takes both documents: the steps here, the context there.
 
 ---
 
-## 0.13.x → 1.0 — the standalone transport takes its `StreamHandler` from a slot
-
-This is the step for a deployment that sets `transport.mode` or `network.transportMode`. Such a boot failed
-before unless the host had bound a `MEMORY_ALLOCATOR` around it, and then dropped every stream.
-
-1. **Bind the handler around `boot()`** for `SERVER` and `DUAL`; without it the boot is refused. `CLIENT`
-   needs none.
-
-   ```java
-   ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
-           .run(() -> KernelBootstrap.builder().build().boot(app::main));
-   ```
-
-2. **Do not call `setStreamHandler` from `kernelMain`**: the engine has started and refuses it.
-3. **Remove a hand-bound allocator** around `boot()`; the kernel's own is used.
-4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS. Name a
-   private authority with `crypto.tls.client.trustFile`. `-Dexeris.transport.tls=false` declines TLS for this
-   engine and for every other listener and client in the JVM, the HTTP server included.
-5. **Give the two listeners different ports** where HTTP runs too: `transport.port` defaults to
-   `network.port`, and setting `network.port` also starts the HTTP server. Equal `transport.port` and
-   `http.port` refuse the boot.
-
----
-
 ## 0.13.x → 1.0 — the saga state table gains durability columns (ADR-116)
 
 This is the step for a deployment with `flow.persistenceEnabled=true`, and for code that takes
@@ -216,6 +192,30 @@ value.
 3. **Control characters other than `HTAB` are refused**, on HTTP/2 as well as HTTP/1.1.
 4. **A client reads obs-text octets as `U+0080`–`U+00FF`**, not `U+FFFD`. A peer that sends UTF-8 is
    re-read with `new String(value.getBytes(ISO_8859_1), UTF_8)`.
+
+---
+
+## 0.13.x → 1.0 — the standalone transport takes its `StreamHandler` from a slot
+
+This is the step for a deployment that sets `transport.mode` or `network.transportMode`. Such a boot failed
+before unless the host had bound a `MEMORY_ALLOCATOR` around it, and then dropped every stream.
+
+1. **Bind the handler around `boot()`** for `SERVER` and `DUAL`; without it the boot is refused. `CLIENT`
+   needs none.
+
+   ```java
+   ScopedValue.where(TransportKernelProviders.TRANSPORT_STREAM_HANDLER, handler)
+           .run(() -> KernelBootstrap.builder().build().boot(app::main));
+   ```
+
+2. **Do not call `setStreamHandler` from `kernelMain`**: the engine has started and refuses it.
+3. **Remove a hand-bound allocator** around `boot()`; the kernel's own is used.
+4. **A `CLIENT` engine now sees the kernel's crypto provider**, so its connections speak verified TLS. Name a
+   private authority with `crypto.tls.client.trustFile`. `-Dexeris.transport.tls=false` declines TLS for this
+   engine and for every other listener and client in the JVM, the HTTP server included.
+5. **Give the two listeners different ports** where HTTP runs too: `transport.port` defaults to
+   `network.port`, and setting `network.port` also starts the HTTP server. Equal `transport.port` and
+   `http.port` refuse the boot.
 
 ---
 
