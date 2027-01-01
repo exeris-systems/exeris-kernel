@@ -14,11 +14,16 @@ import eu.exeris.kernel.spi.bootstrap.SubsystemProvider;
 import eu.exeris.kernel.spi.config.ConfigProvider;
 import eu.exeris.kernel.tck.contract.bootstrap.booted.AbstractBootedKernelTck.BootSpec;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -78,14 +83,17 @@ public final class BootedKernel {
             }
         });
         switch (failure.get()) {
-            case null -> { }
+            case null -> {
+                // The boot and the body both succeeded.
+            }
             case Exception exception -> throw exception;
             case Error error -> throw error;
             case Throwable other -> throw new IllegalStateException("The body failed", other);
         }
     }
 
-    private static void bootConfigured(BootSpec spec, AtomicReference<Throwable> bodyFailure) throws Exception {
+    private static void bootConfigured(BootSpec spec, AtomicReference<Throwable> bodyFailure)
+            throws KernelBootstrap.BootstrapException {
         Map<String, String> config = spec.config();
         SystemPropertySnapshot previous = SystemPropertySnapshot.capture(
                 config.keySet().stream().map(key -> PROPERTY_PREFIX + key).toArray(String[]::new));
@@ -96,26 +104,11 @@ public final class BootedKernel {
             if (spec.applicationSubsystems().isEmpty()) {
                 bootFrom(providers, spec, bodyFailure);
             } else {
-                bootWithApplicationSubsystems(providers, spec, bodyFailure);
+                bootFrom(new ApplicationSubsystemsLoader(providers), spec, bodyFailure);
             }
         } finally {
             CONTRIBUTED.set(outer);
             previous.restore();
-        }
-    }
-
-    private static void bootWithApplicationSubsystems(ClassLoader providers, BootSpec spec,
-                                                      AtomicReference<Throwable> bodyFailure) throws Exception {
-        Path root = Files.createTempDirectory("exeris-booted-kernel");
-        Path entry = root.resolve(SERVICE_ENTRY);
-        try {
-            Files.createDirectories(entry.getParent());
-            Files.writeString(entry, ApplicationSubsystems.class.getName() + '\n');
-            try (URLClassLoader withEntry = new URLClassLoader(new URL[] {root.toUri().toURL()}, providers)) {
-                bootFrom(withEntry, spec, bodyFailure);
-            }
-        } finally {
-            deleteUpTo(root, entry);
         }
     }
 
@@ -143,13 +136,6 @@ public final class BootedKernel {
         }
     }
 
-    private static void deleteUpTo(Path root, Path leaf) throws IOException {
-        Path parent = root.getParent();
-        for (Path path = leaf; !path.equals(parent); path = path.getParent()) {
-            Files.deleteIfExists(path);
-        }
-    }
-
     /**
      * Hands the current boot's application subsystems to the kernel's discovery. Public because
      * {@code ServiceLoader} requires it; not for use by tests.
@@ -170,6 +156,41 @@ public final class BootedKernel {
         @Override
         public String moduleName() {
             return "tck-application";
+        }
+    }
+
+    /** Adds the service entry of {@link ApplicationSubsystems} to what its parent finds. */
+    private static final class ApplicationSubsystemsLoader extends ClassLoader {
+
+        private ApplicationSubsystemsLoader(ClassLoader parent) {
+            super(parent);
+        }
+
+        @Override
+        protected Enumeration<URL> findResources(String name) throws IOException {
+            return SERVICE_ENTRY.equals(name)
+                    ? Collections.enumeration(List.of(URL.of(URI.create("memory:/" + name), new EntryHandler())))
+                    : Collections.emptyEnumeration();
+        }
+    }
+
+    /** Serves the service entry from memory. */
+    private static final class EntryHandler extends URLStreamHandler {
+
+        @Override
+        protected URLConnection openConnection(URL url) {
+            return new URLConnection(url) {
+                @Override
+                public void connect() {
+                    connected = true;
+                }
+
+                @Override
+                public InputStream getInputStream() {
+                    return new ByteArrayInputStream(
+                            ApplicationSubsystems.class.getName().getBytes(StandardCharsets.UTF_8));
+                }
+            };
         }
     }
 }
