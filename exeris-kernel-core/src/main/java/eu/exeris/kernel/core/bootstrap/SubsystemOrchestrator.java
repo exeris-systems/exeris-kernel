@@ -177,6 +177,13 @@ public final class SubsystemOrchestrator {
     private final List<Subsystem> orderedSubsystems = new ArrayList<>();
 
     /**
+     * Names of the subsystems whose {@code initialize()} has returned and whose {@code start()} has not.
+     * They hold resources although they report {@code isRunning() == false}, so they are stopped
+     * without asking.
+     */
+    private final Set<String> initializedNotStarted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
      * Composed enricher function accumulated from {@link Subsystem#providerBindings()} after
      * each successful {@link Subsystem#initialize()} call.
      *
@@ -379,8 +386,9 @@ public final class SubsystemOrchestrator {
     }
 
     /**
-     * Graceful shutdown — calls {@code stop()} on each subsystem for which
-     * {@link Subsystem#isRunning()} reports {@code true}, in strict reverse topological order.
+     * Graceful shutdown — calls {@code stop()}, in strict reverse topological order, on each subsystem
+     * for which {@link Subsystem#isRunning()} reports {@code true} and on each that was initialized
+     * and never started, which is what a failed or interrupted boot leaves behind.
      * A {@code stop()} that throws is caught and logged as WARNING, and the shutdown continues
      * with the next subsystem. The one exception is a {@link VirtualMachineError}, which
      * propagates unchanged and ends the shutdown.
@@ -391,8 +399,6 @@ public final class SubsystemOrchestrator {
      * Must not run concurrently with {@link #initialize(ConfigProvider)} or
      * {@link #start(ConfigProvider)} — {@link KernelBootstrap} enforces that.
      */
-    @SuppressWarnings("java:S1181") // an Error from a subsystem is a subsystem failure;
-                                    // VirtualMachineError is rethrown by rethrowIfFatal
     public void shutdown() {
         if (!terminated.get() && !initialized.get() && !started.get()) {
             return; // never initialized: nothing to stop, stays reusable
@@ -415,19 +421,11 @@ public final class SubsystemOrchestrator {
             LOG.log(System.Logger.Level.INFO, "Shutting down {0} subsystem(s)", count);
 
             for (Subsystem subsystem : orderedSubsystems.reversed()) {
-                if (subsystem.isRunning()) {
-                    long stopStartNanos = System.nanoTime();
-                    LOG.log(System.Logger.Level.INFO, "  Stopping [{0}]", subsystem.name());
-                    try {
-                        subsystem.stop();
-                        BootstrapJfrEvents.emitStopped(subsystem.name(), stopStartNanos);
-                        healthMonitor.markSubsystemState(subsystem.name(), KernelHealthMonitor.SubsystemState.STOPPED);
-                    } catch (RuntimeException | Error ex) { // NOPMD — stop() must never throw; swallowed by design
-                        rethrowIfFatal(ex);
-                        LOG.log(System.Logger.Level.WARNING,
-                                "  [{0}] stop() threw — ignoring: {1}",
-                                subsystem.name(), ex.getMessage());
-                    }
+                // Stopping the subsystem that failed the boot releases it and does not undo the failure.
+                boolean failedToStart = initializedNotStarted.contains(subsystem.name())
+                        && healthMonitor.stateOf(subsystem.name()) == KernelHealthMonitor.SubsystemState.FAILED;
+                if (stopIfHolding(subsystem) && !failedToStart) {
+                    healthMonitor.markSubsystemState(subsystem.name(), KernelHealthMonitor.SubsystemState.STOPPED);
                 }
             }
 
@@ -439,6 +437,33 @@ public final class SubsystemOrchestrator {
         } finally {
             stoppingThread.set(null); // no stopping thread once the stop ended
             shutdownCompleted.countDown();
+        }
+    }
+
+    /**
+     * Stops {@code subsystem} if it runs, or if it was initialized and never started.
+     *
+     * @return {@code true} if {@code stop()} was called and returned
+     */
+    @SuppressWarnings("java:S1181") // an Error from a subsystem is a subsystem failure;
+                                    // VirtualMachineError is rethrown by rethrowIfFatal
+    private boolean stopIfHolding(Subsystem subsystem) {
+        boolean neverStarted = initializedNotStarted.remove(subsystem.name());
+        if (!neverStarted && !subsystem.isRunning()) {
+            return false;
+        }
+        long stopStartNanos = System.nanoTime();
+        LOG.log(System.Logger.Level.INFO, "  Stopping [{0}]", subsystem.name());
+        try {
+            subsystem.stop();
+            BootstrapJfrEvents.emitStopped(subsystem.name(), stopStartNanos);
+            return true;
+        } catch (RuntimeException | Error ex) { // NOPMD — stop() must never throw; swallowed by design
+            rethrowIfFatal(ex);
+            LOG.log(System.Logger.Level.WARNING,
+                    "  [{0}] stop() threw — ignoring: {1}",
+                    subsystem.name(), ex.getMessage());
+            return false;
         }
     }
 
@@ -631,7 +656,8 @@ public final class SubsystemOrchestrator {
         LOG.log(System.Logger.Level.INFO,
                 "  init [{0}] (phase={1})", subsystem.name(), subsystem.phase());
         try {
-            InitDeadlineWatch.initialize(subsystem, healthMonitor, initializeDeadlineNanos);
+            InitDeadlineWatch.initialize(subsystem, healthMonitor, initializeDeadlineNanos,
+                    initializedNotStarted::add);
 
             // ── Compose provider enricher after successful init ───────────
             // Each subsystem's UnaryOperator<ScopedValue.Carrier> is composed onto
@@ -702,6 +728,7 @@ public final class SubsystemOrchestrator {
                 "  start [{0}] (profile={1})", subsystem.name(), profile);
         try {
             subsystem.start();
+            initializedNotStarted.remove(subsystem.name());
             // This subsystem's hot-path JFR event classes initialise here, on the booting thread,
             // and not later on the first virtual thread to emit one: a virtual thread inside a
             // <clinit> cannot unmount, so it pins its carrier for the whole of it. The catalogue
@@ -898,7 +925,7 @@ public final class SubsystemOrchestrator {
                     E_CYAN + "  [ \uD83C\uDF01 ] Module ''{0}'' failed."
                     + " Order is an anomaly. Continuing in degraded state." + E_RESET,
                     subsystem.name());
-            removeSubsystemAndTransitiveDependents(subsystem.name());
+            dropSubsystemAndTransitiveDependents(subsystem.name());
         } else {
             // 🜁 ENTROPY INTERVENTION — mandatory module failure
             LOG.log(System.Logger.Level.ERROR, "");
@@ -927,7 +954,20 @@ public final class SubsystemOrchestrator {
         }
     }
 
-    private void removeSubsystemAndTransitiveDependents(String failedSubsystemName) {
+    /**
+     * Takes the failed subsystem and everything that depends on it out of the boot, and stops them at
+     * once, dependents first: nothing else would release what their {@code initialize()} acquired.
+     */
+    private void dropSubsystemAndTransitiveDependents(String failedSubsystemName) {
+        for (Subsystem dropped : removeWithTransitiveDependents(failedSubsystemName).reversed()) {
+            if (!dropped.name().equals(failedSubsystemName)) {
+                healthMonitor.markDropped(dropped.name());
+            }
+            stopIfHolding(dropped);
+        }
+    }
+
+    private List<Subsystem> removeWithTransitiveDependents(String failedSubsystemName) {
         synchronized (orderedSubsystemsLock) {
             Set<String> toRemove = new LinkedHashSet<>();
             Deque<String> frontier = new ArrayDeque<>();
@@ -945,7 +985,11 @@ public final class SubsystemOrchestrator {
                 }
             }
 
-            orderedSubsystems.removeIf(subsystem -> toRemove.contains(subsystem.name()));
+            List<Subsystem> removed = orderedSubsystems.stream()
+                    .filter(subsystem -> toRemove.contains(subsystem.name()))
+                    .toList();
+            orderedSubsystems.removeAll(removed);
+            return removed;
         }
     }
 

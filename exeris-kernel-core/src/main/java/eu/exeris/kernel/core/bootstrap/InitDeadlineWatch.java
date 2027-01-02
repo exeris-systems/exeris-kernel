@@ -86,6 +86,9 @@ final class InitDeadlineWatch implements Runnable {
      * Runs {@code subsystem.initialize()} on the calling thread under a deadline. With {@code budgetNanos}
      * of {@code 0} the deadline is disabled: no watchdog is started and nothing is allocated for it.
      *
+     * <p>{@code onReturned} runs as soon as {@code initialize()} has returned, also when the deadline has
+     * fired by then: the subsystem holds what it acquired either way.
+     *
      * <p>A missed deadline replaces the outcome. The deadline failure is thrown whether {@code initialize()}
      * then returned or threw, and any throwable it threw becomes the cause. A {@link VirtualMachineError} is
      * never wrapped.
@@ -93,16 +96,19 @@ final class InitDeadlineWatch implements Runnable {
      * @param subsystem     the subsystem being initialized
      * @param healthMonitor the monitor the subsystem is marked FAILED in when the deadline fires
      * @param budgetNanos   the longest {@code initialize()} may run, in nanoseconds; {@code 0} for none
+     * @param onReturned    told the name of the subsystem once its {@code initialize()} has returned
      * @throws SubsystemInitDeadlineException ({@code EX-BOOT-0003}) if the deadline fired
      */
-    /* default */ static void initialize(Subsystem subsystem, KernelHealthMonitor healthMonitor, long budgetNanos) {
+    /* default */ static void initialize(Subsystem subsystem, KernelHealthMonitor healthMonitor, long budgetNanos,
+                                         Consumer<String> onReturned) {
         if (budgetNanos == 0) {
             subsystem.initialize();
+            onReturned.accept(subsystem.name());
             return;
         }
         InitDeadlineWatch watch = new InitDeadlineWatch(healthMonitor, subsystem.name(), budgetNanos);
         watch.start();
-        watch.runWatched(subsystem);
+        watch.runWatched(subsystem, onReturned);
     }
 
     /**
@@ -114,9 +120,10 @@ final class InitDeadlineWatch implements Runnable {
         INTERRUPTER.set(delivery);
     }
 
-    private void runWatched(Subsystem subsystem) {
+    private void runWatched(Subsystem subsystem, Consumer<String> onReturned) {
         try {
             subsystem.initialize();
+            onReturned.accept(subsystemName);
         } catch (VirtualMachineError fatal) {
             finish();
             throw fatal;

@@ -118,6 +118,18 @@ public final class KernelHealthMonitor implements HealthProbe {
     }
 
     /**
+     * Records that the boot went on without a subsystem because one it depends on was dropped. The
+     * subsystem is {@link SubsystemState#DROPPED} and no longer counts for {@link #readiness()},
+     * whatever it was registered as. Does nothing if {@code name} was never registered.
+     *
+     * @param name subsystem name
+     */
+    public void markDropped(String name) {
+        subsystems.computeIfPresent(name,
+                (ignored, previous) -> new SubsystemHealth(false, SubsystemState.DROPPED));
+    }
+
+    /**
      * Looks up the current tracked state of a subsystem.
      *
      * @param name subsystem name
@@ -212,6 +224,8 @@ public final class KernelHealthMonitor implements HealthProbe {
         DEGRADED,
         /** The subsystem failed during {@code initialize()} or {@code start()}. */
         FAILED,
+        /** Left out of the boot because a subsystem it depends on failed and was dropped. */
+        DROPPED,
         /** The subsystem's {@code stop()} has completed. */
         STOPPED
     }
