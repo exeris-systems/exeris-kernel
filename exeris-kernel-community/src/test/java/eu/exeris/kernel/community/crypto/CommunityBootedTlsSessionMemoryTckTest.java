@@ -4,8 +4,11 @@
  */
 package eu.exeris.kernel.community.crypto;
 
+import eu.exeris.kernel.community.memory.CommunityMemoryProvider;
 import eu.exeris.kernel.community.testkit.runtime.BootedKernel;
 import eu.exeris.kernel.community.transport.TlsTestCertificate;
+import eu.exeris.kernel.spi.memory.MemoryAllocator;
+import eu.exeris.kernel.spi.memory.MemoryProviderConfig;
 import eu.exeris.kernel.tck.contract.crypto.AbstractBootedTlsSessionMemoryTck;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordingFile;
@@ -54,14 +57,18 @@ class CommunityBootedTlsSessionMemoryTckTest extends AbstractBootedTlsSessionMem
                     }
                 }
                 // An engine is built before its handshake can complete, so the calls are all recorded.
+                try (MemoryAllocator control =
+                             new CommunityMemoryProvider().createAllocator(MemoryProviderConfig.defaults())) {
+                    assertThat(control).isNotNull();
+                }
                 recording.stop();
                 recording.dump(dump);
             }
             long built = RecordingFile.readAllEvents(dump).stream()
                     .filter(event -> "jdk.MethodTrace".equals(event.getEventType().getName()))
                     .count();
-            System.out.println("[tls-memory] connections=5 allocatorsBuilt=" + built);
-            assertThat(built).isZero();
+            System.out.println("[tls-memory] connections=5 allocatorsBuilt=" + (built - 1));
+            assertThat(built).as("the allocator this test builds, which shows the trace works, and no other").isOne();
         });
     }
 
@@ -97,7 +104,7 @@ class CommunityBootedTlsSessionMemoryTckTest extends AbstractBootedTlsSessionMem
         return context;
     }
 
-    private TlsTestCertificate certificate() throws Exception {
+    private TlsTestCertificate certificate() {
         if (generated == null) {
             generated = TlsTestCertificate.generateInto(material);
         }
