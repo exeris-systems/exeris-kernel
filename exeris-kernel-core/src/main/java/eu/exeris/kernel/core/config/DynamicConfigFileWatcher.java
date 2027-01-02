@@ -9,6 +9,7 @@ import eu.exeris.kernel.core.config.jfr.ImmutableReloadEvent;
 import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -17,12 +18,15 @@ import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 /**
  * Core: NIO.2 {@link WatchService}-based hot-reload driver for {@code @Dynamic} config fields.
@@ -51,6 +55,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * stable value is preserved in all VarHandle fields — the watcher logs a WARNING and
  * emits a JFR {@code DynamicReloadFailedEvent}. No callback is invoked on failure.
  *
+ * <h2>Mounted ConfigMaps</h2>
+ * <p>Kubernetes does not write to a mounted file. It renames a link named {@code ..data} that every
+ * file in the directory leads through, so that rename is the one event an update causes. The watcher
+ * answers it, and an overflow of the event queue, by reading every file in the directory again. A file
+ * mounted with {@code subPath} is not updated by Kubernetes and therefore never reloads.
+ *
  * <h2>Lifecycle</h2>
  * <pre>
  *   start()  — registers the watch dir, starts the VT watcher loop
@@ -60,7 +70,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * @since 0.5
  * @see KernelConfigRegistry
  */
-// CognitiveComplexity: this class is a thin NIO.2 watcher/event pump. The branching
+// CyclomaticComplexity: this class is a thin NIO.2 watcher/event pump. The branching
 // comes from OS watch events and lifecycle rollback, not business logic; extracting
 // helper layers here would add ceremony without reducing kernel risk.
 // CloseResource: activeWatchService is closed in close() — lifecycle is explicit.
@@ -68,7 +78,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 // watch loop — @Dynamic reload dispatch and @Immutable refusal — plus lifecycle, not
 // inflation; splitting them across classes would fragment a single OS-event consumer.
 @SuppressWarnings({
-    "PMD.CognitiveComplexity",
     "PMD.CyclomaticComplexity",
     "PMD.TooManyMethods",
     "PMD.CloseResource"
@@ -81,6 +90,12 @@ public final class DynamicConfigFileWatcher implements AutoCloseable {
     // =========================================================================
     // Fields — ALL at top-of-class per DeclarationOrder
     // =========================================================================
+
+    /** The link Kubernetes swaps to update a mounted ConfigMap or Secret. */
+    private static final String CONFIG_MAP_DATA_LINK = "..data";
+
+    /** Names Kubernetes keeps for itself in a mount: the link, its temporary form, the revisions. */
+    private static final String CONFIG_MAP_INTERNAL_PREFIX = "..";
 
     private final Path                 watchDir;
     private final KernelConfigRegistry registry;
@@ -311,14 +326,9 @@ public final class DynamicConfigFileWatcher implements AutoCloseable {
                 break;
             }
 
-            for (WatchEvent<?> event : key.pollEvents()) {
-                if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
-                    continue;
-                }
-                @SuppressWarnings("unchecked")
-                Path changedPath = watchDir.resolve(((WatchEvent<Path>) event).context());
-                String fileName  = changedPath.getFileName().toString();
-                dispatchFileChange(changedPath, fileName, registrationsSnapshot, immutableSnapshot);
+            for (Path changedPath : changedFiles(key.pollEvents())) {
+                dispatchFileChange(changedPath, changedPath.getFileName().toString(),
+                        registrationsSnapshot, immutableSnapshot);
             }
 
             if (!key.reset()) {
@@ -326,6 +336,41 @@ public final class DynamicConfigFileWatcher implements AutoCloseable {
                         "DynamicConfigFileWatcher: WatchKey invalidated — directory removed?");
                 break;
             }
+        }
+    }
+
+    /**
+     * The files to read again after {@code events}: those the events name, or every file in the
+     * directory when the events cannot name them.
+     */
+    private List<Path> changedFiles(List<WatchEvent<?>> events) {
+        List<Path> changed = new ArrayList<>();
+        for (WatchEvent<?> event : events) {
+            if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
+                return allConfigFiles();
+            }
+            String fileName = event.context().toString();
+            if (CONFIG_MAP_DATA_LINK.equals(fileName)) {
+                return allConfigFiles();
+            }
+            if (!fileName.startsWith(CONFIG_MAP_INTERNAL_PREFIX)) {
+                changed.add(watchDir.resolve(fileName));
+            }
+        }
+        return changed;
+    }
+
+    private List<Path> allConfigFiles() {
+        try (Stream<Path> entries = Files.list(watchDir)) {
+            return entries
+                    .filter(entry -> !entry.getFileName().toString().startsWith(CONFIG_MAP_INTERNAL_PREFIX))
+                    .filter(Files::isRegularFile)
+                    .toList();
+        } catch (IOException | UncheckedIOException ex) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "DynamicConfigFileWatcher: failed to list ''{0}'' — {1} [{2}]",
+                    watchDir, ex.getMessage(), KernelErrorCodes.EX_CFG_1003);
+            return List.of();
         }
     }
 
@@ -551,7 +596,7 @@ public final class DynamicConfigFileWatcher implements AutoCloseable {
 
         @Override
         public String extract(Path filePath, String key) throws IOException {
-            try (java.util.stream.Stream<String> lines = Files.lines(filePath)) {
+            try (Stream<String> lines = Files.lines(filePath)) {
                 return lines.map(String::trim)
                         .filter(line -> !line.isEmpty())
                         .filter(line -> !line.startsWith("#") && !line.startsWith("!"))

@@ -11,11 +11,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -246,6 +249,8 @@ class DynamicConfigFileWatcherTest {
 
         private static final String REFUSED_EVENT =
                 "eu.exeris.kernel.config.ImmutableReloadRefused";
+        private static final String RELOAD_FAILED_EVENT =
+                "eu.exeris.kernel.config.DynamicReloadFailed";
 
         @Test
         @Timeout(10)
@@ -343,6 +348,50 @@ class DynamicConfigFileWatcherTest {
                             assertThat(event.getString("key")).isEqualTo("security.jwks.uri");
                         });
             }
+        }
+
+        @Test
+        @Timeout(15)
+        @EnabledOnOs(OS.LINUX)
+        @DisplayName("A ConfigMap update refuses a sealed key, reloads its sibling and reads no directory")
+        void configMapUpdateRefusesASealedKey(@TempDir Path dir) throws Exception {
+            publishRevision(dir, "..revision-1", "security.jwks.uri=https://issuer/jwks\napp.sentinel=1\n");
+            Files.createSymbolicLink(dir.resolve("secure.properties"), Path.of("..data", "secure.properties"));
+
+            var registry      = new KernelConfigRegistry();
+            var sentinelLatch = new CountDownLatch(1);
+            registry.registerImmutable("secure.properties", "security.jwks.uri");
+            // Registered for any file, so a name the watcher should skip would be read for it.
+            registry.register(null, "app.sentinel", v -> sentinelLatch.countDown());
+
+            try (Recording recording = new Recording()) {
+                recording.enable(REFUSED_EVENT);
+                recording.enable(RELOAD_FAILED_EVENT);
+                recording.start();
+                var watcher = new DynamicConfigFileWatcher(dir, registry,
+                        DynamicConfigFileWatcher.PropertiesExtractor.INSTANCE);
+                registry.seal();
+                watcher.start();
+                try {
+                    publishRevision(dir, "..revision-2",
+                            "security.jwks.uri=https://other/jwks\napp.sentinel=2\n");
+                    assertThat(sentinelLatch.await(5, TimeUnit.SECONDS)).isTrue();
+                } finally {
+                    watcher.close();
+                }
+
+                assertThat(stopAndRead(recording))
+                        .extracting(event -> event.getEventType().getName())
+                        .contains(REFUSED_EVENT)
+                        .doesNotContain(RELOAD_FAILED_EVENT);
+            }
+        }
+
+        private static void publishRevision(Path dir, String revision, String content) throws IOException {
+            Path target = Files.createDirectory(dir.resolve(revision));
+            Files.writeString(target.resolve("secure.properties"), content);
+            Path link = Files.createSymbolicLink(dir.resolve("..data_tmp"), Path.of(revision));
+            Files.move(link, dir.resolve("..data"), StandardCopyOption.ATOMIC_MOVE);
         }
 
         @Test

@@ -475,6 +475,16 @@ initContainers:
 > in Kubernetes may have higher latency depending on mount options and poll intervals. This, too, is
 > unmeasured in this repository.
 
+### Mounted ConfigMaps
+
+Kubernetes never writes to a mounted file. Each file in the directory is a link through `..data`, and an
+update renames a new link over `..data`. The watcher answers that rename by reading every file in the
+directory again, so each registered key in them is delivered, changed or not, and a changed `@Immutable`
+key is refused as it is for an edit. It does the same when the operating system reports that events were
+lost.
+
+A file mounted with `subPath` is not updated by Kubernetes, so it never reloads. Mount the directory.
+
 ### Audit Log — JFR Event
 
 Every hot-reload of a `@Dynamic` key emits a JFR event. This satisfies audit requirements in
@@ -545,7 +555,8 @@ the old or new value itself. In regulated environments, this event stream is the
 ### Integration Tests
 
 - `FileWatcher` triggering hot-reload on file modification (`@Dynamic` keys only) —
-  `DynamicConfigFileWatcherTest.HotReloadDelivery`.
+  `DynamicConfigFileWatcherTest.HotReloadDelivery`, and `AbstractConfigFileReloadTck` for an edit in place
+  and a ConfigMap update (the latter on Linux).
 - Concurrent dispatch safety: `KernelConfigRegistryTest.ConcurrencyContract` fires `fireReload()` from 64
   Virtual Threads concurrently against one registered callback and asserts every one of the 64 values is
   delivered with no exception — a writer/writer race on the registry, not a reader/writer race against a

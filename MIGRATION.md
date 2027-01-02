@@ -245,6 +245,15 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — an update of a mounted ConfigMap takes effect at once
+
+This is the step for a deployment that mounts a ConfigMap or Secret at `exeris.config.dir`. An edit of it
+now reloads the keys registered as `@Dynamic` in the running process; it used to wait for a restart. Apply
+such an edit when you want it to take effect. A change to an `@Immutable` key is refused and reported as
+`EX-CFG-1004`. A file mounted with `subPath` is never updated by Kubernetes, so nothing changes for it.
+
+---
+
 ## 0.13.x → 1.0 — a `$N` placeholder binds by its number
 
 This is the step for SQL passed to `PersistenceConnection.prepare` whose placeholders are not written
