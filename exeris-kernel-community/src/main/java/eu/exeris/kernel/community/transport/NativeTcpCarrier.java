@@ -798,8 +798,9 @@ public final class NativeTcpCarrier implements TransportEngine {
             acceptorThread = Thread.ofPlatform()
                     .name("carrier/native-tcp/acceptor")
                     .start(this::runAcceptorLoop);
+            NativeTcpStartTelemetry.listening(engineName(), serverChannel);
         } catch (IOException e) {
-            throw TransportException.engineStartFailure(engineName(), config.port(), e);
+            throw NativeTcpStartTelemetry.startFailure(engineName(), config.port(), e);
         }
     }
 
@@ -811,7 +812,7 @@ public final class NativeTcpCarrier implements TransportEngine {
             // the VT carriers running stream handlers — the same class of stall TCK-064 fixes.
             startReactors(1);
         } catch (IOException e) {
-            throw TransportException.engineStartFailure(engineName(), config.port(), e);
+            throw NativeTcpStartTelemetry.startFailure(engineName(), config.port(), e);
         }
     }
 

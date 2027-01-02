@@ -15,12 +15,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.foreign.ValueLayout;
+import java.nio.file.Path;
 import eu.exeris.kernel.tck.support.TckScope;
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicLong;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordingFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * TCK: Abstract base for {@link MemoryAllocator} contract verification.
@@ -48,6 +54,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @since 0.5
  */
 public abstract class AbstractMemoryAllocatorTck {
+
+    private static final String EXHAUSTION_EVENT = "eu.exeris.kernel.telemetry.MemoryExhaustion";
+
+    /** More than any address space holds, so every allocator fails to provide it. */
+    private static final long UNOBTAINABLE_BYTES = 1L << 62;
 
     private static final int DEFAULT_AVALANCHE_THREADS = 100_000;
 
@@ -340,6 +351,33 @@ public abstract class AbstractMemoryAllocatorTck {
         }
 
         @Test
+        @DisplayName("an allocation that cannot be met throws MemoryExhaustedException and is recorded in JFR")
+        void exhaustionIsRecorded(@TempDir Path directory) throws IOException {
+            Path dump = directory.resolve("exhaustion.jfr");
+            try (Recording recording = new Recording()) {
+                recording.enable(EXHAUSTION_EVENT);
+                recording.start();
+
+                assertThatThrownBy(() -> allocator.allocateInfrastructure(UNOBTAINABLE_BYTES))
+                        .isInstanceOf(MemoryExhaustedException.class);
+
+                recording.stop();
+                recording.dump(dump);
+            }
+
+            // A recording also carries the JVM's own events.
+            assertThat(RecordingFile.readAllEvents(dump))
+                    .filteredOn(event -> EXHAUSTION_EVENT.equals(event.getEventType().getName()))
+                    .as("an operator must see the exhaustion even where the caller handles the exception")
+                    .singleElement()
+                    .satisfies(event -> {
+                        assertThat(event.getString("errorCode")).isEqualTo("EX-MEM-1001");
+                        assertThat(event.getLong("requestedBytes")).isEqualTo(UNOBTAINABLE_BYTES);
+                        assertThat(event.getString("component")).isNotBlank();
+                    });
+        }
+
+        @Test
         @DisplayName("Enterprise: exhausting fixed slab budget throws MemoryExhaustedException")
         void oomBehaviourIsExhaustion() {
             if (!hasFixedSlabBudget()) {
@@ -352,7 +390,7 @@ public abstract class AbstractMemoryAllocatorTck {
                 for (int i = 0; i < slabs; i++) {
                     held[i] = allocator.allocate(AllocationHint.MICRO);
                 }
-                org.assertj.core.api.Assertions.assertThatThrownBy(
+                assertThatThrownBy(
                                 () -> allocator.allocate(AllocationHint.MICRO))
                         .isInstanceOf(MemoryExhaustedException.class);
             } finally {
