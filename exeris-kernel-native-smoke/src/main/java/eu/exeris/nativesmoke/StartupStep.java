@@ -23,6 +23,7 @@ import eu.exeris.kernel.spi.bootstrap.BootstrapSelector;
         System.setProperty("exeris.http.port", "0");
         System.setProperty("exeris.persistence.jdbcUrl", "jdbc:h2:mem:startup;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         System.setProperty("exeris.persistence.runMigrations", "true");
+        System.setProperty("exeris.persistence.rlsEnabled", "false");
 
         long startTime = System.nanoTime();
         long[] bootTimeHolder = {0L};

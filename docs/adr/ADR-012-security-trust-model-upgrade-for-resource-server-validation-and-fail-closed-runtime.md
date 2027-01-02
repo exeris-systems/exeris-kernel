@@ -23,6 +23,7 @@ status: active
 | **Amended**    | 2026-10-27 — §4c.2/§4c.3/§10: publishes the `uuid` forms of the reference policy (the tag check on a `uuid` tag column, the unguarded tenant cast) and records that a `uuid`-keyed Community binding passes the matrix (see Amendments) |
 | **Amended**    | 2026-12-31 — §9: the `DEDICATED` cases move to their own suite, `AbstractDedicatedRoutingTck`, whose factories are abstract (see Amendments) |
 | **Amended**    | 2026-12-31 — §4a.1/§9/§10: while `persistence.rlsEnabled` is `false`, a persistence engine refuses a `SEPARATED_SCHEMA` context when the connection is opened (see Amendments) |
+| **Amended**    | 2027-01-02 — §4a.1/§4c.4: `persistence.rlsEnabled` is `true` by default, and a boot on a database that cannot hold the session keys is refused (see Amendments) |
 | **Driven By**  | ADR-007, performance contract, subsystem contracts security/transport/persistence      |
 | **Compliance** | [Strategic Pillar: Secure Fail-Closed Resource-Server Trust](../whitepaper.md)        |
 
@@ -817,3 +818,14 @@ With the key at its default of `false` the Community `persistence` subsystem reg
 row-level-security interceptor, so no `search_path` was set and a `SEPARATED_SCHEMA` context resolved
 names in the connection's default schema. §4a.1 makes the key a precondition of the strategy. A
 deployment that uses the strategy sets the key; the steps are in `MIGRATION.md`, 0.13.x to 1.0.
+
+### 2027-01-02 — §4a.1/§4c.4: row-level security is on by default
+
+`persistence.rlsEnabled` defaults to `true` in the Community `persistence` subsystem, for every database.
+With `false`, the session keys were not published and the check of §4c.4 did not run unless a deployment
+asked for them, so a policy that reads the keys depended on a setting nothing required.
+
+A database that cannot hold the keys is refused at boot with `EX-PERS-5001`, and the cause names the key. The
+engine writes both keys and reads them back; that `set_config` succeeds is not enough, because H2 accepts it in
+PostgreSQL mode and stores nothing. `false` stays a valid setting for a deployment without row-level
+security. §4a.1 is unchanged. The steps are in `MIGRATION.md`, 0.13.x to 1.0.

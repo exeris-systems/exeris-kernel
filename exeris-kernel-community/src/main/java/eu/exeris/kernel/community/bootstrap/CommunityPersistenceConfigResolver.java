@@ -113,7 +113,7 @@ public final class CommunityPersistenceConfigResolver {
                 configProvider.getLong("persistence.connectionTimeoutMs").orElse(defaultConnectionTimeoutMs),
                 configProvider.getLong("persistence.idleTimeoutMs").orElse(defaultIdleTimeoutMs),
                 configProvider.getLong("persistence.maxLifetimeMs").orElse(defaultMaxLifetimeMs),
-                configProvider.getBoolean("persistence.rlsEnabled").orElse(false),
+                configProvider.getBoolean("persistence.rlsEnabled").orElse(true),
                 configProvider.getBoolean("persistence.perTenantPooling").orElse(false),
                 configProvider.getBoolean("persistence.useTls").orElse(false),
                 configProvider.getInt("persistence.maxTenantPools").orElse(defaultMaxTenantPools),

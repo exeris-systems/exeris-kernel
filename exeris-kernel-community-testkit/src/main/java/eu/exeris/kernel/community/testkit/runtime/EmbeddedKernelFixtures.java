@@ -79,6 +79,10 @@ public final class EmbeddedKernelFixtures {
      * A fixture over a chosen subsystem set and a JDBC URL the caller supplies — Postgres in a
      * container, say.
      *
+     * <p>{@code persistence.rlsEnabled} is {@code false} unless the system property
+     * {@code exeris.persistence.rlsEnabled} is set when the fixture starts. Set it to {@code true} to test
+     * row-level security; the database must then have session settings, as PostgreSQL does.
+     *
      * @param subsystems    subsystem names to select; dependency closure is the orchestrator's job, so
      *                      naming {@code flow} alone is enough to get {@code persistence}
      * @param jdbcUrl       the JDBC URL to boot against

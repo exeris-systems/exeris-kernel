@@ -348,6 +348,12 @@
     "justification": "TCK contract: AbstractSharedScopeAccessMatrixTck gains four cells asserting that a read and a write from a context that declares no tenant fail with PersistenceProviderException (EX-PERS-5003), each next to the same operation under a tenant, which must succeed. The write cell goes through the new template method tenantlessOwner(), which names the owner-column value an unpublished tenant key would match and throws UnsupportedOperationException by default, so an existing binding fails the cell until it overrides it and installs a policy whose tenant arm raises on an absent key; a skip would report green. Source-compatible; no SPI class changes. The SPI compatibility gate diffs exeris-kernel-spi only and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.spi.persistence.PersistenceConfig#rlsEnabled()",
+    "since": "1.0",
+    "adr": "ADR-012",
+    "justification": "Community configuration default, no SPI or TCK descriptor changes: the community persistence subsystem builds PersistenceConfig with rlsEnabled true unless persistence.rlsEnabled says otherwise, where it was false. A booted kernel therefore registers RlsConnectionInterceptor and publishes both session keys by default, refuses a role that bypasses row-level security, and refuses at boot, with EX-PERS-5001, a database that cannot hold the keys, such as H2. A deployment without row-level security sets the key to false. Code that builds PersistenceConfig itself is unaffected."
+  },
+  {
     "signature": "eu.exeris.kernel.tck.contract.persistence.PersistenceIsolationLeakTck",
     "since": "0.13",
     "adr": "ADR-012",

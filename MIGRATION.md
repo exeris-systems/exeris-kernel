@@ -161,10 +161,29 @@ remove any attempt limit on `ANY_VERSION`.
 
 ---
 
+## 0.13.x → 1.0 — `persistence.rlsEnabled` is `true` by default
+
+This is the step for a deployment that does not set the key.
+
+1. **Check the database role.** `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;`
+   If either is true, the boot fails with `EX-PERS-5009`. The remedies are in the step for ADR-012 §4c.4
+   below. A dedicated datasource is checked at its first request.
+2. **On H2, or another database without session settings, set `persistence.rlsEnabled=false`.** The boot
+   otherwise fails with `EX-PERS-5001`, and the cause names the key. The testkit fixtures set it, unless the
+   system property `exeris.persistence.rlsEnabled` is set.
+3. **Check a `search_path` that the connection sets itself.** The kernel runs `RESET search_path` on a
+   connection opened for a `SHARED` or `DEDICATED` context. A value from the role, the database or the
+   connection options is kept; one set by a statement on the connection is lost.
+4. **Check a pooler between the kernel and PostgreSQL.** The keys belong to the session. A pooler in
+   transaction mode can hand the next transaction another session.
+5. **Policies read the keys as before.** A table without a policy behaves as it did.
+
+---
+
 ## 0.13.x → 1.0 — `SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`
 
 This is the step for a deployment whose tokens, or whose code, produce a `SEPARATED_SCHEMA`
-`StorageContext`. With the key `false`, the default, opening a connection under that strategy now fails
+`StorageContext`. With the key `false`, opening a connection under that strategy now fails
 with `EX-PERS-5006`.
 
 1. **Find out where your application's rows are, before changing anything.** It depends on whether

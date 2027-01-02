@@ -19,7 +19,7 @@ final class FlowSchemaBoot {
 
     /**
      * Boots the kernel with the given persistence credentials and {@code persistence.runMigrations}
-     * left unset unless {@code extra} sets it, then restores the system properties.
+     * left unset and {@code persistence.rlsEnabled} {@code false} unless {@code extra} sets them, then restores the system properties.
      *
      * @param extra further {@code exeris.*} properties
      * @param body  runs inside the booted kernel
@@ -31,6 +31,8 @@ final class FlowSchemaBoot {
         properties.put("exeris.persistence.username", username);
         properties.put("exeris.persistence.password", password);
         properties.put("exeris.persistence.maxPoolSize", "4");
+        // H2 cannot hold the session keys, and the containers connect as a superuser.
+        properties.put("exeris.persistence.rlsEnabled", "false");
         properties.putAll(extra);
 
         Map<String, String> previous = new LinkedHashMap<>();

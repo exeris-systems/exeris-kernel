@@ -6,6 +6,7 @@ package eu.exeris.kernel.community.persistence;
 
 import eu.exeris.kernel.core.persistence.RlsBypassRoleEvent;
 import eu.exeris.kernel.spi.exceptions.persistence.PersistenceProviderException;
+import eu.exeris.kernel.spi.persistence.ConnectionInterceptor;
 
 import com.zaxxer.hikari.pool.HikariPool;
 
@@ -36,7 +37,65 @@ final class RlsRoleCheck {
     private static final String PROBE_SQL =
             "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user";
 
+    private static final String PROBE_VALUE = "exeris";
+    /** Transaction-local, so the rollback that follows leaves nothing on the pooled connection. */
+    private static final String PUBLISH_KEYS_SQL =
+            "SELECT set_config('" + ConnectionInterceptor.SESSION_KEY_TENANT_ID + "', '" + PROBE_VALUE + "', true), "
+                    + "set_config('" + ConnectionInterceptor.SESSION_KEY_SHARED_SCOPE + "', '" + PROBE_VALUE
+                    + "', true)";
+    private static final String READ_KEYS_SQL =
+            "SELECT current_setting('" + ConnectionInterceptor.SESSION_KEY_TENANT_ID + "', true), "
+                    + "current_setting('" + ConnectionInterceptor.SESSION_KEY_SHARED_SCOPE + "', true)";
+
     private RlsRoleCheck() {
+    }
+
+    /**
+     * Refuses a database that cannot hold the session keys row-level security reads. Without this check
+     * the kernel would boot and fail, or run without isolation, once a connection is opened for a tenant.
+     *
+     * @param pool          the pool to take one connection from
+     * @param providerId    provider id carried into the exception
+     * @param connectionUrl the pool's URL, sanitised by the exception factory
+     * @throws PersistenceProviderException {@code EX-PERS-5001} when no connection can be opened, or when
+     *         the keys cannot be written and read back; the cause then names {@code persistence.rlsEnabled}
+     */
+    /* default */ static void requireSessionKeys(DataSource pool, String providerId, String connectionUrl) {
+        try (Connection connection = pool.getConnection()) {
+            verifySessionKeys(connection);
+        } catch (SQLException | HikariPool.PoolInitializationException failure) {
+            throw PersistenceProviderException.bootstrapFailure(providerId, connectionUrl, failure);
+        }
+    }
+
+    private static void verifySessionKeys(Connection connection) throws SQLException {
+        SQLException refusal = null;
+        boolean held = false;
+        try {
+            held = sessionKeysReadBack(connection);
+        } catch (SQLException unsupported) {
+            refusal = unsupported;
+        } finally {
+            connection.rollback();
+        }
+        if (!held) {
+            throw new SQLException(
+                    "persistence.rlsEnabled is true, its default, and this database cannot hold the session "
+                            + "keys that row-level security reads. Use PostgreSQL, or set "
+                            + "persistence.rlsEnabled=false.",
+                    refusal);
+        }
+    }
+
+    /** Reading back is the check: H2's PostgreSQL mode has a {@code set_config} that stores nothing. */
+    private static boolean sessionKeysReadBack(Connection connection) throws SQLException {
+        try (PreparedStatement publish = connection.prepareStatement(PUBLISH_KEYS_SQL)) {
+            publish.execute();
+        }
+        try (PreparedStatement read = connection.prepareStatement(READ_KEYS_SQL);
+             ResultSet row = read.executeQuery()) {
+            return row.next() && PROBE_VALUE.equals(row.getString(1)) && PROBE_VALUE.equals(row.getString(2));
+        }
     }
 
     /**

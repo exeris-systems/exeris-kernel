@@ -23,6 +23,8 @@ import eu.exeris.kernel.spi.http.HttpVersion;
 import eu.exeris.kernel.spi.persistence.PersistenceConnection;
 import eu.exeris.kernel.spi.persistence.PersistenceStatement;
 import eu.exeris.kernel.spi.persistence.QueryResult;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +54,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("Community: Persistence bootstrap integration")
 class CommunityPersistenceBootstrapIntegrationTest {
+
+    private static final String RLS_KEY = "exeris.persistence.rlsEnabled";
+
+    private String previousRls;
+
+    /** H2 cannot hold the session keys that {@code persistence.rlsEnabled} publishes. */
+    @BeforeEach
+    void rlsOff() {
+        previousRls = System.setProperty(RLS_KEY, "false");
+    }
+
+    @AfterEach
+    void restoreRls() {
+        restoreProperty(RLS_KEY, previousRls);
+    }
 
     @Test
     @DisplayName("KernelBootstrap with persistence subsystem binds engine and executor, both executing SELECT 1")

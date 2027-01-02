@@ -35,6 +35,7 @@ final class KernelBootstrapRuntimeFixture implements EmbeddedKernelFixture {
 
     private static final String JDBC_URL_PROPERTY = "exeris.persistence.jdbcUrl";
     private static final String RUN_MIGRATIONS_PROPERTY = "exeris.persistence.runMigrations";
+    private static final String RLS_PROPERTY = "exeris.persistence.rlsEnabled";
     private static final long START_TIMEOUT_SECONDS = 30L;
     private static final long STOP_TIMEOUT_SECONDS = 15L;
 
@@ -135,7 +136,7 @@ final class KernelBootstrapRuntimeFixture implements EmbeddedKernelFixture {
      */
     private void bootAndAwaitStart() {
         SystemPropertySnapshot snapshot =
-                SystemPropertySnapshot.capture(JDBC_URL_PROPERTY, RUN_MIGRATIONS_PROPERTY);
+                SystemPropertySnapshot.capture(JDBC_URL_PROPERTY, RUN_MIGRATIONS_PROPERTY, RLS_PROPERTY);
         harness.bootAndAwait(
                 () -> runFixtureRuntime(snapshot),
                 "Kernel runtime fixture failed to start — are the providers for " + subsystems
@@ -146,6 +147,10 @@ final class KernelBootstrapRuntimeFixture implements EmbeddedKernelFixture {
         try {
             System.setProperty(JDBC_URL_PROPERTY, jdbcUrl);
             System.setProperty(RUN_MIGRATIONS_PROPERTY, Boolean.toString(runMigrations));
+            if (System.getProperty(RLS_PROPERTY) == null) {
+                // H2 cannot hold the session keys. A suite that tests row-level security sets the property.
+                System.setProperty(RLS_PROPERTY, "false");
+            }
 
             // The fixture owns the kernel's lifecycle and stops it from close(), so it is the embedding host
             // that owns the stop; a kernel hook would be a second owner of it, and would drain an unclosed

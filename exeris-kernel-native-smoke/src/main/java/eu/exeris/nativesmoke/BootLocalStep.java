@@ -82,6 +82,7 @@ import java.util.stream.Stream;
         System.setProperty("exeris.http.port", Integer.toString(httpPort));
         System.setProperty("exeris.persistence.jdbcUrl", "jdbc:h2:mem:smoke;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         System.setProperty("exeris.persistence.runMigrations", "true");
+        System.setProperty("exeris.persistence.rlsEnabled", "false");
         System.setProperty("exeris.storage.blob.provider", "blob-fs-community");
         System.setProperty("exeris.storage.blob.location", storageDir.toAbsolutePath().toString());
 
