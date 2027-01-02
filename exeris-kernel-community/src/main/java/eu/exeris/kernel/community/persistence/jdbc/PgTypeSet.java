@@ -44,6 +44,8 @@ final class PgTypeSet {
     private static final Set<String> RENDERED = Set.of(
             // Tier A — numeric
             "int2", "int4", "int8", "oid", "numeric", "float4", "float8",
+            // The same integers: pgjdbc names a generated column after its sequence, not its type.
+            "smallserial", "serial", "bigserial",
             // Tier A — boolean and character
             "bool", "text", "varchar", "bpchar",
             // Tier A — binary, identifier, structured

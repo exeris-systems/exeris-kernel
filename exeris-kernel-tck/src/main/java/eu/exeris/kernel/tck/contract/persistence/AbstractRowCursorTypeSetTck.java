@@ -382,6 +382,49 @@ public abstract class AbstractRowCursorTypeSetTck {
     }
 
     // =========================================================================
+    // Generated keys — integer columns that a driver may name after their sequence
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Generated keys")
+    class GeneratedKeys {
+
+        /**
+         * Groups the assertions on integer columns whose value the server generates.
+         */
+        GeneratedKeys() {
+            // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
+            super();
+        }
+
+        /**
+         * {@code serial} and {@code IDENTITY} are not types: the row description says {@code int2},
+         * {@code int4} or {@code int8}. A driver may still report {@code bigserial}, and it does so
+         * only for a column of a table, which no bare expression can show.
+         */
+        @Test
+        @DisplayName("a serial or identity column renders as the integer it is")
+        void generatedKeyRendersAsItsInteger() {
+            withPinnedConnection(conn -> {
+                conn.executeUpdate("DROP TABLE IF EXISTS tck_keys");
+                conn.executeUpdate("CREATE TEMPORARY TABLE tck_keys (small smallserial, regular serial, "
+                        + "big bigserial, ident bigint GENERATED ALWAYS AS IDENTITY, label text)");
+                conn.executeUpdate("INSERT INTO tck_keys (label) VALUES ('v')");
+                SoftAssertions softly = new SoftAssertions();
+                for (String column : new String[] {"small", "regular", "big", "ident"}) {
+                    softly.assertThatCode(() -> assertThat(renderOne(conn, column + " FROM tck_keys"))
+                                    .isEqualTo("1"))
+                            .as("getString of the generated column %s", column)
+                            .doesNotThrowAnyException();
+                }
+                softly.assertThat(renderOne(conn, "label FROM tck_keys")).isEqualTo("v");
+                softly.assertAll();
+                conn.executeUpdate("DROP TABLE tck_keys");
+            });
+        }
+    }
+
+    // =========================================================================
     // Mismatched typed accessors (ADR-080 §3)
     // =========================================================================
 
