@@ -38,7 +38,6 @@ import eu.exeris.kernel.spi.transport.TransportStats;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.channels.AsynchronousCloseException;
-import java.nio.channels.ClosedChannelException;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
@@ -1337,7 +1336,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         }
 
         try (LoanedBuffer slab = allocator.allocateCarrierSlab(0)) {
-            int read = stream.readPlainIngress(slab.segment(), (int) slab.capacity());
+            int read = NativeTcpStreamPlainSocketIo.readUnlessClosed(stream, slab.segment(), (int) slab.capacity());
             if (read > 0) {
                 if (stream.isClosed()) {
                     return;
@@ -1352,9 +1351,6 @@ public final class NativeTcpCarrier implements TransportEngine {
             if (read < 0) {
                 stream.markRemoteClosed();
             }
-        } catch (ClosedChannelException _) {
-            // A local close released the socket under this read, which says nothing about the peer.
-            stream.close();
         } catch (IOException e) {
             stream.markRemoteClosed();
             stream.close();

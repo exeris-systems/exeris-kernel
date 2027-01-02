@@ -81,6 +81,20 @@ final class NativeTcpStreamPlainSocketIo {
     }
 
     /**
+     * Reads plain ingress for the reactor, and reports nothing read when a local close released the
+     * socket under the call. That says nothing about the peer, whose end the lingering close observes.
+     */
+    /* default */ static int readUnlessClosed(NativeTcpStream stream, MemorySegment target, int maxBytes)
+            throws IOException {
+        try {
+            return stream.readPlainIngress(target, maxBytes);
+        } catch (ClosedChannelException _) {
+            stream.close();
+            return 0;
+        }
+    }
+
+    /**
      * Reads up to {@code maxBytes} into {@code target} via the core-socket
      * seam {@code recv} syscall. Returns the byte count on success, {@code -1}
      * on remote close (POSIX {@code recv} → 0), {@code 0} on retryable errno
