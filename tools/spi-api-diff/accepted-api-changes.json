@@ -424,5 +424,11 @@
     "since": "1.0",
     "adr": "ADR-012",
     "justification": "SPI javadoc, stable spi.persistence: the descriptor is unchanged, one precondition is added. While PersistenceConfig#rlsEnabled() is false, an engine refuses a SEPARATED_SCHEMA context with EX-PERS-5006 before it hands out a connection, whatever interceptors are registered, and connectionAffinity answers UNKNOWN for it. SHARED and DEDICATED opens are unchanged. MIGRATION.md carries the step for a deployment and for an engine author; AbstractSeparatedSchemaPreconditionTck asserts the rule. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
+    "signature": "eu.exeris.kernel.spi.persistence.PersistenceConfig#rlsEnabled()",
+    "since": "1.0",
+    "adr": "ADR-012",
+    "justification": "Community configuration default, no SPI or TCK descriptor changes: the community persistence subsystem builds PersistenceConfig with rlsEnabled true unless persistence.rlsEnabled says otherwise, where it was false. A booted kernel therefore registers RlsConnectionInterceptor and publishes both session keys by default, refuses a role that bypasses row-level security, and refuses at boot, with EX-PERS-5001, a database that cannot hold the keys, such as H2. A deployment without row-level security sets the key to false. Code that builds PersistenceConfig itself is unaffected."
   }
 ]
