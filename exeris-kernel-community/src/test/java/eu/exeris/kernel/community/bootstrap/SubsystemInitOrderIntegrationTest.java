@@ -530,7 +530,9 @@ class SubsystemInitOrderIntegrationTest {
             String prevUsername = System.getProperty("exeris.persistence.username");
             String prevPassword = System.getProperty("exeris.persistence.password");
             String prevMaxPool  = System.getProperty("exeris.persistence.maxPoolSize");
+            String prevRls = System.getProperty("exeris.persistence.rlsEnabled");
 
+            System.setProperty("exeris.persistence.rlsEnabled", "false");
             System.setProperty("exeris.persistence.jdbcUrl",
                     "jdbc:h2:mem:" + dbName + ";DB_CLOSE_DELAY=-1");
             System.setProperty("exeris.persistence.username", "sa");
@@ -549,6 +551,7 @@ class SubsystemInitOrderIntegrationTest {
                 restoreProperty("exeris.persistence.username", prevUsername);
                 restoreProperty("exeris.persistence.password", prevPassword);
                 restoreProperty("exeris.persistence.maxPoolSize", prevMaxPool);
+                restoreProperty("exeris.persistence.rlsEnabled", prevRls);
             }
 
             assertThat(allocatorBound.get())

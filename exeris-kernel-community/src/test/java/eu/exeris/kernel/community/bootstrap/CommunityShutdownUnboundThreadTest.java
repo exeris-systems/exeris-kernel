@@ -132,6 +132,7 @@ class CommunityShutdownUnboundThreadTest {
         published.put("exeris.websocket.port", Integer.toString(reservePort()));
         published.put("exeris.persistence.jdbcUrl", "jdbc:h2:mem:unbound-stop;MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         published.put("exeris.persistence.runMigrations", "true");
+        published.put("exeris.persistence.rlsEnabled", "false");
         Map<String, String> saved = new LinkedHashMap<>();
         published.forEach((key, value) -> {
             saved.put(key, System.getProperty(key));

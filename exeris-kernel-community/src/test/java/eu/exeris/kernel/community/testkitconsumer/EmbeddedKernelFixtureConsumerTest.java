@@ -79,6 +79,23 @@ class EmbeddedKernelFixtureConsumerTest {
         }
 
         @Test
+        @DisplayName("a suite that turns row-level security on is obeyed, and H2 is refused")
+        void rowLevelSecurityIsTheSuitesChoice() {
+            String key = "exeris.persistence.rlsEnabled";
+            String previous = System.setProperty(key, "true");
+            try (EmbeddedKernelFixture fixture = EmbeddedKernelFixtures.flowOnH2()) {
+                assertThatThrownBy(fixture::start).hasStackTraceContaining("persistence.rlsEnabled=false");
+                assertThat(System.getProperty(key)).isEqualTo("true");
+            } finally {
+                if (previous == null) {
+                    System.clearProperty(key);
+                } else {
+                    System.setProperty(key, previous);
+                }
+            }
+        }
+
+        @Test
         @DisplayName("flow boots against a database carrying the engine's own saga schema")
         void flowBootsWithSagaSchema() {
             try (EmbeddedKernelFixture fixture = EmbeddedKernelFixtures.flowOnH2()) {

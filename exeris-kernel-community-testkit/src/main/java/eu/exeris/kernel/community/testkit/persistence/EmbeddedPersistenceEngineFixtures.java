@@ -52,6 +52,10 @@ public final class EmbeddedPersistenceEngineFixtures {
     /**
      * A fixture against a JDBC URL the caller supplies — Postgres in a container, say.
      *
+     * <p>{@code persistence.rlsEnabled} is {@code false} unless the system property
+     * {@code exeris.persistence.rlsEnabled} is set when the fixture starts. Set it to {@code true} to test
+     * row-level security; the database must then have session settings, as PostgreSQL does.
+     *
      * @param jdbcUrl       the JDBC URL to boot against
      * @param runMigrations whether the engine should apply its own DDL. Pass {@code false} only when
      *                      the schema is already installed; the engine defaults to <em>not</em>

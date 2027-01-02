@@ -177,7 +177,7 @@ Exeris supports three levels of physical isolation, resolved transparently throu
 
 **`SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`.** `search_path` is set by
 `RlsConnectionInterceptor`, which the `persistence` subsystem registers only under that key (default
-`false`). The strategy arrives with each `StorageContext`, so the Community engine checks the
+`true`). The strategy arrives with each `StorageContext`, so the Community engine checks the
 precondition when a connection is opened, not at boot: under this strategy it refuses with
 `EX-PERS-5006` when the key is `false`, whatever interceptors were registered by hand, and when the
 key is `true` with no `ConnectionInterceptor` registered. The refusal comes before any pool is touched
@@ -186,6 +186,14 @@ key or a registered interceptor. The request
 session's contextless acquire is refused the same way under an ambient `SEPARATED_SCHEMA` context. An
 engine built directly, outside the subsystem, registers `RlsConnectionInterceptor` itself. The refusal
 with the key `false` is an SPI obligation of every engine (`AbstractSeparatedSchemaPreconditionTck`).
+
+**`persistence.rlsEnabled` is `true` unless it is set.** Before the Community engine registers
+`RlsConnectionInterceptor` it writes both session keys and reads them back, once, on the shared pool. A
+database that fails this is refused at boot with `EX-PERS-5001`, and the cause names the key. H2 fails it:
+its PostgreSQL mode accepts `set_config` and stores nothing. Set the key to `false` for such a database;
+the testkit fixtures do so unless the system property is set. A dedicated datasource is not checked. With
+the key `true`, each connection acquisition runs one `set_config` statement and one `SET` or `RESET
+search_path`; their cost has not been measured.
 
 The Mechanism column is what each strategy adds, not all it issues. **Every strategy publishes both
 `exeris.tenant_id` and `exeris.shared_scope` on connection acquisition**, in one `set_config` statement,

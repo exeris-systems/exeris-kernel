@@ -407,9 +407,11 @@ final class CommunityPersistenceEngine
      *
      * <p>Registering the row-level-security interceptor probes the role behind the shared pool
      * first, and refuses with {@code EX-PERS-5009} when it bypasses row-level security unless
-     * {@code persistence.rlsAllowBypassRole} is set. Migrations and pool warm-up have already run
-     * as that role by then; the kernel's own tables carry no policy. A direct caller owns the
-     * engine and closes it after a refusal; the bootstrap path closes it itself.
+     * {@code persistence.rlsAllowBypassRole} is set. With {@code persistence.rlsEnabled} it also
+     * refuses, with {@code EX-PERS-5001}, a database that cannot hold the session keys. Migrations
+     * and pool warm-up have already run as that role by then; the kernel's own tables carry no
+     * policy. A direct caller owns the engine and closes it after a refusal; the bootstrap path
+     * closes it itself.
      */
     @Override
     public void registerInterceptor(ConnectionInterceptor interceptor) {
@@ -438,6 +440,10 @@ final class CommunityPersistenceEngine
         ensureOpenUnderLock();
         // Taken from the pool directly: this must not count as the first connection, which would make
         // the interceptor registration that follows illegal.
+        if (config.rlsEnabled()) {
+            RlsRoleCheck.requireSessionKeys(
+                    sharedPool, CommunityPersistenceConstants.PROVIDER_ID, config.connectionUrl());
+        }
         RlsRoleCheck.verifyPool(
                 sharedPool, allowBypassRole, CommunityPersistenceConstants.PROVIDER_ID, config.connectionUrl());
     }

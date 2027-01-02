@@ -52,6 +52,7 @@ import java.util.UUID;
         System.setProperty("exeris.persistence.username", username);
         System.setProperty("exeris.persistence.password", password);
         System.setProperty("exeris.persistence.runMigrations", "true");
+        System.setProperty("exeris.persistence.rlsEnabled", "false");
         System.setProperty("exeris.graph.backendType", backend);
 
         if (BACKEND_NEO4J.equals(backend)) {

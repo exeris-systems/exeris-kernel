@@ -41,10 +41,11 @@ import java.util.function.UnaryOperator;
  * registers a watch callback that would perform the same resolution — but Community's
  * {@link ConfigProvider#watch} is a no-op that never invokes it, so only Enterprise's
  * live-file-watching override (ADR-035) ever calls back into it — and, when
- * {@code persistence.rlsEnabled} is set, installs {@link RlsConnectionInterceptor} on every
- * connection the engine hands out. Installing that interceptor refuses a database role that
- * bypasses row-level security ({@code EX-PERS-5009}) unless {@code persistence.rlsAllowBypassRole}
- * is set.
+ * {@code persistence.rlsEnabled} is {@code true}, its default, installs
+ * {@link RlsConnectionInterceptor} on every connection the engine hands out. Installing that
+ * interceptor refuses a database that cannot hold the session keys ({@code EX-PERS-5001}), and a
+ * role that bypasses row-level security ({@code EX-PERS-5009}) unless
+ * {@code persistence.rlsAllowBypassRole} is set.
  *
  * <p>{@code start()} installs an off-request-thread {@link JfrEventCommitter} so admission and
  * connection-acquire JFR events commit on a platform thread rather than the virtual thread serving
