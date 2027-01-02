@@ -1,13 +1,13 @@
 [ {
-  "class" : "java.util.ArrayList$Itr",
+  "class" : "java.util.ArrayList",
   "kind" : "jdk",
   "category" : "third_party",
-  "count" : 10,
-  "events" : 10,
-  "samples" : 5,
-  "sample_weight_bytes" : 610000,
-  "tlab_refills" : 5,
-  "tlab_bytes" : 674320,
+  "count" : 37,
+  "events" : 37,
+  "samples" : 6,
+  "sample_weight_bytes" : 321952,
+  "tlab_refills" : 31,
+  "tlab_bytes" : 1635112,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -15,66 +15,46 @@
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 10,
+    "jdk" : 37,
+    "other" : 0
+  }
+}, {
+  "class" : "java.util.HashMap",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 28,
+  "events" : 28,
+  "samples" : 13,
+  "sample_weight_bytes" : 696872,
+  "tlab_refills" : 15,
+  "tlab_bytes" : 813360,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 28,
     "other" : 0
   }
 }, {
   "class" : "[Ljava.lang.Object;",
   "kind" : "array",
   "category" : "third_party",
-  "count" : 9,
-  "events" : 9,
-  "samples" : 4,
-  "sample_weight_bytes" : 475480,
-  "tlab_refills" : 5,
-  "tlab_bytes" : 674448,
+  "count" : 25,
+  "events" : 25,
+  "samples" : 3,
+  "sample_weight_bytes" : 160840,
+  "tlab_refills" : 22,
+  "tlab_bytes" : 1192576,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
     "exeris" : 0,
     "loom" : 0,
     "panama" : 0,
-    "array" : 9,
-    "jdk" : 0,
-    "other" : 0
-  }
-}, {
-  "class" : "[Ljava.util.HashMap$Node;",
-  "kind" : "array",
-  "category" : "third_party",
-  "count" : 8,
-  "events" : 8,
-  "samples" : 4,
-  "sample_weight_bytes" : 537048,
-  "tlab_refills" : 4,
-  "tlab_bytes" : 539904,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 8,
-    "jdk" : 0,
-    "other" : 0
-  }
-}, {
-  "class" : "[J",
-  "kind" : "array",
-  "category" : "third_party",
-  "count" : 8,
-  "events" : 8,
-  "samples" : 4,
-  "sample_weight_bytes" : 537224,
-  "tlab_refills" : 4,
-  "tlab_bytes" : 477776,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 8,
+    "array" : 25,
     "jdk" : 0,
     "other" : 0
   }
@@ -82,12 +62,92 @@
   "class" : "org.h2.mvstore.db.ValueDataType",
   "kind" : "other",
   "category" : "third_party",
-  "count" : 7,
-  "events" : 7,
+  "count" : 21,
+  "events" : 21,
+  "samples" : 2,
+  "sample_weight_bytes" : 107200,
+  "tlab_refills" : 19,
+  "tlab_bytes" : 1030104,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 21
+  }
+}, {
+  "class" : "java.util.HashSet",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 16,
+  "events" : 16,
+  "samples" : 8,
+  "sample_weight_bytes" : 429056,
+  "tlab_refills" : 8,
+  "tlab_bytes" : 433472,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 16,
+    "other" : 0
+  }
+}, {
+  "class" : "java.lang.Object",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 16,
+  "events" : 16,
+  "samples" : 8,
+  "sample_weight_bytes" : 428864,
+  "tlab_refills" : 8,
+  "tlab_bytes" : 418520,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 16,
+    "other" : 0
+  }
+}, {
+  "class" : "java.util.concurrent.CopyOnWriteArrayList",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 6,
+  "events" : 6,
   "samples" : 3,
-  "sample_weight_bytes" : 280600,
+  "sample_weight_bytes" : 133272,
+  "tlab_refills" : 3,
+  "tlab_bytes" : 162576,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 6,
+    "other" : 0
+  }
+}, {
+  "class" : "org.h2.result.LocalResult",
+  "kind" : "other",
+  "category" : "third_party",
+  "count" : 6,
+  "events" : 6,
+  "samples" : 2,
+  "sample_weight_bytes" : 92176,
   "tlab_refills" : 4,
-  "tlab_bytes" : 539552,
+  "tlab_bytes" : 217216,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -96,18 +156,18 @@
     "panama" : 0,
     "array" : 0,
     "jdk" : 0,
-    "other" : 7
+    "other" : 6
   }
 }, {
-  "class" : "java.util.HashMap",
-  "kind" : "jdk",
+  "class" : "org.h2.mvstore.db.RowDataType",
+  "kind" : "other",
   "category" : "third_party",
   "count" : 6,
   "events" : 6,
-  "samples" : 3,
-  "sample_weight_bytes" : 402768,
-  "tlab_refills" : 3,
-  "tlab_bytes" : 343352,
+  "samples" : 2,
+  "sample_weight_bytes" : 107216,
+  "tlab_refills" : 4,
+  "tlab_bytes" : 216832,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -115,19 +175,39 @@
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 6,
-    "other" : 0
+    "jdk" : 0,
+    "other" : 6
   }
 }, {
-  "class" : "java.util.HashMap$KeyIterator",
-  "kind" : "jdk",
+  "class" : "org.h2.table.PlanItem",
+  "kind" : "other",
   "category" : "third_party",
   "count" : 6,
   "events" : 6,
-  "samples" : 3,
-  "sample_weight_bytes" : 402760,
+  "samples" : 2,
+  "sample_weight_bytes" : 107456,
+  "tlab_refills" : 4,
+  "tlab_bytes" : 216864,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 6
+  }
+}, {
+  "class" : "java.util.BitSet",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 5,
+  "events" : 5,
+  "samples" : 2,
+  "sample_weight_bytes" : 107248,
   "tlab_refills" : 3,
-  "tlab_bytes" : 343624,
+  "tlab_bytes" : 162576,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -135,19 +215,19 @@
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 6,
+    "jdk" : 5,
     "other" : 0
   }
 }, {
-  "class" : "java.util.HashMap$Node",
+  "class" : "java.util.ArrayList$Itr",
   "kind" : "jdk",
   "category" : "third_party",
-  "count" : 4,
-  "events" : 4,
-  "samples" : 2,
-  "sample_weight_bytes" : 268624,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269744,
+  "count" : 5,
+  "events" : 5,
+  "samples" : 1,
+  "sample_weight_bytes" : 53584,
+  "tlab_refills" : 4,
+  "tlab_bytes" : 216768,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -155,59 +235,39 @@
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 4,
+    "jdk" : 5,
     "other" : 0
   }
 }, {
-  "class" : "java.util.ArrayList",
-  "kind" : "jdk",
-  "category" : "third_party",
-  "count" : 4,
-  "events" : 4,
-  "samples" : 2,
-  "sample_weight_bytes" : 268584,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269728,
+  "class" : "eu.exeris.kernel.community.persistence.CommunityPersistenceEngine$$Lambda.0x000000007462ea58",
+  "kind" : "exeris",
+  "category" : "production",
+  "count" : 5,
+  "events" : 5,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 5,
+  "tlab_bytes" : 270920,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
-    "exeris" : 0,
+    "exeris" : 5,
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 4,
-    "other" : 0
-  }
-}, {
-  "class" : "[I",
-  "kind" : "array",
-  "category" : "third_party",
-  "count" : 4,
-  "events" : 4,
-  "samples" : 2,
-  "sample_weight_bytes" : 268560,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269696,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 4,
     "jdk" : 0,
     "other" : 0
   }
 }, {
-  "class" : "org.h2.command.query.Select",
+  "class" : "org.h2.mvstore.tx.Transaction",
   "kind" : "other",
   "category" : "third_party",
   "count" : 4,
   "events" : 4,
   "samples" : 2,
-  "sample_weight_bytes" : 268152,
+  "sample_weight_bytes" : 107024,
   "tlab_refills" : 2,
-  "tlab_bytes" : 270416,
+  "tlab_bytes" : 108576,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -219,24 +279,84 @@
     "other" : 4
   }
 }, {
-  "class" : "eu.exeris.kernel.community.persistence.jdbc.JdbcQueryResult$StatementOwner",
-  "kind" : "exeris",
-  "category" : "production",
+  "class" : "[I",
+  "kind" : "array",
+  "category" : "third_party",
   "count" : 4,
   "events" : 4,
-  "samples" : 2,
-  "sample_weight_bytes" : 269232,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269712,
+  "samples" : 1,
+  "sample_weight_bytes" : 53640,
+  "tlab_refills" : 3,
+  "tlab_bytes" : 162528,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
-    "exeris" : 4,
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 4,
+    "jdk" : 0,
+    "other" : 0
+  }
+}, {
+  "class" : "org.h2.command.Parser",
+  "kind" : "other",
+  "category" : "third_party",
+  "count" : 4,
+  "events" : 4,
+  "samples" : 2,
+  "sample_weight_bytes" : 107024,
+  "tlab_refills" : 2,
+  "tlab_bytes" : 108624,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
     "jdk" : 0,
+    "other" : 4
+  }
+}, {
+  "class" : "java.util.HashMap$Node",
+  "kind" : "jdk",
+  "category" : "third_party",
+  "count" : 4,
+  "events" : 4,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 4,
+  "tlab_bytes" : 216800,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 4,
     "other" : 0
+  }
+}, {
+  "class" : "org.h2.index.DualIndex",
+  "kind" : "other",
+  "category" : "third_party",
+  "count" : 4,
+  "events" : 4,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 4,
+  "tlab_bytes" : 217152,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 4
   }
 }, {
   "class" : "org.h2.index.IndexCursor",
@@ -244,10 +364,10 @@
   "category" : "third_party",
   "count" : 3,
   "events" : 3,
-  "samples" : 1,
-  "sample_weight_bytes" : 134256,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269888,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 3,
+  "tlab_bytes" : 145392,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -259,235 +379,15 @@
     "other" : 3
   }
 }, {
-  "class" : "java.util.BitSet",
-  "kind" : "jdk",
-  "category" : "third_party",
-  "count" : 3,
-  "events" : 3,
-  "samples" : 1,
-  "sample_weight_bytes" : 134288,
-  "tlab_refills" : 2,
-  "tlab_bytes" : 269728,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 3,
-    "other" : 0
-  }
-}, {
-  "class" : "java.lang.Object",
-  "kind" : "jdk",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134352,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134848,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 2,
-    "other" : 0
-  }
-}, {
-  "class" : "eu.exeris.kernel.community.persistence.CommunityPersistenceEngine$$Lambda.0x000000008d634230",
-  "kind" : "exeris",
-  "category" : "production",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134264,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134856,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 2,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 0
-  }
-}, {
-  "class" : "org.h2.command.query.Select$LazyResultQueryFlat",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134272,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134928,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.mvstore.tx.Transaction",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134184,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134960,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.mvstore.tx.VersionedBitSet",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134288,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134864,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.command.Parser",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134272,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134984,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "java.util.HashMap$KeySet",
-  "kind" : "jdk",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134408,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134856,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 2,
-    "other" : 0
-  }
-}, {
-  "class" : "org.h2.jdbc.JdbcStatement",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134232,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134944,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "java.util.HashMap$ValueIterator",
-  "kind" : "jdk",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134248,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134880,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 2,
-    "other" : 0
-  }
-}, {
-  "class" : "org.h2.table.PlanItem",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134384,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134888,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "[Lorg.h2.value.TypeInfo;",
+  "class" : "[Lorg.h2.table.TableFilter;",
   "kind" : "array",
   "category" : "third_party",
   "count" : 2,
   "events" : 2,
   "samples" : 1,
-  "sample_weight_bytes" : 134312,
+  "sample_weight_bytes" : 53608,
   "tlab_refills" : 1,
-  "tlab_bytes" : 134848,
+  "tlab_bytes" : 54184,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -499,15 +399,75 @@
     "other" : 0
   }
 }, {
-  "class" : "org.h2.expression.ExpressionVisitor",
+  "class" : "[Ljava.util.HashMap$Node;",
+  "kind" : "array",
+  "category" : "third_party",
+  "count" : 2,
+  "events" : 2,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 2,
+  "tlab_bytes" : 108608,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 2,
+    "jdk" : 0,
+    "other" : 0
+  }
+}, {
+  "class" : "eu.exeris.kernel.core.persistence.ConnectionHoldEvent",
+  "kind" : "exeris",
+  "category" : "production",
+  "count" : 2,
+  "events" : 2,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 2,
+  "tlab_bytes" : 108432,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 2,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 0
+  }
+}, {
+  "class" : "org.h2.command.query.Select",
   "kind" : "other",
   "category" : "third_party",
   "count" : 2,
   "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134224,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134896,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 2,
+  "tlab_bytes" : 109072,
+  "outside_tlab" : 0,
+  "outside_tlab_bytes" : 0,
+  "by_kind" : {
+    "exeris" : 0,
+    "loom" : 0,
+    "panama" : 0,
+    "array" : 0,
+    "jdk" : 0,
+    "other" : 2
+  }
+}, {
+  "class" : "org.h2.command.Tokenizer",
+  "kind" : "other",
+  "category" : "third_party",
+  "count" : 2,
+  "events" : 2,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
+  "tlab_refills" : 2,
+  "tlab_bytes" : 108384,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -522,12 +482,12 @@
   "class" : "org.h2.result.RowFactory$DefaultRowFactory",
   "kind" : "other",
   "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134288,
+  "count" : 1,
+  "events" : 1,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
   "tlab_refills" : 1,
-  "tlab_bytes" : 134880,
+  "tlab_bytes" : 54208,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -536,138 +496,18 @@
     "panama" : 0,
     "array" : 0,
     "jdk" : 0,
-    "other" : 2
+    "other" : 1
   }
 }, {
-  "class" : "org.h2.table.Plan$$Lambda.0x000000008d624d20",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134296,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134864,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.table.DualTable",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134144,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134992,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.command.Token$IntegerToken",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134392,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 73344,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.jdbc.JdbcResultSet",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134176,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134944,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "org.h2.engine.SessionLocal$Savepoint",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134384,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134856,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 2
-  }
-}, {
-  "class" : "eu.exeris.kernel.community.persistence.jdbc.JdbcQueryResult",
-  "kind" : "exeris",
-  "category" : "production",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134240,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134880,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 2,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 0
-  }
-}, {
-  "class" : "java.util.HashSet",
+  "class" : "java.util.HashMap$KeyIterator",
   "kind" : "jdk",
   "category" : "third_party",
-  "count" : 2,
-  "events" : 2,
-  "samples" : 1,
-  "sample_weight_bytes" : 134280,
+  "count" : 1,
+  "events" : 1,
+  "samples" : 0,
+  "sample_weight_bytes" : 0,
   "tlab_refills" : 1,
-  "tlab_bytes" : 134856,
+  "tlab_bytes" : 54208,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
@@ -675,11 +515,11 @@
     "loom" : 0,
     "panama" : 0,
     "array" : 0,
-    "jdk" : 2,
+    "jdk" : 1,
     "other" : 0
   }
 }, {
-  "class" : "org.h2.table.TableFilter",
+  "class" : "org.h2.command.query.Query$OffsetFetch",
   "kind" : "other",
   "category" : "third_party",
   "count" : 1,
@@ -687,47 +527,7 @@
   "samples" : 0,
   "sample_weight_bytes" : 0,
   "tlab_refills" : 1,
-  "tlab_bytes" : 135032,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 1
-  }
-}, {
-  "class" : "org.h2.command.query.AllColumnsForPlan",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 1,
-  "events" : 1,
-  "samples" : 0,
-  "sample_weight_bytes" : 0,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134864,
-  "outside_tlab" : 0,
-  "outside_tlab_bytes" : 0,
-  "by_kind" : {
-    "exeris" : 0,
-    "loom" : 0,
-    "panama" : 0,
-    "array" : 0,
-    "jdk" : 0,
-    "other" : 1
-  }
-}, {
-  "class" : "org.h2.index.IndexType",
-  "kind" : "other",
-  "category" : "third_party",
-  "count" : 1,
-  "events" : 1,
-  "samples" : 0,
-  "sample_weight_bytes" : 0,
-  "tlab_refills" : 1,
-  "tlab_bytes" : 134864,
+  "tlab_bytes" : 54192,
   "outside_tlab" : 0,
   "outside_tlab_bytes" : 0,
   "by_kind" : {
