@@ -69,7 +69,8 @@ never on a request path.
   `SubsystemOrchestrator.FailurePolicy`, set through the `KernelBootstrap` builder:
     - *FAIL_FAST* (the default) → any `initialize()` or `start()` failure aborts the boot.
     - *DEGRADE* → a failing subsystem that is outside `FOUNDATION` **and** reports `isOptional() == true` is
-      dropped together with its transitive dependents; every other failure still aborts. No Community
+      dropped together with its transitive dependents, and each of them that was initialized is stopped at
+      once, dependents first; every other failure still aborts. No Community
       subsystem declares itself optional, so on the Community tier alone `DEGRADE` boots exactly like
       `FAIL_FAST`.
     - What counts as a failure: a `SubsystemException`, any other `RuntimeException`, and any `Error` other
@@ -95,8 +96,10 @@ never on a request path.
     a platform boot thread, such as `main`, is not interruptible. On a virtual thread the interrupt closes the socket.
 
 - **Ordered Shutdown**  
-  `shutdown()` calls `stop()` in reverse topological order, and only on subsystems whose `isRunning()`
-  reports `true`. The orchestrator imposes no deadline of its own: each `stop()` does whatever its
+  `shutdown()` calls `stop()` in reverse topological order, on each subsystem whose `isRunning()` reports
+  `true` and on each that was initialized and whose `start()` was never called or threw. A boot that fails
+  or is stopped half-way therefore releases what `initialize()` acquired. An `initialize()` that throws
+  releases its own resources: `stop()` is not called for it. The orchestrator imposes no deadline of its own: each `stop()` does whatever its
   subsystem does, and one that throws anything other than a `VirtualMachineError` is logged at `WARNING`
   and skipped. The transport subsystem's `stop()` is the one that drains: `NativeTcpCarrier.stop()` closes ingress, keeps the reactors serving
   while it waits, under one 60-second hard deadline, for streams in service to finish, queued writes to
@@ -183,12 +186,17 @@ stateDiagram-v2
     INITIALIZED --> RUNNING    : start() returned
     INITIALIZED --> FAILED     : start() threw (EX-BOOT-0002)
 
+    INITIALIZED --> STOPPED    : shutdown() before start() — stop() returned
+    INITIALIZED --> DROPPED    : DEGRADE: a dependency was dropped
+    REGISTERED --> DROPPED     : DEGRADE: a dependency was dropped
+
     RUNNING --> STOPPED        : shutdown() — stop() returned\n(only if isRunning())
     RUNNING --> DEGRADED       : Health watcher: dependency lost\n(post-boot, reversible)
     DEGRADED --> RUNNING       : Health watcher: dependency recovered
     DEGRADED --> STOPPED       : shutdown() — stop() returned
 
     STOPPED --> [*]
+    DROPPED --> [*]
 
     note right of FAILED
         Mandatory failure: kernel FAILED,
@@ -196,6 +204,7 @@ stateDiagram-v2
         boot() throws. The kernel never exits the JVM.
         DEGRADE + optional: subsystem and its
         transitive dependents leave the boot order.
+        Shutdown stops it and leaves the state FAILED.
     end note
 
     note right of DEGRADED
@@ -233,10 +242,10 @@ sequenceDiagram
     Note over KB,ORC: one caller wins a compare-and-set and runs the stop, and every other caller waits for it
     ORC->>ORC: markKernelState(SHUTTING_DOWN) — readiness 503
     loop each subsystem, last initialized first
-        alt isRunning() == true
+        alt isRunning() == true, or initialized and never started
             ORC->>SUB: stop()
             SUB-->>ORC: returned — SubsystemStopped JFR, state STOPPED
-        else isRunning() == false
+        else started and isRunning() == false
             Note over ORC,SUB: skipped — stop() is never called
         end
     end
@@ -360,7 +369,9 @@ Bootstrap decides whether the Kernel comes up:
 - **FAIL_FAST** → the default, and the policy the `FailurePolicy` Javadoc recommends for production.
 - **DEGRADE** → recommended there for dev and canary environments. It only ever saves an optional,
   non-`FOUNDATION` subsystem, and the cost is silent: the dropped subsystem takes every transitive dependent
-  out of the boot with it.
+  out of the boot with it. A subsystem dropped because a `start()` failed keeps its `providerBindings()`: the
+  kernel's scope is open by then and cannot be narrowed. Code that reads such a provider gets an instance
+  that has been stopped.
 
 A dependency cycle is fatal under either policy.
 
@@ -478,7 +489,7 @@ public class PersistenceSubsystem implements Subsystem {
 
     @Override
     public boolean isRunning() {
-        return running;   // the default is false, and then stop() is never called
+        return running;   // the default is false, and then a started subsystem is never stopped
     }
 }
 ```
@@ -513,7 +524,7 @@ for (Subsystem subsystem : ready) {
 ```
 
 **Failure semantics.** `doStart` routes a failure through the failure policy. Under `DEGRADE`, an optional
-subsystem is removed with its dependents and the round continues. Otherwise the orchestrator marks the kernel
+subsystem is removed with its dependents, each is stopped, and the round continues. Otherwise the orchestrator marks the kernel
 `FAILED` and throws `BootstrapException` naming the subsystem, with its `SubsystemException` as cause, at once:
 the rest of the round is not started, so no socket-binding subsystem comes up on a boot already known to have
 failed. A round in which no pending subsystem has its dependencies started throws `BootstrapException`
@@ -584,7 +595,9 @@ its streams (60 s).
 - **Readiness** — `READY` only when the kernel has transitioned to `STARTED` and every required subsystem is `RUNNING`. Returns `STARTING` while the Boot DAG is in progress, while a required subsystem is still initializing, and during `SHUTTING_DOWN`. Returns `DEGRADED` (not ready) when a **required** subsystem has gone `DEGRADED` — live but impaired after boot, e.g. its broker died — so the load balancer drains the instance; a still-initializing required subsystem outranks `DEGRADED` for the status label. A **degraded optional** subsystem never sheds readiness. Returns `FAILED` after `FAILED` state.
 - **Liveness** — `UP` after the kernel has transitioned to `INITIALIZED`. Returns `STARTING` before that point. Returns `DOWN` only after `FAILED` state. A `DEGRADED` subsystem never affects liveness — the process stays alive so it can recover (`DEGRADED → RUNNING` is reversible).
 
-A subsystem is required when it is in `FOUNDATION` or reports `isOptional() == false`.
+A subsystem is required when it is in `FOUNDATION` or reports `isOptional() == false`. One that was dropped
+under `DEGRADE` because a dependency was is `DROPPED` and no longer required, so the kernel becomes `READY`
+without it.
 
 ### `HealthEndpointHandler` (Community)
 

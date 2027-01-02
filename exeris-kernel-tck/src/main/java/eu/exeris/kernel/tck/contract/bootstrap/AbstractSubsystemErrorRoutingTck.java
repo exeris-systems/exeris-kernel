@@ -113,7 +113,7 @@ public abstract class AbstractSubsystemErrorRoutingTck {
         assertThat(deadline.rawArgs()).containsExactly("probe", INIT_DEADLINE.toMillis());
         assertThat(kernelMainRan).isFalse();
         assertThat(base.stopCount()).isEqualTo(1);
-        assertThat(probe.stopCount()).isZero();
+        assertThat(probe.stopCount()).as("initialize() returned, so what it acquired is released").isEqualTo(1);
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }
 
@@ -140,7 +140,7 @@ public abstract class AbstractSubsystemErrorRoutingTck {
                 .isLessThan(Duration.ofSeconds(3));
         assertThat(kernelMainSawInterrupt).as("the deadline's interrupt never reaches application code").isFalse();
         assertThat(base.startCount()).isEqualTo(1);
-        assertThat(probe.stopCount()).isZero();
+        assertThat(probe.stopCount()).as("initialize() returned, so what it acquired is released").isEqualTo(1);
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }
 
@@ -159,7 +159,7 @@ public abstract class AbstractSubsystemErrorRoutingTck {
         assertThat(kernelMainRan).isTrue();
         assertThat(base.startCount()).isEqualTo(1);
         assertThat(base.stopCount()).isEqualTo(1);
-        assertThat(probe.stopCount()).isZero();
+        assertThat(probe.stopCount()).as("stopped only if initialize() returned").isEqualTo(phase == ThrowPhase.START ? 1 : 0);
     }
 
     @ParameterizedTest(name = "{0} in {1}")
@@ -177,7 +177,7 @@ public abstract class AbstractSubsystemErrorRoutingTck {
         assertThat(rootCause(thrown)).isSameAs(error);
         assertThat(kernelMainRan).isFalse();
         assertThat(base.stopCount()).isEqualTo(1);
-        assertThat(probe.stopCount()).isZero();
+        assertThat(probe.stopCount()).as("stopped only if initialize() returned").isEqualTo(phase == ThrowPhase.START ? 1 : 0);
     }
 
     @ParameterizedTest(name = "{0} in {1}")
@@ -195,7 +195,7 @@ public abstract class AbstractSubsystemErrorRoutingTck {
         assertThat(rootCause(thrown)).isSameAs(error);
         assertThat(kernelMainRan).isFalse();
         assertThat(base.stopCount()).isEqualTo(1);
-        assertThat(probe.stopCount()).isZero();
+        assertThat(probe.stopCount()).as("stopped only if initialize() returned").isEqualTo(phase == ThrowPhase.START ? 1 : 0);
     }
 
     @ParameterizedTest(name = "VirtualMachineError in {0}")

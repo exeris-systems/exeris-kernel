@@ -4,6 +4,7 @@
  */
 package eu.exeris.kernel.core.bootstrap;
 
+import eu.exeris.kernel.core.bootstrap.health.KernelHealthMonitor;
 import eu.exeris.kernel.spi.bootstrap.BootstrapPhase;
 import eu.exeris.kernel.spi.bootstrap.BootstrapSelector;
 import eu.exeris.kernel.spi.bootstrap.Subsystem;
@@ -22,6 +23,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Core binding for {@link AbstractFailurePolicyTck}. */
 @DisplayName("Core: FailurePolicy TCK")
@@ -37,7 +39,7 @@ class CoreFailurePolicyTckTest extends AbstractFailurePolicyTck {
 	}
 
 	@Test
-	@DisplayName("DEGRADE removes optional start failure from active snapshots and shutdown skips it")
+	@DisplayName("DEGRADE removes an optional start failure from active snapshots and stops it at once")
 	void degradeRemovesOptionalStartFailureFromActiveSnapshots() throws Exception {
 		AtomicInteger healthyStops = new AtomicInteger();
 		AtomicInteger failedStops = new AtomicInteger();
@@ -57,11 +59,50 @@ class CoreFailurePolicyTckTest extends AbstractFailurePolicyTck {
 		assertThat(orchestrator.subsystems())
 				.extracting(Subsystem::name)
 				.containsExactly("memory", "http");
+		assertThat(failedStops).as("stopped when it was dropped").hasValue(1);
 
 		orchestrator.shutdown();
 
 		assertThat(healthyStops).hasValue(1);
-		assertThat(failedStops).hasValue(0);
+		assertThat(failedStops).as("not stopped again").hasValue(1);
+	}
+
+	@Test
+	@DisplayName("DEGRADE: a dropped dependent is reported as DROPPED and does not hold readiness back")
+	void droppedDependentDoesNotHoldReadinessBack() throws Exception {
+		FailurePolicySubsystemProvider.subsystems = List.of(
+				stub("memory", BootstrapPhase.FOUNDATION, false, false, List.of()),
+				stub("events", BootstrapPhase.SERVICES, true, true, List.of("memory")),
+				stub("flow", BootstrapPhase.RUNTIME, false, false, List.of("events"))
+		);
+		SubsystemOrchestrator orchestrator = newOrchestrator(SubsystemOrchestrator.FailurePolicy.DEGRADE);
+
+		orchestrator.initialize(minimalConfig());
+		orchestrator.start(minimalConfig());
+
+		KernelHealthMonitor health = orchestrator.healthMonitor();
+		assertThat(health.stateOf("events")).isEqualTo(KernelHealthMonitor.SubsystemState.FAILED);
+		assertThat(String.valueOf(health.stateOf("flow"))).isEqualTo("DROPPED");
+		assertThat(health.readiness().status()).isEqualTo("READY");
+		orchestrator.shutdown();
+	}
+
+	@Test
+	@DisplayName("a mandatory start failure stays FAILED after the shutdown that stops it")
+	void failedSubsystemStaysFailedAfterShutdown() throws Exception {
+		AtomicInteger stops = new AtomicInteger();
+		FailurePolicySubsystemProvider.subsystems = List.of(
+				stub("events", BootstrapPhase.SERVICES, false, true, List.of(), stops));
+		SubsystemOrchestrator orchestrator = newOrchestrator(SubsystemOrchestrator.FailurePolicy.FAIL_FAST);
+		orchestrator.initialize(minimalConfig());
+
+		assertThatThrownBy(() -> orchestrator.start(minimalConfig()))
+				.isInstanceOf(SubsystemOrchestrator.BootstrapException.class);
+		orchestrator.shutdown();
+
+		assertThat(stops).hasValue(1);
+		assertThat(orchestrator.healthMonitor().stateOf("events"))
+				.isEqualTo(KernelHealthMonitor.SubsystemState.FAILED);
 	}
 
 	@Override

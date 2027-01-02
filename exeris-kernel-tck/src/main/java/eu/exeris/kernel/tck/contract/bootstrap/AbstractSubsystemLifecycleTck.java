@@ -193,6 +193,18 @@ public abstract class AbstractSubsystemLifecycleTck {
         }
 
         @Test
+        @DisplayName("stop() after initialize() without start() does not throw")
+        void stopWithoutStartDoesNotThrow() {
+            withLifecycleContext(subsystem::initialize);
+            // A boot that fails stops what it initialized, whether or not it was started.
+            assertThatCode(() -> withLifecycleContext(subsystem::stop))
+                    .doesNotThrowAnyException();
+            assertThat(subsystem.isRunning())
+                    .as("Subsystem.isRunning() MUST return false after stop()")
+                    .isFalse();
+        }
+
+        @Test
         @DisplayName("stop() after stop() is idempotent — does not throw")
         void doubleStopIsIdempotent() {
             withLifecycleContext(subsystem::initialize);

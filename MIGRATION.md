@@ -161,6 +161,18 @@ remove any attempt limit on `ANY_VERSION`.
 
 ---
 
+## 0.13.x → 1.0 — `Subsystem.stop()` may be called without `start()`
+
+This is the step for a `Subsystem` of your own.
+
+1. Make `stop()` work after `initialize()` alone. The kernel now calls it when the boot fails or is stopped
+   before the subsystem was started, when its `start()` threw, and when `DEGRADE` drops it. Until now it
+   called `stop()` only while `isRunning()` reported `true`.
+2. Release in `initialize()` whatever it has acquired before it throws. `stop()` is not called for it.
+3. `KernelHealthMonitor.SubsystemState` has a new constant, `DROPPED`. Add it to an exhaustive `switch`.
+
+---
+
 ## 0.13.x → 1.0 — `persistence.rlsEnabled` is `true` by default
 
 This is the step for a deployment that does not set the key.

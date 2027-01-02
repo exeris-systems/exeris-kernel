@@ -7,6 +7,7 @@ package eu.exeris.kernel.community.bootstrap;
 import eu.exeris.kernel.core.bootstrap.KernelBootstrap;
 import eu.exeris.kernel.core.bootstrap.health.KernelHealthMonitor;
 import eu.exeris.kernel.core.bootstrap.health.KernelHealthMonitor.SubsystemState;
+import eu.exeris.kernel.spi.bootstrap.BootstrapPhase;
 import eu.exeris.kernel.spi.bootstrap.BootstrapSelector;
 import eu.exeris.kernel.spi.bootstrap.Subsystem;
 import eu.exeris.kernel.spi.bootstrap.SubsystemProvider;
@@ -36,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A {@code stop()} runs on the JVM shutdown hook's thread or an embedding host's lifecycle thread, neither
@@ -58,6 +60,8 @@ class CommunityShutdownUnboundThreadTest {
     public static final class RecordingProvider implements SubsystemProvider {
 
         static volatile List<Subsystem> created = List.of();
+        /** Added to the Community subsystems of the next boot; empty for none. */
+        static volatile List<Subsystem> extra = List.of();
 
         /** Required public no-arg constructor for {@link java.util.ServiceLoader}. */
         public RecordingProvider() {
@@ -66,7 +70,9 @@ class CommunityShutdownUnboundThreadTest {
 
         @Override
         public List<Subsystem> getSubsystems(ConfigProvider config) {
-            created = new CommunitySubsystemProvider().getSubsystems(config);
+            List<Subsystem> all = new ArrayList<>(new CommunitySubsystemProvider().getSubsystems(config));
+            all.addAll(extra);
+            created = List.copyOf(all);
             return created;
         }
     }
@@ -118,6 +124,87 @@ class CommunityShutdownUnboundThreadTest {
     @Timeout(value = 90, unit = TimeUnit.SECONDS)
     @DisplayName("every running subsystem reaches STOPPED when shutdown() is called from an unbound thread")
     void everyRunningSubsystemStopsFromAnUnboundThread() throws Exception {
+        withKernelProperties(CommunityShutdownUnboundThreadTest::runScenario);
+    }
+
+    @Test
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    @DisplayName("every initialized subsystem reaches STOPPED when the boot fails before it is started")
+    void everyInitializedSubsystemStopsWhenTheBootFails() throws Exception {
+        AtomicReference<Runnable> beforeFailure = new AtomicReference<>();
+        AtomicReference<KernelHealthMonitor> monitor = new AtomicReference<>();
+        RecordingProvider.extra = List.of(new FailingFoundation(() -> beforeFailure.get().run()));
+        try {
+            withKernelProperties(() -> {
+                KernelBootstrap bootstrap = bootstrap("http", "scheduling", "security", "storage", "websocket",
+                        "persistence", "events", "flow", "graph", "crypto", FailingFoundation.NAME);
+                // The bootstrap hands its monitor out only while it boots.
+                beforeFailure.set(() -> monitor.set(bootstrap.healthMonitor()));
+
+                assertThatThrownBy(() -> bootstrap.boot(() -> { }))
+                        .hasMessageContaining(FailingFoundation.NAME);
+
+                assertThat(List.of("memory", "http", "scheduling", "security", "storage", "websocket",
+                        "persistence", "events", "flow", "graph", "crypto"))
+                        .as("a pool or an engine built by initialize() is released")
+                        .allSatisfy(name -> assertThat(monitor.get().stateOf(name)).as(name)
+                                .isEqualTo(SubsystemState.STOPPED));
+            });
+        } finally {
+            RecordingProvider.extra = List.of();
+        }
+    }
+
+    /** Starts in the first phase and fails there, so that no service subsystem has been started. */
+    private static final class FailingFoundation implements Subsystem {
+
+        static final String NAME = "failing-foundation";
+
+        private final Runnable beforeFailure;
+
+        FailingFoundation(Runnable beforeFailure) {
+            this.beforeFailure = beforeFailure;
+        }
+
+        @Override
+        public String name() {
+            return NAME;
+        }
+
+        @Override
+        public BootstrapPhase phase() {
+            return BootstrapPhase.FOUNDATION;
+        }
+
+        @Override
+        public List<String> dependsOn() {
+            return List.of();
+        }
+
+        @Override
+        public void initialize() {
+            // Nothing to acquire.
+        }
+
+        @Override
+        public void start() {
+            beforeFailure.run();
+            throw new IllegalStateException("fails on purpose");
+        }
+
+        @Override
+        public void stop() {
+            // Nothing to release.
+        }
+    }
+
+    /** A scenario that may throw anything. */
+    @FunctionalInterface
+    private interface Scenario {
+        void run() throws Exception;
+    }
+
+    private static void withKernelProperties(Scenario scenario) throws Exception {
         int port = reservePort();
         Map<String, String> published = new LinkedHashMap<>();
         for (String prefix : List.of("", "exeris.")) {
@@ -139,7 +226,7 @@ class CommunityShutdownUnboundThreadTest {
             System.setProperty(key, value);
         });
         try {
-            runScenario();
+            scenario.run();
         } finally {
             saved.forEach((key, value) -> {
                 if (value == null) {
@@ -151,13 +238,17 @@ class CommunityShutdownUnboundThreadTest {
         }
     }
 
-    private static void runScenario() throws Exception {
-        KernelBootstrap bootstrap = KernelBootstrap.builder()
-                .selector(BootstrapSelector.forNames("http", "scheduling", "security", "storage", "websocket",
-                        "persistence", "events", "flow", "graph", "crypto"))
+    private static KernelBootstrap bootstrap(String... names) {
+        return KernelBootstrap.builder()
+                .selector(BootstrapSelector.forNames(names))
                 .classLoader(new RecordingProviderShim(Thread.currentThread().getContextClassLoader()))
                 .registerShutdownHook(false)
                 .build();
+    }
+
+    private static void runScenario() throws Exception {
+        KernelBootstrap bootstrap = bootstrap("http", "scheduling", "security", "storage", "websocket",
+                "persistence", "events", "flow", "graph", "crypto");
         AtomicReference<KernelHealthMonitor> monitor = new AtomicReference<>();
         AtomicReference<List<String>> running = new AtomicReference<>(List.of());
         AtomicReference<Throwable> bootFailure = new AtomicReference<>();

@@ -50,7 +50,8 @@ import java.util.function.UnaryOperator;
  * <p><b>Thread confinement:</b> owner thread — the orchestrator drives one instance's
  * callbacks in sequence and never concurrently: {@code start()} only after
  * {@link #initialize()} has returned cleanly, {@code stop()} only while
- * {@link #isRunning()} reports {@code true}. <em>Which</em> thread that is belongs to the
+ * {@link #isRunning()} reports {@code true} or if {@code start()} has not returned cleanly.
+ * <em>Which</em> thread that is belongs to the
  * orchestrator rather than to this contract; see {@link BootstrapPhase} for the reason the
  * Core orchestrator uses the thread that called {@code boot()}.
  * <p><b>Ownership:</b> the subsystem owns everything it acquires in {@link #initialize()}
@@ -151,6 +152,8 @@ public interface Subsystem {
      *           per kernel lifecycle, but a test harness or a re-entrant host need not —
      *           and must not begin accepting external requests or connections here; that is
      *           {@link #start()}'s job.
+     *           An implementation that throws releases what it has acquired first:
+     *           {@link #stop()} is called only after this method has returned.
      */
     void initialize();
 
@@ -183,10 +186,15 @@ public interface Subsystem {
      * Phase 3 — graceful shutdown. Flushes in-flight work and releases resources.
      *
      * <p>The orchestrator calls {@code stop()} in reverse topological order so that
-     * dependents are always stopped before their dependencies, and only for subsystems
-     * whose {@link #isRunning()} reports {@code true}.
+     * dependents are always stopped before their dependencies. It calls it for a subsystem
+     * whose {@link #isRunning()} reports {@code true}, and for one whose {@link #initialize()}
+     * returned and whose {@link #start()} was never called or threw: when the boot fails, when it
+     * is stopped before it is complete, and when the subsystem is dropped under a {@code DEGRADE}
+     * failure policy. A dropped subsystem is stopped at once, while the boot goes on.
      *
-     * @implSpec Implementations must not throw from this method, and must not leave a
+     * @implSpec Implementations must release what {@link #initialize()} acquired even if
+     *           {@link #start()} never ran.
+     *           Implementations must not throw from this method, and must not leave a
      *           resource unreleased because a preceding release failed: shutdown has no
      *           second attempt and no failure policy — a subsystem that throws here is the
      *           last one the kernel hears from about that resource.
@@ -208,7 +216,8 @@ public interface Subsystem {
 
     /**
      * Reports whether this subsystem is currently between {@code start()} and
-     * {@code stop()} — the orchestrator's sole criterion for calling {@link #stop()}.
+     * {@code stop()}. Once {@code start()} has returned, this is what the orchestrator goes by
+     * when it decides whether to call {@link #stop()}.
      *
      * @return {@code true} while the subsystem holds resources that {@link #stop()} must
      *         release; {@code false} before {@code start()} and after {@code stop()}
@@ -254,9 +263,11 @@ public interface Subsystem {
      * them once, when it builds the scope that {@link #start()} and the running kernel observe.
      *
      * <p>Bindings are composed only for subsystems whose {@link #initialize()} returned without
-     * throwing; a subsystem that failed or was skipped contributes none. Binding visibility
-     * therefore matches admission to the lifecycle exactly — no half-initialized subsystem's
-     * provider is ever reachable through {@code KernelProviders}.
+     * throwing; a subsystem that failed there or was skipped contributes none, so no
+     * half-initialized subsystem's provider is ever reachable through {@code KernelProviders}.
+     * The scope is built before the first {@link #start()} and cannot be narrowed afterwards: if a
+     * subsystem is dropped because a {@code start()} failed, its bindings stay visible to the
+     * running kernel, and the instances behind them have been stopped.
      *
      * {@snippet lang="java" :
      * public UnaryOperator<ScopedValue.Carrier> providerBindings() {

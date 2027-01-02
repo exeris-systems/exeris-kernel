@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -95,7 +96,65 @@ public abstract class AbstractFailurePolicyTck {
         assertThat(memory.startCount()).as("memory start() calls").isEqualTo(1);
         assertThat(events.startCount()).as("events start() calls").isEqualTo(1);
         assertThat(memory.stopCount()).as("memory stop() calls").isEqualTo(1);
-        assertThat(events.stopCount()).as("events stop() calls: it never ran").isZero();
+        assertThat(events.stopCount()).as("events stop() calls: what initialize() acquired is released").isEqualTo(1);
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("DEGRADE: the dependents of a dropped subsystem are stopped once and never started")
+    void degradeStopsTheDependentsOfADroppedSubsystem() throws Exception {
+        List<String> stops = new CopyOnWriteArrayList<>();
+        ProbeSubsystem memory = new ProbeSubsystem(
+                "memory", BootstrapPhase.FOUNDATION, false, false, List.of(), stops);
+        ProbeSubsystem events = new ProbeSubsystem(
+                "events", BootstrapPhase.SERVICES, true, true, List.of("memory"), stops);
+        ProbeSubsystem flow = new ProbeSubsystem(
+                "flow", BootstrapPhase.RUNTIME, false, false, List.of("events"), stops);
+        List<String> stoppedBeforeMain = new ArrayList<>();
+
+        Throwable thrown = bootCapturing(List.of(memory, events, flow), true, () -> stoppedBeforeMain.addAll(stops));
+
+        assertThat(thrown).as("boot outcome").isNull();
+        assertThat(flow.startCount()).as("flow start() calls: its dependency is gone").isZero();
+        assertThat(stoppedBeforeMain).as("stopped when dropped, dependents first").containsExactly("flow", "events");
+        assertThat(stops).as("nothing is stopped twice").containsExactly("flow", "events", "memory");
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("a failed start stops every initialized subsystem, in reverse order, started or not")
+    void failedStartStopsEveryInitializedSubsystem() throws Exception {
+        List<String> stops = new CopyOnWriteArrayList<>();
+        ProbeSubsystem memory = new ProbeSubsystem(
+                "memory", BootstrapPhase.FOUNDATION, false, false, List.of(), stops);
+        ProbeSubsystem events = new ProbeSubsystem(
+                "events", BootstrapPhase.SERVICES, false, true, List.of("memory"), stops);
+        ProbeSubsystem flow = new ProbeSubsystem(
+                "flow", BootstrapPhase.RUNTIME, false, false, List.of("events"), stops);
+
+        Throwable thrown = bootCapturing(List.of(memory, events, flow), false, () -> { });
+
+        assertThat(thrown).as("boot outcome").isNotNull();
+        assertThat(flow.startCount()).as("flow start() calls").isZero();
+        assertThat(stops).containsExactly("flow", "events", "memory");
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("a failed initialize() stops the subsystems initialized before it, and not itself")
+    void failedInitializeStopsTheEarlierSubsystems() throws Exception {
+        List<String> stops = new CopyOnWriteArrayList<>();
+        ProbeSubsystem memory = new ProbeSubsystem(
+                "memory", BootstrapPhase.FOUNDATION, false, false, List.of(), stops);
+        ProbeSubsystem events = new ProbeSubsystem(
+                "events", BootstrapPhase.SERVICES, false, false, List.of("memory"), stops);
+        events.failOnInitialize();
+
+        Throwable thrown = bootCapturing(List.of(memory, events), false, () -> { });
+
+        assertThat(thrown).as("boot outcome").isNotNull();
+        assertThat(memory.startCount()).as("memory start() calls").isZero();
+        assertThat(stops).as("an initialize() that throws releases its own resources").containsExactly("memory");
     }
 
     @Test
@@ -185,10 +244,12 @@ public abstract class AbstractFailurePolicyTck {
         private final AtomicInteger initializeCount = new AtomicInteger();
         private final AtomicInteger startCount = new AtomicInteger();
         private final AtomicInteger stopCount = new AtomicInteger();
+        private final List<String> stops;
+        private volatile boolean failOnInitialize;
         private volatile boolean running;
 
         /**
-         * Creates a probe.
+         * Creates a probe that records its stops nowhere but in its own count.
          *
          * @param name        the subsystem name
          * @param phase       the bootstrap phase it belongs to
@@ -198,6 +259,22 @@ public abstract class AbstractFailurePolicyTck {
          */
         ProbeSubsystem(String name, BootstrapPhase phase, boolean optional,
                        boolean failOnStart, List<String> dependsOn) {
+            this(name, phase, optional, failOnStart, dependsOn, new CopyOnWriteArrayList<>());
+        }
+
+        /**
+         * Creates a probe that adds its name to {@code stops} each time it is stopped.
+         *
+         * @param name        the subsystem name
+         * @param phase       the bootstrap phase it belongs to
+         * @param optional    whether it declares itself optional
+         * @param failOnStart whether {@code start()} throws a {@link SubsystemException}
+         * @param dependsOn   the names of the subsystems it depends on
+         * @param stops       receives the name at each {@code stop()}
+         */
+        ProbeSubsystem(String name, BootstrapPhase phase, boolean optional,
+                       boolean failOnStart, List<String> dependsOn, List<String> stops) {
+            this.stops = stops;
             this.name = name;
             this.phase = phase;
             this.optional = optional;
@@ -213,6 +290,14 @@ public abstract class AbstractFailurePolicyTck {
         @Override
         public void initialize() {
             initializeCount.incrementAndGet();
+            if (failOnInitialize) {
+                throw new SubsystemException(name, SubsystemException.Phase.INITIALIZE, "probe initialize failure");
+            }
+        }
+
+        /** Makes {@code initialize()} throw a {@link SubsystemException}. */
+        void failOnInitialize() {
+            failOnInitialize = true;
         }
 
         @Override
@@ -227,6 +312,7 @@ public abstract class AbstractFailurePolicyTck {
         @Override
         public void stop() {
             stopCount.incrementAndGet();
+            stops.add(name);
             running = false;
         }
 
