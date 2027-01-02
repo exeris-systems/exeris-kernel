@@ -406,6 +406,7 @@ public abstract class AbstractRowCursorTypeSetTck {
         @DisplayName("a serial or identity column renders as the integer it is")
         void generatedKeyRendersAsItsInteger() {
             withPinnedConnection(conn -> {
+                conn.executeUpdate("DROP TABLE IF EXISTS tck_keys");
                 conn.executeUpdate("CREATE TEMPORARY TABLE tck_keys (small smallserial, regular serial, "
                         + "big bigserial, ident bigint GENERATED ALWAYS AS IDENTITY, label text)");
                 conn.executeUpdate("INSERT INTO tck_keys (label) VALUES ('v')");
