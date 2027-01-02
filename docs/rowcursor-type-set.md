@@ -96,6 +96,11 @@ bag of types.
 | `json` | 114 | `'{ "a" : 1 }'` | verbatim | whitespace preserved — `json` is stored as text |
 | `jsonb` | 3802 | `'{"b":2,"a":1}'` | `{"a": 1, "b": 2}` | server-normalised, and carries a leading version byte on the wire |
 
+**Generated columns are integers.** `smallserial`, `serial`, `bigserial` and `GENERATED … AS IDENTITY`
+are not types: the server sends `int2`, `int4` or `int8`. pgjdbc reports the column of a table under
+the serial name, so a driver that decides by the reported name must accept those names too. A bare
+expression never shows this, so the TCK reads these columns from a table.
+
 ## Tier B — gated
 
 Correct and worth asserting; each needs a stated precondition or a server-version gate.
