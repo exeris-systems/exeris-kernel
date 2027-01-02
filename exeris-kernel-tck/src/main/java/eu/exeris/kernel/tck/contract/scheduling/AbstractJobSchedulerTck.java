@@ -323,6 +323,42 @@ public abstract class AbstractJobSchedulerTck {
         }
 
         @Test
+        @DisplayName("a job whose body never ran is CANCELLED at close, whatever its trigger")
+        void closeCancelsAJobThatNeverRan() {
+            AtomicInteger runs = new AtomicInteger();
+            JobHandle once = submitAsTenant("never-once",
+                    new JobTrigger.OneShot(Duration.ofMinutes(10)), runs::incrementAndGet);
+            JobHandle repeating = submitAsTenant("never-repeating",
+                    new JobTrigger.FixedInterval(Duration.ofMinutes(10), Duration.ofMinutes(1)),
+                    runs::incrementAndGet);
+
+            scheduler.close();
+
+            assertThat(once.state())
+                    .as("COMPLETED would tell the submitter that work was done which never started")
+                    .isEqualTo(JobState.CANCELLED);
+            assertThat(repeating.state()).isEqualTo(JobState.CANCELLED);
+            assertThat(runs).hasValue(0);
+            assertThat(once.cancel()).as("the job is already settled").isFalse();
+        }
+
+        @Test
+        @DisplayName("a repeating job that has run is COMPLETED at close")
+        void closeCompletesARepeatingJobThatHasRun() throws InterruptedException {
+            CountDownLatch fired = new CountDownLatch(1);
+            JobHandle handle = submitAsTenant("has-run",
+                    new JobTrigger.FixedInterval(Duration.ofMinutes(1), Duration.ofMinutes(5)),
+                    fired::countDown);
+
+            advanceTime(Duration.ofMinutes(1));
+            assertThat(fired.await(FIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            awaitSettled(handle);
+            scheduler.close();
+
+            assertThat(handle.state()).isEqualTo(JobState.COMPLETED);
+        }
+
+        @Test
         @DisplayName("close waits for a run already in flight")
         void closeDrainsInFlight() throws InterruptedException {
             CountDownLatch started = new CountDownLatch(1);
@@ -476,6 +512,38 @@ public abstract class AbstractJobSchedulerTck {
             awaitState(handle, JobState.FAILED);
 
             assertThat(handle.state()).isEqualTo(JobState.FAILED);
+        }
+
+        @Test
+        @DisplayName("cancelling a one-shot that failed is refused and keeps the failure")
+        void cancelAfterFailureIsRefused() {
+            JobHandle handle = submitAsTenant("failed",
+                    new JobTrigger.OneShot(Duration.ZERO), () -> {
+                        throw new IllegalStateException("job body failed on purpose");
+                    });
+            awaitState(handle, JobState.FAILED);
+
+            assertThat(handle.cancel())
+                    .as("the job had already reached a terminal state")
+                    .isFalse();
+            assertThat(handle.state())
+                    .as("a cancel that changes nothing must not hide the failure")
+                    .isEqualTo(JobState.FAILED);
+        }
+
+        @Test
+        @DisplayName("a body that throws an Error marks the job failed and leaves the scheduler running")
+        void errorMarksFailed() throws InterruptedException {
+            JobHandle handle = submitAsTenant("error", new JobTrigger.OneShot(Duration.ZERO), () -> {
+                throw new AssertionError("job body failed on purpose");
+            });
+            awaitState(handle, JobState.FAILED);
+            assertThat(handle.state()).isEqualTo(JobState.FAILED);
+
+            CountDownLatch next = new CountDownLatch(1);
+            submitAsTenant("after-error", new JobTrigger.OneShot(Duration.ZERO), next::countDown);
+
+            assertThat(next.await(FIRE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
         }
 
         @Test

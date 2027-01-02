@@ -20,15 +20,19 @@ public enum JobState {
     /** A dispatch is currently executing. */
     RUNNING,
 
-    /** A one-shot job ran to completion, or a repeating job was drained at shutdown. */
+    /** A one-shot job ran to completion, or a repeating job that had run was drained at shutdown. */
     COMPLETED,
 
-    /** Cancelled through {@link JobHandle#cancel()} before or between runs. */
+    /**
+     * Cancelled through {@link JobHandle#cancel()}, or its body never started before the scheduler
+     * was closed.
+     */
     CANCELLED,
 
     /**
      * The last dispatch ended in failure, including the fail-closed refusal of a job that carried no
-     * captured identity context (ADR-057 §5).
+     * captured identity context (ADR-057 §5). Final for a one-shot job and for a refused one; a
+     * repeating job goes on to its next run.
      */
     FAILED
 }

@@ -132,6 +132,11 @@ unstructured concurrency in orchestration paths (`.agents/policies/the-wall.md`)
 `JobHandle.cancel()` plus the drain in `JobScheduler.close()`. Every dispatched job is reachable from
 a handle, and shutdown awaits runs already in flight rather than abandoning them.
 
+Closing the scheduler settles every job still waiting: one whose body never started ends `CANCELLED`, and
+a repeating job that has run ends `COMPLETED`. `cancel()` returns `false` once a job is settled, so a
+one-shot that failed stays `FAILED`; a repeating job whose last run failed is still due and can be
+cancelled.
+
 This is a rule the implementation upholds rather than a property the compiler enforces — a dispatch
 site added carelessly is exactly how it would erode, which is why the guards below name it.
 
@@ -232,7 +237,7 @@ Both slots are bound: `KernelProviders.JOB_SCHEDULER_PROVIDER` and `KernelProvid
 |---|---|
 | `EX-JOB-9001` | Dispatch refused — the submission captured no identity context |
 | `EX-JOB-9002` | The scheduler is closed |
-| `EX-JOB-9003` | A job body threw; recorded on the JFR failure event rather than raised, since a dispatched body has no caller to throw to |
+| `EX-JOB-9003` | A job body threw an exception or an `Error`; recorded on the JFR failure event rather than raised, since a dispatched body has no caller to throw to |
 | `EX-JOB-9004` | No `JobSchedulerProvider` on the classpath at bootstrap |
 
 ## Not in this subsystem

@@ -96,8 +96,23 @@ class CommunityJobJfrTest {
     }
 
     @Test
+    @DisplayName("a body that throws an Error records its class as the reason")
+    void emitsBodyError(@TempDir Path tmp) throws Exception {
+        assertBodyFailureRecorded(tmp, () -> {
+            throw new AssertionError("failed on purpose");
+        }, AssertionError.class);
+    }
+
+    @Test
     @DisplayName("a throwing body records the body's exception class as the reason")
     void emitsBodyFailure(@TempDir Path tmp) throws Exception {
+        assertBodyFailureRecorded(tmp, () -> {
+            throw new IllegalStateException("failed on purpose");
+        }, IllegalStateException.class);
+    }
+
+    private static void assertBodyFailureRecorded(Path tmp, Runnable failing, Class<? extends Throwable> reason)
+            throws Exception {
         VirtualSchedulerClock clock = new VirtualSchedulerClock();
         CountDownLatch fired = new CountDownLatch(1);
 
@@ -109,7 +124,7 @@ class CommunityJobJfrTest {
                         .run(() -> scheduler.submit(new JobDescriptor(
                                 "throwing", new JobTrigger.OneShot(Duration.ZERO), () -> {
                                     fired.countDown();
-                                    throw new IllegalStateException("failed on purpose");
+                                    failing.run();
                                 })));
                 awaitQuietly(fired);
             }
@@ -118,7 +133,7 @@ class CommunityJobJfrTest {
         RecordedEvent failure = firstOf(events, FAILURE);
         assertThat(failure.getString("errorCode")).isEqualTo(KernelErrorCodes.EX_JOB_9003);
         assertThat(failure.getString("reason"))
-                .isEqualTo(IllegalStateException.class.getName());
+                .isEqualTo(reason.getName());
     }
 
     private static List<RecordedEvent> recordEvents(Path tmp, VirtualSchedulerClock clock,

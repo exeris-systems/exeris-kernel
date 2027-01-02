@@ -161,6 +161,18 @@ remove any attempt limit on `ANY_VERSION`.
 
 ---
 
+## 0.13.x → 1.0 — a job that never ran ends `CANCELLED` (ADR-057)
+
+This is the step for code that reads `JobHandle.state()` or the result of `cancel()`.
+
+1. A job still waiting for its first run when the scheduler closes reports `CANCELLED`. It reported
+   `COMPLETED`. A repeating job that has run still reports `COMPLETED`.
+2. `cancel()` on a one-shot job that failed returns `false` and the job stays `FAILED`. It returned `true`
+   and replaced the state with `CANCELLED`.
+3. A `JobScheduler` of your own is held to both by `AbstractJobSchedulerTck`.
+
+---
+
 ## 0.13.x → 1.0 — `persistence.rlsEnabled` is `true` by default
 
 This is the step for a deployment that does not set the key.
