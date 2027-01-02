@@ -167,13 +167,15 @@ public final class CommunityJobScheduler implements JobScheduler {
         // Pessimistic: an Error escaping the body unwinds through the finally below, and retiring it
         // as COMPLETED would record a job that died as one that succeeded.
         JobState outcome = JobState.FAILED;
-        boolean unrunnable = false;
+        // A body that did not run: settled as it stands, without asking the trigger for a next time.
+        boolean notRun = false;
         try {
             if (!registry.isRunningNow()) {
                 // close() may have snapshotted inFlight and joined this worker before it was ever
                 // started — joining an unstarted thread returns immediately. Re-checking here means a
                 // body cannot run after close() returned, whichever side of start() the race fell on.
-                outcome = JobState.COMPLETED;
+                outcome = registry.outcomeAtShutdown(handle);
+                notRun = true;
                 return;
             }
             if (handle.context().isEmpty()) {
@@ -185,21 +187,21 @@ public final class CommunityJobScheduler implements JobScheduler {
                 // here is a permanent property of this job, not a bad run: rescheduling a repeating
                 // one re-refuses on every interval, forever, emitting the same failure event and
                 // never settling. A job that can never dispatch must stop being due.
-                unrunnable = true;
+                notRun = true;
                 return;
             }
             outcome = execute(handle);
         } finally {
-            retire(handle, outcome, unrunnable);
+            retire(handle, outcome, notRun);
         }
     }
 
     /**
      * Runs the body under its captured identity.
      *
-     * <p>Only {@code Exception} is caught. An {@code Error} means the JVM's state is not this
-     * scheduler's to judge, so it propagates and kills the worker; the pessimistic initial outcome in
-     * {@link #runJob} still records the job as failed on the way out.
+     * <p>An {@code Error} is recorded like an exception and then thrown on: the JVM's state is not
+     * this scheduler's to judge, so it ends the worker, and the pessimistic initial outcome in
+     * {@link #runJob} marks the job as failed on the way out.
      */
     private JobState execute(CommunityJobHandle handle) {
         CommunityJobJfrEvents.emitDispatch(schedulerName, handle.jobName(), handle.jobId());
@@ -207,13 +209,20 @@ public final class CommunityJobScheduler implements JobScheduler {
         try {
             handle.context().run(handle.descriptor().body());
         } catch (Exception e) { //NOPMD AvoidCatchingGenericException
-            CommunityJobJfrEvents.emitFailure(schedulerName, handle.jobName(), handle.jobId(),
-                    KernelErrorCodes.EX_JOB_9003, e.getClass().getName());
+            emitBodyFailure(handle, e);
             return JobState.FAILED;
+        } catch (Error e) { //NOPMD AvoidCatchingGenericException
+            emitBodyFailure(handle, e);
+            throw e;
         }
         CommunityJobJfrEvents.emitCompletion(
                 schedulerName, handle.jobName(), handle.jobId(), clock.nanoTime() - startNanos);
         return JobState.COMPLETED;
+    }
+
+    private void emitBodyFailure(CommunityJobHandle handle, Throwable thrown) {
+        CommunityJobJfrEvents.emitFailure(schedulerName, handle.jobName(), handle.jobId(),
+                KernelErrorCodes.EX_JOB_9003, thrown.getClass().getName());
     }
 
     /**
@@ -227,11 +236,11 @@ public final class CommunityJobScheduler implements JobScheduler {
      * the containment ADR-057 §6 exists to promise. The registry takes the same
      * {@code ReentrantLock}, so nesting here is reentrant, not a deadlock.
      */
-    private void retire(CommunityJobHandle handle, JobState outcome, boolean unrunnable) {
+    private void retire(CommunityJobHandle handle, JobState outcome, boolean notRun) {
         clock.lock().lock();
         try {
             inFlight.remove(Thread.currentThread());
-            if (unrunnable) {
+            if (notRun) {
                 registry.settleUnrunnable(handle, outcome);
             } else {
                 registry.finishRun(handle, outcome);

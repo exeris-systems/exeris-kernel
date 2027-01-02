@@ -39,6 +39,7 @@ final class CommunityJobHandle implements JobHandle {
 
     private long dueNanos;
     private JobState state = JobState.SCHEDULED;
+    private boolean hasRun;
 
     /* default */ CommunityJobHandle(CommunityJobRegistry registry, String jobId,
                                      JobDescriptor descriptor, CapturedContext context,
@@ -120,7 +121,20 @@ final class CommunityJobHandle implements JobHandle {
         this.state = value;
     }
 
-    /* default */ boolean isTerminal() {
-        return state == JobState.COMPLETED || state == JobState.CANCELLED;
+    /** Whether a body of this job has been run to an end, successful or not. */
+    /* default */ boolean hasRun() {
+        return hasRun;
+    }
+
+    /* default */ void markRun() {
+        this.hasRun = true;
+    }
+
+    /**
+     * Whether the job can no longer run. The state alone does not say: a repeating job reports
+     * {@code FAILED} between runs, and a one-shot reports it for good.
+     */
+    /* default */ boolean isSettled() {
+        return descriptor == null;
     }
 }

@@ -94,7 +94,7 @@ final class CommunityJobRegistry {
     /* default */ boolean cancel(CommunityJobHandle handle) {
         clock.lock().lock();
         try {
-            if (handle.isTerminal() || handle.rawState() == JobState.CANCELLED) {
+            if (handle.isSettled() || handle.rawState() == JobState.CANCELLED) {
                 return false;
             }
             boolean wasRunning = handle.rawState() == JobState.RUNNING;
@@ -123,6 +123,7 @@ final class CommunityJobRegistry {
     /* default */ void finishRun(CommunityJobHandle handle, JobState outcome) {
         clock.lock().lock();
         try {
+            handle.markRun();
             if (handle.rawState() == JobState.CANCELLED) {
                 // Cancelled mid-run: the body has now finished, so the payload it was reading can go.
                 settle(handle);
@@ -181,13 +182,24 @@ final class CommunityJobRegistry {
         }
     }
 
+    /**
+     * Takes the lock itself. What a job ends as when {@link #shutdown()} keeps it from running:
+     * {@code COMPLETED} if it has run before, {@code CANCELLED} if its body never started.
+     */
+    /* default */ JobState outcomeAtShutdown(CommunityJobHandle handle) {
+        clock.lock().lock();
+        try {
+            return handle.hasRun() ? JobState.COMPLETED : JobState.CANCELLED;
+        } finally {
+            clock.lock().unlock();
+        }
+    }
+
     /** Caller holds the lock. Stops accepting work and settles everything still queued. */
     /* default */ void shutdown() {
         running = false;
         for (CommunityJobHandle handle : queue) {
-            if (!handle.isTerminal()) {
-                handle.rawState(JobState.COMPLETED);
-            }
+            handle.rawState(outcomeAtShutdown(handle));
             settle(handle);
         }
         queue.clear();

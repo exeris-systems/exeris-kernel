@@ -11,14 +11,14 @@ status: active
 
 | Attribute       | Value                                                                                      |
 |:----------------|:-------------------------------------------------------------------------------------------|
-| **Status**      | **ACCEPTED**                                                                               |
+| **Status**      | **ACCEPTED**, upd. 2027-01-02                                                              |
 | **Deciders**    | Arkadiusz Przychocki                                                                       |
 | **Date**        | 2026-07-30                                                                                 |
 | **Scope**       | `kernel/scheduling`                                                                        |
 | **Owning Repo** | `exeris-kernel`                                                                            |
 | **Driven By**   | `docs/ROADMAP.md` §"Runtime: `JobScheduler` SPI" and §"Platform Baseline for 1.0 GA"         |
 | **Compliance**  | [No Waste Compute](../whitepaper.md); ADR-012 (identity carried across the job boundary)    |
-| **Amended**     | 2026-10-23 — A1: the identity a declared job runs as, see [Amendments](#amendments)         |
+| **Amended**     | 2026-10-23 — A1: the identity a declared job runs as, see [Amendments](#amendments); 2027-01-02 — A2: how a job ends |
 
 ## Context and Problem Statement
 
@@ -106,6 +106,7 @@ scoped-ban exception.**
    that rule through *this* boundary — every dispatched job is reachable from a handle, and subsystem
    shutdown drains or cancels outstanding jobs deterministically rather than abandoning them — and not by
    deferring to any orchestration helper. The scheduler must not acquire a dependency on one.
+   Amended 2027-01-02: see A2 in [Amendments](#amendments).
 
 7. **Cron support is the standard five-field syntax and nothing more.** No seconds field, no `@reboot`,
    no vendor extensions. A cron parser is a surface where scope creep is invisible and compatibility
@@ -270,3 +271,16 @@ slices:
   `eu.exeris.kernel.spi.scheduling` is `stable` at 1.0. `@Schedule` stays outside the 1.0.0 freeze
   under ADR-072 obligation 8 until the exeris-tooling transcription exists. The build-time refusals
   above live in exeris-tooling; until it implements them `@Schedule` stays inert there.
+- **2027-01-02 — A2: how a job ends.** Obligation 6 leaves the final state of a job to the driver. It is
+  now fixed; no signature of `eu.exeris.kernel.spi.scheduling` changes.
+  1. **Close.** A job whose body never started is `CANCELLED` when the scheduler closes, whatever its
+     trigger. A repeating job that has run is `COMPLETED`. The Community driver reported `COMPLETED` for
+     both, so a submitter could not tell work that was done from work that was dropped.
+  2. **Cancel.** `cancel()` returns `false` for a one-shot job that has failed and leaves it `FAILED`. A
+     repeating job whose last run failed can be cancelled, because it is still due.
+  3. **`Error`.** A body that throws an `Error` marks the job `FAILED` and is recorded on `JobFailure`
+     with `EX-JOB-9003`, as an exception is. The Community driver then throws it on, which ends that
+     worker thread and no other.
+
+  `AbstractJobSchedulerTck` asserts the states; the event is a driver's telemetry and is asserted in
+  Community.
