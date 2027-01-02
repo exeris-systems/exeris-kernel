@@ -67,7 +67,7 @@ final class CommunityWebSocketUpgrade {
                                            WorkloadAdmission admission,
                                            boolean marker) {
         CommunityWebSocketUpgradeRequest.Parsed parsed =
-                CommunityWebSocketUpgradeRequest.read(stream, allocator);
+                CommunityWebSocketUpgradeRequest.await(stream, allocator);
         if (parsed.request() == null) {
             // Nothing usable arrived. A request that never completed within the cap gets NO status:
             // a peer that did not finish a request line is not owed a response, and answering an

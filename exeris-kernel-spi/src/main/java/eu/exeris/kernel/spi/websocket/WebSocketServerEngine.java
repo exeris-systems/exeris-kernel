@@ -48,7 +48,10 @@ public interface WebSocketServerEngine extends AutoCloseable {
      * {@link WebSocketCloseCode#GOING_AWAY} so a peer can tell an orderly shutdown from a crash.
      *
      * @implSpec Refuse new connections immediately; connections already accepted are drained
-     *           and closed at the transport level before returning.
+     *           and closed at the transport level before returning. A connection whose handshake
+     *           request has not arrived does not delay the stop. An accepted session is in flight
+     *           until its handler returns, and is waited for until the implementation's drain
+     *           timeout expires.
      * @implNote The Community binding closes accepted connections through its underlying
      *           {@code TransportEngine}, which is protocol-blind and does not send an RFC 6455
      *           close frame — so {@link WebSocketCloseCode#GOING_AWAY} is not yet observed on

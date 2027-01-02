@@ -880,8 +880,8 @@ When PAQS sheds a stream or the Kernel initiates graceful shutdown:
 2. **Drain** — three waits under one 60-second hard deadline, with the reactors deliberately still
    looping so responses are flushed:
    - `PaqsScheduler.close()` marks the engine draining and waits for the count of **busy**
-     streams to reach zero. The waiting thread spins briefly and then parks for doubling intervals of
-     up to 10 ms.
+     streams to reach zero. With any stream open it first parks once for 10 ms (see below). The
+     waiting thread then spins briefly and parks for doubling intervals of up to 10 ms.
    - The carrier then parks until no stream holds queued writes. A protocol is done with a response
      once it has queued it, which for a slow reader is well before the socket has taken it. A peer
      that has gone fails the send, which discards its queue. A peer that stays and does not read holds
@@ -952,10 +952,17 @@ from the other side. Asking protocols to check `isDraining()` first does not clo
 sitting in the socket buffer when the drain began has nobody left to ask.
 
 After the seal, `StreamWork.markBusy()` answers `false` and the protocol layer closes rather than
-serves — `CommunityHttpRequestProcessor` returns from its keep-alive loop. That is the honest reading of
-a connection the peer was already told to close: a request arriving after that is racing teardown, not
-being dropped by it. On the 60-second deadline the coordinator seals unconditionally, because once
-shutdown proceeds regardless, letting a late arrival believe it is protected is worse than closing on it.
+serves — `CommunityHttpRequestProcessor` returns from its keep-alive loop. A request that gets there
+after the seal is not processed. On a connection that has had a response, that is the ordinary close of
+a persistent connection (RFC 9112 §9.6). The first request of a connection has had no notice at all:
+the connection closes without a response.
+
+To make that loss rare, `PaqsScheduler.close()` parks once for 10 ms between marking the engine
+draining and its first attempt to seal, while any stream is open. A request already on its way to an
+idle connection makes it busy in that window and is served. This narrows the race and does not close
+it. The window is measured on the bound `TimeSource`, and a source that does not move ends it after
+the one park. On the 60-second deadline the coordinator seals unconditionally, because once shutdown
+proceeds regardless, letting a late arrival believe it is protected is worse than closing on it.
 
 **The per-stream handle is not thread-confined.** `StreamWork` reaches protocol code through the
 `STREAM_WORK` `ScopedValue` — chosen precisely so it survives down the stack and across a task
@@ -991,12 +998,21 @@ looks finished, so teardown severs a handler still writing its response — the 
 phase order above exists to prevent. A raw `StreamHandler` therefore keeps the full drain; only a
 codec that knows it is between units of work reports idle:
 
-- **HTTP/1.1** — the keep-alive loop, while it waits for a further request on a connection that has
-  had one. How long the earlier requests took to arrive or be served makes no difference. A
-  connection that has sent nothing, or only part of its first request, stays busy.
-- **HTTP/2** — the connection, while its frame loop waits with no frame or request part-way in and no
-  response stream still held. A request being served, a body still arriving, and a stream route or
-  flow-controlled response that has not finished each keep it busy.
+- **HTTP/1.1** — the connection, while it waits for a request head: nothing sent yet, between
+  requests, or part of a request line or header block received. It is busy from when the head is
+  complete, while the body is still arriving, until the response is written.
+- **HTTP/2** — the connection, while its frame loop waits with no request in flight and no response
+  stream still held. A request being served, a body still arriving, and a stream route or
+  flow-controlled response that has not finished each keep it busy. A frame received in part, and a
+  header block still awaiting its `CONTINUATION`, do not.
+- **WebSocket** — the connection, while it waits for the handshake request. An accepted session is
+  busy until its handler returns.
+
+A connection waiting for a request head is released by the stop without a response and without a
+lingering close when nothing has been sent on it, so it adds nothing to the stop. That covers TLS: a
+connection still in its handshake has no stream yet, and one that has finished it and sent no request
+is idle. A head that reaches the protocol layer after the drain has sealed is not served; the peer
+sees the connection close, as for any request that races the stop.
 
 An HTTP/2 connection that is idle when the drain begins, or becomes idle during it, is sent
 `GOAWAY(NO_ERROR)` naming the last processed stream before it is reported idle. A protocol whose

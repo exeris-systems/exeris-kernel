@@ -18,10 +18,10 @@ import java.util.List;
 /**
  * Community: attempts to parse one complete HTTP/1.1 request-line + header block off the aggregate
  * buffer {@link CommunityHttpRequestProcessor}'s read loop fills, returning {@code null} when the
- * buffer does not yet hold a complete request line, headers, or body, when the request line is
- * malformed, or when it names an unrecognised method; the caller's read loop retries identically on
- * every {@code null} cause, including the malformed-line case that reading more bytes can never
- * resolve.
+ * buffer does not yet hold a complete request line and header block, when the request line is
+ * malformed, or when it names an unrecognised method, and {@link ReadResult#BODY_PENDING} when the
+ * head is complete and the body is not; the caller's read loop retries identically on every
+ * {@code null} cause, including the malformed-line case that reading more bytes can never resolve.
  */
 /* default */ final class CommunityHttp1RequestReader {
 
@@ -59,14 +59,14 @@ import java.util.List;
             return null;
         }
 
-        int bodyLength = (int) Math.max(codec.pendingContentLength(), 0);
-        if (total < headersEnd + bodyLength) {
-            return null;
-        }
-
         HttpMethod method = parseMethod(requestLine.method());
         if (method == null) {
             return null;
+        }
+
+        int bodyLength = (int) Math.max(codec.pendingContentLength(), 0);
+        if (total < headersEnd + bodyLength) {
+            return ReadResult.BODY_PENDING;
         }
 
         // A view, not a copy. HttpRequest documents its header list as immutable, and this one is:

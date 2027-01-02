@@ -44,8 +44,10 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>So {@link #sealIfIdle()} is a compare-and-set on the count itself. Once it succeeds no further
  * count may be taken, {@link StreamWork#markBusy()} answers {@code false}, and the protocol layer is
- * expected to close rather than serve. That is the honest reading of a connection we have already told
- * the peer to close: a request arriving after that is racing our teardown, not being dropped by it.
+ * expected to close rather than serve: a request arriving after that is racing our teardown. The peer
+ * may have had no notice of it, since the first request of a connection has had no earlier response
+ * that could say {@code close}, so {@link PaqsScheduler#close()} leaves a short window between
+ * {@link #markDraining()} and its first seal for work already on its way.
  *
  * <h2>Allocation</h2>
  * <p>One shared instance per engine plus one {@link StreamWork} handle per stream — the same order as
