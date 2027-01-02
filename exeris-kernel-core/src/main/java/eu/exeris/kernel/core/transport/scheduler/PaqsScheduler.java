@@ -8,6 +8,8 @@ import eu.exeris.kernel.core.transport.TransportScopes;
 import eu.exeris.kernel.core.transport.jfr.PaqsHandlerFailureEvent;
 import eu.exeris.kernel.core.transport.jfr.StreamAcceptedEvent;
 import eu.exeris.kernel.core.transport.jfr.StreamLifecycleEvent;
+import eu.exeris.kernel.spi.time.TimeKernelProviders;
+import eu.exeris.kernel.spi.time.TimeSource;
 import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
 import eu.exeris.kernel.spi.transport.StreamHandler;
 import eu.exeris.kernel.spi.transport.StreamPriority;
@@ -138,6 +140,8 @@ public final class PaqsScheduler implements AutoCloseable {
     private final Function<TransportStream, StreamPriority> priorityExtractor;
     private final String engineName;
     private final StreamExecutionBackend executionBackend;
+    /** Read at construction: the closing thread need not carry the binding. */
+    private final TimeSource timeSource = TimeKernelProviders.timeSource();
 
     /**
      * Creates a fully configured PAQS Scheduler using the default execution backend
@@ -325,7 +329,7 @@ public final class PaqsScheduler implements AutoCloseable {
         final long deadlineNanos = System.nanoTime() + DRAIN_DEADLINE_NANOS;
         long spins = 0L;
         long parkNanos = MIN_DRAIN_PARK_NANOS;
-        boolean interrupted = false;
+        boolean interrupted = DrainWindow.await(admissionController.activeStreamCount(), timeSource);
         // Waits on streams being SERVED, not on streams being OPEN. A stream is busy from the moment
         // it starts and only a protocol that knows it is between requests reports otherwise, so a raw
         // handler still gets the full drain while an idle keep-alive connection stops holding it.

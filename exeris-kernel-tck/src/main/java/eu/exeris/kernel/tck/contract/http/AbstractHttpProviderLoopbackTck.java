@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,6 +44,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>This contract verifies that an {@link HttpProvider} can build a server/client pair
  * that performs a real request/response round-trip using SPI engines rather than fixture-only
  * lifecycle checks.
+ *
+ * <p>It verifies that a stop does not wait for a connection whose request head has not arrived, and
+ * serves a request whose head has arrived while its body is still coming.
  *
  * <p>It verifies that a server closes the connection after a response carrying
  * {@code Connection: close} and serves no request pipelined behind it (RFC 9112 §9.6).
@@ -240,6 +245,121 @@ public abstract class AbstractHttpProviderLoopbackTck {
      */
     protected HttpClientEngine createClientEngine(HttpProvider provider, HttpConfig config) {
         return provider.createClientEngine(config);
+    }
+
+    /**
+     * A stop waits for the exchanges in flight and for nothing less: an exchange is in flight from when
+     * its request head has arrived.
+     */
+    @Nested
+    @Timeout(value = 90, unit = TimeUnit.SECONDS)
+    @DisplayName("Graceful stop")
+    class GracefulStop {
+
+        /** Wide of an unblocked stop, and under the default idle timeout and any drain deadline. */
+        private static final long PROMPT_STOP_MILLIS = 10_000L;
+
+        /** Long enough for the server to read what was sent. */
+        private static final long SETTLE_MILLIS = 500L;
+
+        @Test
+        @DisplayName("A connection that has sent nothing does not delay the stop")
+        void silentConnectionDoesNotDelayStop() throws IOException {
+            assertStopIsPrompt("");
+        }
+
+        @Test
+        @DisplayName("A connection that has sent part of a request head does not delay the stop")
+        void partialRequestHeadDoesNotDelayStop() throws IOException {
+            assertStopIsPrompt("GET " + requestPath() + " HT");
+        }
+
+        @Test
+        @DisplayName("A request whose head has arrived and whose body has not is served across the stop")
+        void requestWithItsBodyStillComingIsServed() throws Exception {
+            assertServedAcrossStop(false);
+        }
+
+        @Test
+        @DisplayName("So is a later request on a connection kept alive")
+        void laterRequestWithItsBodyStillComingIsServed() throws Exception {
+            assertServedAcrossStop(true);
+        }
+
+        private void assertStopIsPrompt(String sent) throws IOException {
+            HttpProvider provider = createProvider();
+            int port = nextFreePort();
+            try (HttpServerEngine server = createServerEngine(provider, serverConfig(loopbackHost(), port))) {
+                server.setHandler(serverHandler());
+                server.start();
+                try (Socket client = new Socket(loopbackHost(), port)) {
+                    write(client, sent);
+                    pause(SETTLE_MILLIS);
+
+                    long startNanos = System.nanoTime();
+                    server.close();
+
+                    assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos))
+                            .as("stop wall time in ms: no exchange is in flight")
+                            .isLessThan(PROMPT_STOP_MILLIS);
+                }
+            }
+        }
+
+        private void assertServedAcrossStop(boolean afterOneExchange) throws IOException, InterruptedException {
+            HttpProvider provider = createProvider();
+            int port = nextFreePort();
+            String head = " " + requestPath() + " HTTP/1.1\r\nHost: " + loopbackHost() + "\r\n";
+            String status = "HTTP/1.1 " + expectedStatus().code();
+            try (HttpServerEngine server = createServerEngine(provider, serverConfig(loopbackHost(), port))) {
+                server.setHandler(serverHandler());
+                server.start();
+                Thread stopper;
+                try (Socket client = new Socket(loopbackHost(), port)) {
+                    client.setSoTimeout(RAW_READ_TIMEOUT_MS);
+                    if (afterOneExchange) {
+                        write(client, "GET" + head + "\r\n");
+                        assertThat(readResponseHead(client)).startsWith(status);
+                    }
+                    write(client, "POST" + head + "Content-Length: 8\r\n\r\nhalf");
+                    pause(SETTLE_MILLIS);
+
+                    stopper = Thread.ofPlatform().start(server::close);
+                    stopper.join(SETTLE_MILLIS);
+                    assertThat(stopper.isAlive()).as("the stop waits for the request in flight").isTrue();
+
+                    write(client, "rest");
+                    assertThat(readResponseHead(client)).startsWith(status);
+                }
+                stopper.join(PROMPT_STOP_MILLIS);
+                assertThat(stopper.isAlive()).as("the stop ends once the request is answered").isFalse();
+            }
+        }
+
+        private void pause(long millis) {
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+            while (System.nanoTime() < deadline) {
+                LockSupport.parkNanos(deadline - System.nanoTime());
+            }
+        }
+
+        private void write(Socket client, String text) throws IOException {
+            client.getOutputStream().write(text.getBytes(StandardCharsets.US_ASCII));
+            client.getOutputStream().flush();
+        }
+
+        private String readResponseHead(Socket client) throws IOException {
+            StringBuilder head = new StringBuilder();
+            InputStream in = client.getInputStream();
+            while (head.indexOf("\r\n\r\n") < 0) {
+                int next = in.read();
+                if (next < 0) {
+                    break;
+                }
+                head.append((char) next);
+            }
+            return head.toString();
+        }
     }
 
     @Test

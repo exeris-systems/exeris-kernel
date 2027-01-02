@@ -221,19 +221,12 @@ public final class CommunityHttpRequestProcessor {
             state.resetBufferForNewAggregate();
         }
 
-        // Parked on the next request, this connection is serving nothing — it must not hold graceful
-        // shutdown open, because an idle keep-alive connection never closes on its own (issue #282).
+        // Until a request head has arrived this connection is serving nothing, whether it has sent
+        // nothing yet, sits between requests or has sent part of a head, so it must not hold graceful
+        // shutdown open: none of those end on their own before the idle timeout. parseBuffered takes
+        // the busy count back as soon as a head is complete, while its body is still arriving.
         // Streams are busy by default, so a protocol that cannot tell simply never reaches this.
-        //
-        // Only from the second iteration, though: "parked on the next request" is false for a
-        // connection that has served none. Reporting idle before the first read makes a connection
-        // that just passed accept, TLS and PAQS admission eligible to be sealed out, and the
-        // !rearmed branch below then drops its request after reading it in full — no response at
-        // all, on a request that arrived before the drain. The comment there about the peer having
-        // been told to close describes a later iteration; there is no previous response here.
-        if (state.hasServedRequest()) {
-            markIdle();
-        }
+        markIdle();
         ReadResult readResult;
         boolean rearmed;
         try {
@@ -245,11 +238,11 @@ public final class CommunityHttpRequestProcessor {
             return false;
         }
         if (!rearmed) {
-            // The drain committed to teardown while this connection was parked on the next request,
-            // so this stream is not being waited for. Serving now would race a teardown already in
-            // progress — the failure the drain exists to prevent, reached from the other side. The
-            // peer was told to close on the previous response; a request sent anyway is racing us,
-            // and RFC 9112 §9.6 requires a client to tolerate a persistent connection closing.
+            // The drain committed to teardown before this request's head was here, so this stream is
+            // not being waited for. Serving now would race a teardown already in progress — the
+            // failure the drain exists to prevent, reached from the other side. A request that races
+            // the stop sees its connection close without a response, which RFC 9112 §9.6 requires a
+            // client to tolerate.
             return false;
         }
 
@@ -408,6 +401,20 @@ public final class CommunityHttpRequestProcessor {
         return exchange.endsConnection();
     }
 
+    /**
+     * Returns the request at the front of the buffer once all of it is there, else {@code null} to
+     * read on. A complete head with its body still to come marks the connection busy, so that a drain
+     * waits for it. Where the drain refuses that, the result is returned as it is: the caller stops
+     * reading, and {@link #processIteration}, refused the busy count too, dispatches nothing.
+     */
+    private static ReadResult parseBuffered(Http1Codec codec, LoanedBuffer aggregate, long total) {
+        ReadResult parsed = CommunityHttp1RequestReader.tryParseRequest(codec, aggregate, total);
+        if (parsed == null || !parsed.awaitsBody()) {
+            return parsed;
+        }
+        return markBusy() ? null : parsed;
+    }
+
     @SuppressWarnings("PMD.CognitiveComplexity")
     private ReadResult readRequest(Http1Codec codec,
                                    TransportStream stream,
@@ -423,7 +430,7 @@ public final class CommunityHttpRequestProcessor {
         }
 
         if (total > 0) {
-            ReadResult parsed = CommunityHttp1RequestReader.tryParseRequest(codec, aggregate, total);
+            ReadResult parsed = parseBuffered(codec, aggregate, total);
             if (parsed != null) {
                 return parsed;
             }
@@ -448,7 +455,7 @@ public final class CommunityHttpRequestProcessor {
                     return null;
                 }
 
-                ReadResult parsed = CommunityHttp1RequestReader.tryParseRequest(codec, aggregate, total);
+                ReadResult parsed = parseBuffered(codec, aggregate, total);
                 if (parsed != null) {
                     return parsed;
                 }

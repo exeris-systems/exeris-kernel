@@ -5,6 +5,8 @@
 package eu.exeris.kernel.community.websocket;
 
 import eu.exeris.kernel.core.http.http1.Http1RequestParser;
+import eu.exeris.kernel.core.transport.TransportScopes;
+import eu.exeris.kernel.spi.exceptions.transport.TransportStreamClosedException;
 import eu.exeris.kernel.spi.http.HttpHeader;
 import eu.exeris.kernel.spi.http.HttpMethod;
 import eu.exeris.kernel.spi.http.HttpRequest;
@@ -45,7 +47,38 @@ final class CommunityWebSocketUpgradeRequest {
         /* default */ static final Parsed NOT_USABLE = new Parsed(null, true);
     }
 
-    /* default */ static Parsed read(TransportStream stream, MemoryAllocator allocator) {
+    /**
+     * Reads the handshake request of a connection that owes one. Nothing is in flight until it is here,
+     * so the connection is reported idle meanwhile and a stop does not wait for it. A stop that has
+     * committed to teardown by the time the request is here, or that closed the connection under the
+     * read, leaves {@link Parsed#STILL_INCOMPLETE}.
+     */
+    /* default */ static Parsed await(TransportStream stream, MemoryAllocator allocator) {
+        markIdle();
+        Parsed parsed;
+        boolean rearmed;
+        try {
+            parsed = read(stream, allocator);
+        } catch (TransportStreamClosedException _) {
+            return Parsed.STILL_INCOMPLETE;
+        } finally {
+            rearmed = markBusy();
+        }
+        return rearmed ? parsed : Parsed.STILL_INCOMPLETE;
+    }
+
+    private static void markIdle() {
+        if (TransportScopes.STREAM_WORK.isBound()) {
+            TransportScopes.STREAM_WORK.get().markIdle();
+        }
+    }
+
+    /** {@code false} only when the drain has committed to teardown. */
+    private static boolean markBusy() {
+        return !TransportScopes.STREAM_WORK.isBound() || TransportScopes.STREAM_WORK.get().markBusy();
+    }
+
+    private static Parsed read(TransportStream stream, MemoryAllocator allocator) {
         // Off-heap because TransportStream.read documents its target as a LoanedBuffer's segment,
         // and the NIO fallback that would otherwise absorb the mistake is the slow path. One
         // allocation for the life of the handshake, released before the connection starts framing.

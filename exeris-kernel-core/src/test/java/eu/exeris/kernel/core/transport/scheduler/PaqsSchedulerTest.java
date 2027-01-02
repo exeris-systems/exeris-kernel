@@ -4,6 +4,8 @@
  */
 package eu.exeris.kernel.core.transport.scheduler;
 
+import eu.exeris.kernel.spi.time.TimeKernelProviders;
+import eu.exeris.kernel.spi.time.TimeSource;
 import eu.exeris.kernel.core.memory.ResourceArbiter;
 import eu.exeris.kernel.core.memory.ResourceArbiterTestHelper;
 import eu.exeris.kernel.core.memory.WatermarkLevel;
@@ -852,6 +854,101 @@ class PaqsSchedulerTest {
             assertThat(capturedThreadName.get())
                     .as("thread name must have expected format")
                     .isEqualTo("paqs/" + ENGINE + "/HIGH/77");
+        }
+    }
+
+    @Nested
+    @DisplayName("the window between the drain beginning and the seal")
+    class SettleWindow {
+
+        private static final long PAST_THE_WINDOW_NANOS = 1_000_000_000L;
+
+        @Test
+        @DisplayName("a stream that takes up work in the window is still waited for")
+        void reArmInTheWindowIsHonoured() throws InterruptedException {
+            AtomicReference<DrainCoordinator.StreamWork> work = new AtomicReference<>();
+            CountDownLatch parked = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicReference<Boolean> rearmed = new AtomicReference<>();
+            AtomicInteger reads = new AtomicInteger();
+            // The second read ends the first park, on the closing thread and before the seal.
+            TimeSource source = source(() -> {
+                if (reads.incrementAndGet() == 1) {
+                    return 0L;
+                }
+                rearmed.set(work.get().markBusy());
+                release.countDown();
+                return PAST_THE_WINDOW_NANOS;
+            });
+            PaqsScheduler sut = ScopedValue.where(TimeKernelProviders.TIME_SOURCE, source).call(
+                    () -> schedulerAtLevel(WatermarkLevel.NORMAL, stream -> {
+                        work.set(TransportScopes.STREAM_WORK.get());
+                        work.get().markIdle();
+                        parked.countDown();
+                        awaitQuietly(release);
+                    }));
+            sut.schedule(stubStream(1L, new AtomicBoolean()));
+            assertThat(parked.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)).isTrue();
+
+            sut.close();
+            release.countDown();
+
+            assertThat(rearmed.get()).as("markBusy() in the window").isTrue();
+        }
+
+        @Test
+        @DisplayName("a clock that does not move ends the window after one park")
+        void heldClockDoesNotHoldTheStop() throws InterruptedException {
+            CountDownLatch done = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            PaqsScheduler sut = ScopedValue.where(TimeKernelProviders.TIME_SOURCE, source(() -> 0L)).call(
+                    () -> schedulerAtLevel(WatermarkLevel.NORMAL, stream -> {
+                        TransportScopes.STREAM_WORK.get().markIdle();
+                        done.countDown();
+                        awaitQuietly(release);
+                    }));
+            sut.schedule(stubStream(1L, new AtomicBoolean()));
+            assertThat(done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)).isTrue();
+
+            sut.close();
+            release.countDown();
+
+            assertThat(sut.drainCoordinator().isSealed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("with no stream open there is no window")
+        void nothingOpenSkipsTheWindow() {
+            AtomicInteger reads = new AtomicInteger();
+            PaqsScheduler sut = ScopedValue.where(TimeKernelProviders.TIME_SOURCE,
+                            source(reads::incrementAndGet))
+                    .call(() -> schedulerAtLevel(WatermarkLevel.NORMAL, stream -> { }));
+
+            sut.close();
+
+            assertThat(reads).hasValue(0);
+        }
+
+        private static void awaitQuietly(CountDownLatch latch) {
+            try {
+                latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private static TimeSource source(java.util.function.LongSupplier nanos) {
+            return new TimeSource() {
+                @Override
+                public long nanoTime() {
+                    return nanos.getAsLong();
+                }
+
+                @Override
+                public java.time.Instant wallTime() {
+                    return java.time.Instant.EPOCH;
+                }
+            };
         }
     }
 
