@@ -31,7 +31,8 @@ import jdk.jfr.StackTrace;
 @Label("Event-Log Append Failed")
 @Category({"Exeris Kernel", "Events"})
 @Description("Emitted when JdbcEventStreamAppender.append fails for a non-conflict reason (driver "
-        + "error, or an integrity violation that is no lost race). Carries stream type, SQLSTATE, "
+        + "error, an integrity violation that is no lost race, or an interrupt between attempts). "
+        + "Carries stream type, SQLSTATE, "
         + "and the failing exception class — never payload bytes or the failure message (secret-safe).")
 @StackTrace(false)
 public final class EventLogAppendFailedEvent extends Event {
