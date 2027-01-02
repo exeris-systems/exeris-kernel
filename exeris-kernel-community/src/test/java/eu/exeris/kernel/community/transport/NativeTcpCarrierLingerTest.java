@@ -24,6 +24,7 @@ import java.net.Socket;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.concurrent.locks.LockSupport;
 
@@ -105,7 +106,7 @@ class NativeTcpCarrierLingerTest {
     @DisplayName("with an unreadable send buffer, a reader that pauses and then sends receives the whole body")
     void pausedReaderReceivesEverythingWhereTheCountIsUnreadable() throws Exception {
         try (Served served = serve(BUFFERED_BYTES, PaqsScheduler.DRAIN_DEADLINE_NANOS,
-                NativeTcpStreamLinger::hideSendBufferCount)) {
+                stream -> stream.linger().hideSendBufferCount())) {
             Thread stopper = Thread.ofPlatform().start(served.carrier()::stop);
             // Longer than the quiet bound, then input such as a flow-control credit.
             pause(TimeUnit.SECONDS.toNanos(3L));
@@ -115,6 +116,36 @@ class NativeTcpCarrierLingerTest {
             served.peer().shutdownOutput();
             assertThat(stopper.join(Duration.ofSeconds(5L))).isTrue();
         }
+    }
+
+    /**
+     * The reactor may have picked a readable stream just before the stopping thread closes it. The read
+     * then meets a socket handle the close has released, which says nothing about the peer.
+     */
+    @Test
+    @DisplayName("a read that a local close overtook does not count as the peer's end")
+    void readOvertakenByTheCloseIsNotThePeersEnd() throws Exception {
+        AtomicReference<NativeTcpStream> accepted = new AtomicReference<>();
+        try (Served served = serve(SMALL_BYTES, PaqsScheduler.DRAIN_DEADLINE_NANOS, accepted::set)) {
+            assertThat(served.peer().getInputStream().readNBytes(SMALL_BYTES)).hasSize(SMALL_BYTES);
+            NativeTcpStream stream = accepted.get();
+            stream.linger().enable();
+            awaitNothingQueued(stream);
+            stream.close();
+            assertThat(stream.linger().isLingering()).isTrue();
+
+            served.carrier().readIngress(stream);
+
+            assertThat(stream.isRemoteClosed()).isFalse();
+        }
+    }
+
+    private static void awaitNothingQueued(NativeTcpStream stream) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10L);
+        while (stream.hasPendingData() && System.nanoTime() < deadline) {
+            LockSupport.parkNanos(100_000L);
+        }
+        assertThat(stream.hasPendingData()).isFalse();
     }
 
     private static long stopMillis(NativeTcpCarrier carrier) {
@@ -147,7 +178,7 @@ class NativeTcpCarrierLingerTest {
         return serve(bytes, drainDeadlineNanos, _ -> { });
     }
 
-    private static Served serve(int bytes, long drainDeadlineNanos, Consumer<NativeTcpStreamLinger> linger)
+    private static Served serve(int bytes, long drainDeadlineNanos, Consumer<NativeTcpStream> accepted)
             throws Exception {
         int port = freePort();
         CountDownLatch written = new CountDownLatch(1);
@@ -155,7 +186,7 @@ class NativeTcpCarrierLingerTest {
                 null, null, NativeTcpClientTls.none());
         carrier.drainDeadlineNanos(drainDeadlineNanos);
         carrier.setStreamHandler(stream -> {
-            linger.accept(((NativeTcpStream) stream).linger());
+            accepted.accept((NativeTcpStream) stream);
             LoanedBuffer buffer = ALLOCATOR.allocateNetwork(bytes);
             buffer.setSize(bytes);
             stream.queueWrite(buffer, bytes);
