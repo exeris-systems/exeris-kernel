@@ -146,6 +146,19 @@ count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 **A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
 either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
+## 0.13.x → 1.0 — `ANY_VERSION` appends are not refused for contention
+
+A caller that retried `EX-EVENT-6001` to get past a busy stream can drop that retry; its `append` now
+waits instead, with no attempt limit.
+
+An append that violates a constraint other than the key, such as a `CHECK` added to `exeris_event_log`,
+now fails with `EX-EVENT-6001` under an explicit `expectedVersion` too. It was reported as the version
+conflict `EX-EVENT-6008`. Code that handles that conflict by reading the head and appending again no
+longer sees this case. The kernel's own table has no such constraint.
+
+An `EventStreamAppender` binding of your own is held to this by `AbstractEventStreamAppenderTck`:
+remove any attempt limit on `ANY_VERSION`.
+
 ---
 
 ## 0.13.x → 1.0 — `SEPARATED_SCHEMA` requires `persistence.rlsEnabled=true`
