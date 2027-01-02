@@ -1344,7 +1344,7 @@ public final class NativeTcpCarrier implements TransportEngine {
         }
 
         try (LoanedBuffer slab = allocator.allocateCarrierSlab(0)) {
-            int read = stream.readPlainIngress(slab.segment(), (int) slab.capacity());
+            int read = NativeTcpStreamPlainSocketIo.readUnlessClosed(stream, slab.segment(), (int) slab.capacity());
             if (read > 0) {
                 if (stream.isClosed()) {
                     return;
