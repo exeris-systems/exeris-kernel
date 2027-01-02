@@ -263,6 +263,15 @@ A data-modifying statement run through `executeQuery` outside a transaction is n
 
 ---
 
+## 0.13.x → 1.0 — TLS sessions count against the memory budget
+
+This is the step for a deployment that serves or dials TLS and sizes `memory.offHeapBudgetBytes`
+closely. Each TLS connection's session memory, at least 4 KiB, is now part of the kernel allocator's
+live bytes, so allocator statistics read higher and memory pressure starts sooner. Add it to the
+budget for your peak connection count.
+
+---
+
 ## 0.13.x → 1.0 — `TelemetrySettings` gains two components (ADR-117)
 
 This is the step for code that takes `ConfigProvider.TelemetrySettings` apart, and for a

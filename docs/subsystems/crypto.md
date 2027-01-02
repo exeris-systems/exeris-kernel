@@ -69,6 +69,16 @@ construction and closes it exactly once — not via `LoanedBuffer.retain()`, but
 `VarHandle`-CAS reference count (a separate counter from the `LoanedBuffer`'s own) drops from 1 to
 0. See NativeCipherContext Lifecycle below for the exact sequence.
 
+**Which allocator that is (Community transport).** An engine takes the allocator bound in
+`KernelProviders.MEMORY_ALLOCATOR` on the thread that builds it. `NativeTcpCarrier` binds its own
+allocator around every listener and client engine build, so accepted and dialled sessions are counted
+by the allocator that counts the carrier's stream buffers, whatever the accepting or dialling thread
+has bound. A caller that builds an engine through the provider directly, with nothing bound, gets an
+allocator of that engine's own.
+
+**TCK:** `AbstractBootedTlsSessionMemoryTck` — a booted listener's TLS connections hold session memory
+in the kernel allocator and return it on close.
+
 | Feature          | Standard Panama (JSSE/Netty)  | Exeris Off-Heap TLS                            |
 |:-----------------|:------------------------------|:-----------------------------------------------|
 | Lifecycle        | Manual / Cleaner-based        | RAII (`NativeCipherContext` ref-count)         |
