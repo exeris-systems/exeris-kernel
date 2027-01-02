@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -621,8 +623,8 @@ class JdbcPersistenceConnectionTest {
         @DisplayName("$10 is replaced with a single ?")
         void twoDigitPlaceholder() {
             String result = JdbcPersistenceConnection.translateParams(
-                    "INSERT INTO t VALUES ($10)");
-            assertThat(result).isEqualTo("INSERT INTO t VALUES (?)");
+                    "INSERT INTO t VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)");
+            assertThat(result).isEqualTo("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         }
 
         @Test
@@ -648,33 +650,59 @@ class JdbcPersistenceConnectionTest {
         @DisplayName("$N inside single quotes is preserved, real placeholders are translated")
         void placeholdersInSingleQuotedLiteralArePreserved() {
             String result = JdbcPersistenceConnection.translateParams(
-                    "SELECT '$1' AS literal, id FROM t WHERE id = $2");
-            assertThat(result).isEqualTo("SELECT '$1' AS literal, id FROM t WHERE id = ?");
+                    "SELECT '$2' AS literal, id FROM t WHERE id = $1");
+            assertThat(result).isEqualTo("SELECT '$2' AS literal, id FROM t WHERE id = ?");
         }
 
         @Test
         @DisplayName("$N inside double quotes is preserved, real placeholders are translated")
         void placeholdersInDoubleQuotedIdentifierArePreserved() {
             String result = JdbcPersistenceConnection.translateParams(
-                    "SELECT \"$1_col\" FROM t WHERE id = $2");
-            assertThat(result).isEqualTo("SELECT \"$1_col\" FROM t WHERE id = ?");
+                    "SELECT \"$2_col\" FROM t WHERE id = $1");
+            assertThat(result).isEqualTo("SELECT \"$2_col\" FROM t WHERE id = ?");
         }
 
         @Test
         @DisplayName("$N inside line and block comments is preserved")
         void placeholdersInCommentsArePreserved() {
-            String sql = "SELECT $1 -- keep $2 in comment\n/* keep $3 */ WHERE id = $4";
+            String sql = "SELECT $1 -- keep $3 in comment\n/* keep $4 */ WHERE id = $2";
             String result = JdbcPersistenceConnection.translateParams(sql);
-            assertThat(result).isEqualTo("SELECT ? -- keep $2 in comment\n/* keep $3 */ WHERE id = ?");
+            assertThat(result).isEqualTo("SELECT ? -- keep $3 in comment\n/* keep $4 */ WHERE id = ?");
         }
 
         @Test
         @DisplayName("$N inside dollar-quoted bodies is preserved")
         void placeholdersInDollarQuotedBodiesArePreserved() {
-            String sql = "SELECT $$body $1$$, $2, $tag$keep $3$tag$, $4";
+            String sql = "SELECT $$body $3$$, $1, $tag$keep $4$tag$, $2";
             String result = JdbcPersistenceConnection.translateParams(sql);
-            assertThat(result).isEqualTo("SELECT $$body $1$$, ?, $tag$keep $3$tag$, ?");
+            assertThat(result).isEqualTo("SELECT $$body $3$$, ?, $tag$keep $4$tag$, ?");
         }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "SELECT $2",
+                "SELECT $0",
+                "SELECT $1, $3",
+                "SELECT $1, $1, $3",
+                "SELECT $99999999999999999999",
+                "SELECT $2, $1, ?",
+                "SELECT ?, $1",
+                "SELECT $1, ?"
+        })
+        @DisplayName("numbering that cannot be mapped, or a ? beside $N, is refused with EX-PERS-5003")
+        void unmappableNumberingRefused(String sql) {
+            assertThatThrownBy(() -> JdbcPersistenceConnection.translateParams(sql))
+                    .isInstanceOfSatisfying(PersistenceProviderException.class,
+                            e -> assertThat(e.errorCode()).isEqualTo(KernelErrorCodes.EX_PERS_5003));
+        }
+
+        @Test
+        @DisplayName("a ?? operator escape takes no parameter position")
+        void operatorEscapeTakesNoPosition() {
+            assertThat(JdbcPersistenceConnection.translateParams("SELECT $2::jsonb ?? $1"))
+                    .isEqualTo("SELECT ?::jsonb ?? ?");
+        }
+
     }
 
     @Nested

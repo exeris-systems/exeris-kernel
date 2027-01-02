@@ -213,6 +213,23 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
 
 ---
 
+## 0.13.x → 1.0 — a `$N` placeholder binds by its number
+
+This is the step for SQL passed to `PersistenceConnection.prepare` whose placeholders are not written
+`$1, $2, …` once each in ascending order, or stand beside a `?` marker.
+
+1. **Bind each number once.** `WHERE owner = $1 OR editor = $1` used to need `bindUuid(0, id)` and
+   `bindUuid(1, id)`. Index 0 now fills both, and the second call fails because the statement has no
+   `$2`. Remove it, and renumber the binds that followed it.
+2. **Bind by number, not by position.** For `SET name = $2 WHERE id = $1`, index 0 is now `id`. Code
+   that bound in the order the placeholders stood must swap its indexes. Where the two types are
+   compatible nothing fails, so search for these statements rather than waiting for an error.
+3. **Close gaps.** `$1, $3` is refused with `EX-PERS-5003`.
+4. **Do not mix `?` with `$N`.** Such a statement is refused with `EX-PERS-5003`. Number every
+   parameter. SQL that uses only `?` still binds by position.
+
+---
+
 ## 0.13.x → 1.0 — a row-returning write outside a transaction is committed
 
 A data-modifying statement run through `executeQuery` outside a transaction is now persisted (see

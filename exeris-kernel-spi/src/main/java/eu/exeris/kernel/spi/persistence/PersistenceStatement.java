@@ -30,7 +30,15 @@ import java.util.UUID;
  * }
  *
  * <h2>Parameter Indexing</h2>
- * <p>Parameters are <b>zero-based</b> ({@code $1} = index 0, {@code $2} = index 1).
+ * <p>Parameters are <b>zero-based</b> ({@code $1} = index 0, {@code $2} = index 1). The index
+ * follows the number written in the SQL, not where the placeholder stands:
+ * <ul>
+ *   <li>placeholders may be written in any order, and one number may appear several times;</li>
+ *   <li>one {@code bind*} call supplies the value for every appearance of its number;</li>
+ *   <li>the numbers run from {@code $1} with no gap. A statement that leaves one is refused with
+ *       {@value eu.exeris.kernel.spi.exceptions.KernelErrorCodes#EX_PERS_5003}, when it is
+ *       prepared or when it is executed.</li>
+ * </ul>
  *
  * <p><b>Allocation:</b> zero-alloc on hot path for the primitive binders and
  * {@link #bindNull(int)}; allocates for {@link #bindString}, {@link #bindBytes},

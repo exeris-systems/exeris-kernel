@@ -396,6 +396,12 @@
     "justification": "SPI javadoc, stable spi.http: the descriptor is unchanged. A request whose header field cannot be written under the same rule is refused with IllegalArgumentException, with no octet sent and the body left to the caller; KernelWebClient passes that refusal on without asking the retry policy. Response fields are read one char per octet, so an obs-text octet is no longer replaced by U+FFFD. AbstractHttpHeaderCharsetTck asserts the rule. The SPI compatibility gate diffs signatures only and does not read this entry."
   },
   {
+    "signature": "eu.exeris.kernel.spi.persistence.PersistenceConnection#prepare(java.lang.String)",
+    "since": "1.0",
+    "adr": "ADR-100",
+    "justification": "SPI javadoc and behaviour, stable spi.persistence: the descriptor is unchanged. A $N placeholder takes the value bound at index N-1 wherever it stands and however often it appears, as PersistenceStatement already said for $1 and $2; the Community driver bound by position. A gap in the numbers is refused with EX-PERS-5003, and so is, in the Community driver, a ? marker beside $N. AbstractPersistenceStatementTck holds an engine to the rule. SQL that writes $1, $2, ... once each in order is unaffected. MIGRATION.md carries the step. The SPI compatibility gate diffs signatures only and does not read this entry."
+  },
+  {
     "signature": "eu.exeris.kernel.spi.persistence.PersistenceConnection#commit()",
     "since": "1.0",
     "adr": "ADR-077",
