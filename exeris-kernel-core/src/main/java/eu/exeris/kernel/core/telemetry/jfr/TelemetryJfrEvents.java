@@ -4,9 +4,11 @@
  */
 package eu.exeris.kernel.core.telemetry.jfr;
 
+import eu.exeris.kernel.spi.exceptions.KernelErrorCodes;
 import jdk.jfr.Category;
 import jdk.jfr.Description;
 import jdk.jfr.Event;
+import jdk.jfr.FlightRecorder;
 import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
@@ -97,25 +99,28 @@ public final class TelemetryJfrEvents {
     /**
      * Strongly-typed JFR event for transport bind and engine-start lifecycle.
      *
-     * <p>Emitted on {@link eu.exeris.kernel.spi.exceptions.transport.TransportException}
-     * with code {@code EX-NET-4001} (bind failure) or {@code EX-NET-4005} (start failure).
-     * Fields map directly to the {@code rawArgs} binary layout documented in
-     * {@code TransportException}.
+     * <p>A driver emits it once when its listener has started, with an empty error code, and when
+     * the engine could not start, with the code of the
+     * {@link eu.exeris.kernel.spi.exceptions.transport.TransportException} it throws:
+     * {@code EX-NET-4001} (bind failure) or {@code EX-NET-4005} (start failure). Fields map
+     * directly to the {@code rawArgs} binary layout documented in {@code TransportException}.
      */
     @Name("eu.exeris.kernel.telemetry.TransportBind")
     @Label("Transport Bind / Start")
-    @Description("Emitted on transport bind or engine-start — maps to EX-NET-4001 / EX-NET-4005")
+    @Description("A listener started (empty error code), or an engine could not start "
+            + "(EX-NET-4001 / EX-NET-4005)")
     @Category({"Exeris Kernel", "Transport"})
     @StackTrace(false)
     public static final class TransportBindJfrEvent extends Event {
         /**
-         * Either {@code EX-NET-4001} (bind failure) or {@code EX-NET-4005} (start failure).
+         * {@code EX-NET-4001} (bind failure), {@code EX-NET-4005} (start failure), or empty when the
+         * listener started.
          */
         @Label("Error Code")
         public String errorCode;
 
         /**
-         * Name of the transport engine that failed to bind or start.
+         * Name of the transport engine.
          */
         @Label("Transport Name")
         public String transportName;
@@ -141,6 +146,28 @@ public final class TelemetryJfrEvents {
         // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
         super();
     }
+
+        /**
+         * Records a listener that started, or an engine that could not.
+         *
+         * @param errorCode     the code of the exception, or the empty string for a start that succeeded
+         * @param transportName name of the transport engine
+         * @param port          the bound port, or the configured one if the start failed
+         * @param component     the emitting component, a compile-time constant
+         */
+        public static void emit(String errorCode, String transportName, int port, String component) {
+            if (!FlightRecorder.isInitialized()) {
+                return;
+            }
+            TransportBindJfrEvent event = new TransportBindJfrEvent();
+            if (event.isEnabled()) {
+                event.errorCode = errorCode;
+                event.transportName = transportName;
+                event.port = port;
+                event.component = component;
+                event.commit();
+            }
+        }
 
     }
 
@@ -248,6 +275,27 @@ public final class TelemetryJfrEvents {
         // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
         super();
     }
+
+        /**
+         * Records an allocation that could not be met.
+         *
+         * @param requestedBytes bytes the failed allocation asked for
+         * @param availableBytes bytes the allocator still had, {@code 0} if it does not know
+         * @param component      the emitting component, a compile-time constant
+         */
+        public static void emit(long requestedBytes, long availableBytes, String component) {
+            if (!FlightRecorder.isInitialized()) {
+                return;
+            }
+            MemoryExhaustionJfrEvent event = new MemoryExhaustionJfrEvent();
+            if (event.isEnabled()) {
+                event.errorCode = KernelErrorCodes.EX_MEM_1001;
+                event.requestedBytes = requestedBytes;
+                event.availableBytes = availableBytes;
+                event.component = component;
+                event.commit();
+            }
+        }
 
     }
 

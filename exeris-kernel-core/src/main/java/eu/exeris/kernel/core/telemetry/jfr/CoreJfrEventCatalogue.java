@@ -92,10 +92,12 @@ public final class CoreJfrEventCatalogue {
                     "eu.exeris.kernel.core.flow.WakeOnLoadFallbackEvent",
                     "eu.exeris.kernel.core.flow.ChoreographyStartIgnoredEvent")),
             // memory — taken on whichever virtual thread is allocating, and a pressure episode
-            // produces them in a burst.
+            // produces them in a burst. The exhaustion event is warmed for a second reason: its
+            // first use is the moment at which loading a class may itself fail.
             Map.entry("memory", List.of(
                     "eu.exeris.kernel.core.memory.MemoryPressureEvent",
-                    "eu.exeris.kernel.core.memory.ResourceArbiterDecisionEvent")),
+                    "eu.exeris.kernel.core.memory.ResourceArbiterDecisionEvent",
+                    "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$MemoryExhaustionJfrEvent")),
             // persistence — per session, per connection and per transaction, on the request virtual thread.
             // JfrCommitDropEvent belongs here rather than in the cold list: it fires from
             // JfrEventCommitter.offer when the ring is full, on the same request virtual thread as
@@ -178,7 +180,7 @@ public final class CoreJfrEventCatalogue {
             "eu.exeris.kernel.core.storage.StorageBootstrapSelectedEvent",
             // The sink stack below is cold for a different reason than the rest of this list: not
             // because it is cheap or rare, but because this kernel has no seam to warm it from. The
-            // two entries reach that state by different routes, so each states its own; a reason
+            // two groups reach that state by different routes, so each states its own; a reason
             // shared across entries holds for one of them and is false for the rest.
             //
             // AsyncTelemetryDropEvent: no main source anywhere in the reactor constructs an
@@ -186,9 +188,9 @@ public final class CoreJfrEventCatalogue {
             // and CoreAsyncTelemetryRingBufferTckTest and from nothing else, so there is no
             // construction site to warm it at.
             "eu.exeris.kernel.core.telemetry.AsyncTelemetryDropEvent",
-            // The six TelemetryJfrEvents below: a main source does construct the sink that emits
+            // The four TelemetryJfrEvents below: a main source does construct the sink that emits
             // them — CommunityTelemetryProvider.createSinks builds a JfrTelemetrySink whenever
-            // TelemetryConfig.jfrSinkEnabled() — and these six are exactly what it emits, from
+            // TelemetryConfig.jfrSinkEnabled() — and nothing but that sink emits these four, from
             // increment/gauge/latency and from the typed error events. What makes them cold sits
             // one level further out: nothing in this kernel calls createSinks, nothing binds
             // KernelProviders.TELEMETRY_SINKS, and no Subsystem reports the name "telemetry", so
@@ -201,7 +203,7 @@ public final class CoreJfrEventCatalogue {
             "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$KernelLatencyJfrEvent",
             "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$KernelLifecycleJfrEvent",
             "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$KernelMetricJfrEvent",
-            "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$MemoryExhaustionJfrEvent",
+            // Once per engine start, on the thread that starts it.
             "eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents$TransportBindJfrEvent"));
 
     private CoreJfrEventCatalogue() {

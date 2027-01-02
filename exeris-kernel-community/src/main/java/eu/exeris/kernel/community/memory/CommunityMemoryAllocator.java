@@ -6,6 +6,7 @@ package eu.exeris.kernel.community.memory;
 
 import eu.exeris.kernel.core.memory.AbstractLoanedBuffer;
 import eu.exeris.kernel.core.memory.LeakTracker;
+import eu.exeris.kernel.core.telemetry.jfr.TelemetryJfrEvents.MemoryExhaustionJfrEvent;
 import eu.exeris.kernel.spi.exceptions.memory.MemoryExhaustedException;
 import eu.exeris.kernel.spi.memory.AllocationHint;
 import eu.exeris.kernel.spi.memory.LeakDetectionMode;
@@ -218,7 +219,17 @@ final class CommunityMemoryAllocator implements MemoryAllocator {
             }
             return buffer;
         } catch (OutOfMemoryError oom) {
-            throw new MemoryExhaustedException(capacityBytes, 0L, oom);
+            MemoryExhaustedException exhausted = new MemoryExhaustedException(capacityBytes, 0L, oom);
+            recordExhaustion(capacityBytes);
+            throw exhausted;
+        }
+    }
+
+    private static void recordExhaustion(long requestedBytes) {
+        try {
+            MemoryExhaustionJfrEvent.emit(requestedBytes, 0L, "CommunityMemoryAllocator");
+        } catch (OutOfMemoryError _) {
+            // The heap is exhausted too, so the event is lost. The caller still gets its exception.
         }
     }
 

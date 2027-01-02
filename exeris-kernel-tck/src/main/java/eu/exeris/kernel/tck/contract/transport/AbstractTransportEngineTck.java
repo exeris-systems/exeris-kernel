@@ -4,27 +4,35 @@
  */
 package eu.exeris.kernel.tck.contract.transport;
 
+import eu.exeris.kernel.spi.exceptions.transport.TransportException;
 import eu.exeris.kernel.spi.transport.StreamHandler;
 import eu.exeris.kernel.spi.transport.TransportEngine;
 import eu.exeris.kernel.spi.transport.TransportMode;
 import eu.exeris.kernel.spi.transport.TransportStats;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * TCK: Abstract base for {@link TransportEngine} lifecycle verification.
@@ -43,11 +51,14 @@ import java.util.concurrent.TimeUnit;
  *       configured limit is a policy decision, not an accept-path defect</li>
  *   <li>{@code stop()} lets a stream that is already mid-exchange finish and deliver its response
  *       before the transport is torn down</li>
+ *   <li>a listener that started, and one that could not, is recorded as a {@code TransportBind} JFR event</li>
  * </ul>
  *
  * @since 0.5
  */
 public abstract class AbstractTransportEngineTck {
+
+    private static final String BIND_EVENT = "eu.exeris.kernel.telemetry.TransportBind";
 
     /** Small enough to reach in a unit test; nothing about the mechanism is size-dependent. */
     private static final int CEILING = 2;
@@ -322,6 +333,70 @@ public abstract class AbstractTransportEngineTck {
         assertThat(bounded.stats().totalRejected())
                 .as("a refusal the engine does not count is a refusal an operator cannot see")
                 .isPositive();
+    }
+
+    @Nested
+    @DisplayName("start() is recorded in JFR")
+    class StartTelemetry {
+
+        /** Groups the assertions for the start event. */
+        StartTelemetry() {
+            // Declared, not added: the implicit no-arg constructor, written out so it can carry a comment.
+            super();
+        }
+
+        @Test
+        @DisplayName("a started listener is recorded with its port and no error code")
+        void startedListenerIsRecorded(@TempDir Path directory) throws IOException {
+            int port = freePort();
+            List<RecordedEvent> events;
+            try (TransportEngine started = createEngineWithHandler(port, stream -> { })) {
+                events = recordBinds(directory, started::start);
+            }
+
+            assertThat(events).singleElement().satisfies(event -> {
+                assertThat(event.getString("errorCode")).isEmpty();
+                assertThat(event.getInt("port")).isEqualTo(port);
+                assertThat(event.getString("transportName")).isNotBlank();
+            });
+        }
+
+        @Test
+        @DisplayName("a port already in use is recorded with the error code of the exception")
+        void occupiedPortIsRecorded(@TempDir Path directory) throws IOException {
+            int port = freePort();
+            try (TransportEngine holder = createEngineWithHandler(port, stream -> { });
+                 TransportEngine refused = createEngineWithHandler(port, stream -> { })) {
+                holder.start();
+                AtomicReference<String> code = new AtomicReference<>();
+
+                List<RecordedEvent> events = recordBinds(directory, () -> {
+                    TransportException failure = catchThrowableOfType(TransportException.class, refused::start);
+                    assertThat(failure).as("the port is taken").isNotNull();
+                    code.set(failure.errorCode());
+                });
+
+                assertThat(events).singleElement().satisfies(event -> {
+                    assertThat(event.getString("errorCode")).isEqualTo(code.get());
+                    assertThat(event.getInt("port")).isEqualTo(port);
+                });
+            }
+        }
+
+        private List<RecordedEvent> recordBinds(Path directory, Runnable action) throws IOException {
+            Path dump = directory.resolve("bind.jfr");
+            try (Recording recording = new Recording()) {
+                recording.enable(BIND_EVENT);
+                recording.start();
+                action.run();
+                recording.stop();
+                recording.dump(dump);
+            }
+            // A recording also carries the JVM's own events.
+            return RecordingFile.readAllEvents(dump).stream()
+                    .filter(event -> BIND_EVENT.equals(event.getEventType().getName()))
+                    .toList();
+        }
     }
 
     @Nested
