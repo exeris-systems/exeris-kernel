@@ -13,7 +13,8 @@ import java.util.List;
 /**
  * One successfully parsed HTTP/1.x request: the request line and headers, plus enough framing
  * information for the caller to locate and later discard the body bytes in the aggregate buffer
- * they were parsed from.
+ * they were parsed from. {@link #BODY_PENDING} stands for a request whose head is complete and
+ * whose body is not yet all there.
  *
  * @param method        the parsed request method
  * @param path          the request-target exactly as sent on the wire
@@ -32,4 +33,13 @@ record ReadResult(HttpMethod method,
                   int bodyLength,
                   long consumedBytes,
                   boolean keepAlive) {
+
+    /** The head of a servable request has arrived and its body has not; no component carries a value. */
+    /* default */ static final ReadResult BODY_PENDING =
+            new ReadResult(null, null, null, List.of(), -1L, 0, 0L, false);
+
+    /** Whether this is {@link #BODY_PENDING} rather than a request that can be dispatched. */
+    /* default */ boolean awaitsBody() {
+        return bodyStart < 0;
+    }
 }

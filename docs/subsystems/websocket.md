@@ -130,6 +130,11 @@ the handler is bound **around** `boot()` and not inside it — the subsystem rea
 during `start()`, and a binding established inside the boot lambda arrives after the subsystem that
 needed it. An embedded caller binds nothing and hands the handler to `setHandler` directly.
 
+**`stop()` does not wait for a handshake that has not arrived.** A connection that has sent nothing,
+or part of its upgrade request, is released at once without a status. An accepted session is an open
+stream and is waited for until its handler returns, under the transport's drain deadline
+([transport](transport.md#graceful-shutdown-phase-order-since-011)).
+
 ## Hot path
 
 **Both directions work on a `LoanedBuffer`'s segment; neither copies through the heap to move

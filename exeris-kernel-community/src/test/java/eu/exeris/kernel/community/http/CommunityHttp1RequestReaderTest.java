@@ -97,7 +97,7 @@ class CommunityHttp1RequestReaderTest {
     }
 
     @Test
-    void aRequestWhoseBodyHasNotArrivedYieldsNothing() {
+    void aRequestWhoseBodyHasNotArrivedIsReportedAsAwaitingIt() {
         // Content-Length declares more than the buffer holds. The single pass has already visited
         // the fields by this point, so the check that matters is that the reader still reports
         // "not yet" rather than handing on a request with a short body.
@@ -105,8 +105,8 @@ class CommunityHttp1RequestReaderTest {
 
         withRequest(request, (codec, buffer, total) ->
                 assertThat(CommunityHttp1RequestReader.tryParseRequest(codec, buffer, total))
-                        .as("incomplete body must not produce a request")
-                        .isNull());
+                        .as("an incomplete body must not produce a request to dispatch")
+                        .satisfies(result -> assertThat(result.awaitsBody()).isTrue()));
     }
 
     @Test

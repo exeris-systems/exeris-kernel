@@ -146,6 +146,19 @@ count: drop it with `DROP INDEX CONCURRENTLY` and build it again.
 **A role needs membership in the table's owning role and `CREATE` on its schema to build it.** Without
 either, registration logs a warning naming the table and the statement, and continues. Run the statement as the table owner.
 
+## 0.13.x → 1.0 — `ANY_VERSION` appends are not refused for contention
+
+A caller that retried `EX-EVENT-6001` to get past a busy stream can drop that retry; its `append` now
+waits instead, with no attempt limit.
+
+An append that violates a constraint other than the key, such as a `CHECK` added to `exeris_event_log`,
+now fails with `EX-EVENT-6001` under an explicit `expectedVersion` too. It was reported as the version
+conflict `EX-EVENT-6008`. Code that handles that conflict by reading the head and appending again no
+longer sees this case. The kernel's own table has no such constraint.
+
+An `EventStreamAppender` binding of your own is held to this by `AbstractEventStreamAppenderTck`:
+remove any attempt limit on `ANY_VERSION`.
+
 ---
 
 ## 0.13.x → 1.0 — `persistence.rlsEnabled` is `true` by default
@@ -229,6 +242,23 @@ inside `executeManaged`, `execute` or an isolated `inReadSession`.
    PostgreSQL aborts the transaction at the failed statement and turns the `COMMIT` into a rollback;
    that used to be reported as success, and now `commit()` throws (`25P02`). Test for the condition in
    SQL instead (`ON CONFLICT`, `EXISTS`).
+
+---
+
+## 0.13.x → 1.0 — a `$N` placeholder binds by its number
+
+This is the step for SQL passed to `PersistenceConnection.prepare` whose placeholders are not written
+`$1, $2, …` once each in ascending order, or stand beside a `?` marker.
+
+1. **Bind each number once.** `WHERE owner = $1 OR editor = $1` used to need `bindUuid(0, id)` and
+   `bindUuid(1, id)`. Index 0 now fills both, and the second call fails because the statement has no
+   `$2`. Remove it, and renumber the binds that followed it.
+2. **Bind by number, not by position.** For `SET name = $2 WHERE id = $1`, index 0 is now `id`. Code
+   that bound in the order the placeholders stood must swap its indexes. Where the two types are
+   compatible nothing fails, so search for these statements rather than waiting for an error.
+3. **Close gaps.** `$1, $3` is refused with `EX-PERS-5003`.
+4. **Do not mix `?` with `$N`.** Such a statement is refused with `EX-PERS-5003`. Number every
+   parameter. SQL that uses only `?` still binds by position.
 
 ---
 

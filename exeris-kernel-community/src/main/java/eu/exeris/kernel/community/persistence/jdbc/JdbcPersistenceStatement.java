@@ -26,7 +26,9 @@ import java.util.function.BooleanSupplier;
  * Each {@code bind*} method calls the exact typed JDBC setter — no boxing, no varargs.
  *
  * <h2>Parameter Indexing</h2>
- * <p>SPI uses zero-based indices. JDBC is one-based. All methods add {@code 1}.
+ * <p>The SPI index {@code n} is the placeholder {@code $(n+1)}. A {@code bind*} call sets every JDBC
+ * position that placeholder was translated to, which for placeholders written once each in ascending
+ * order is position {@code n+1} alone.
  *
  * <h2>Standalone writes</h2>
  * <p>Outside an explicit transaction, a write is committed before {@code executeQuery} or
@@ -39,6 +41,7 @@ import java.util.function.BooleanSupplier;
 final class JdbcPersistenceStatement implements PersistenceStatement {
 
     private final PreparedStatement prepStmt;
+    private final PlaceholderTranslation translation;
     private final String sql;
     private final BooleanSupplier inTransaction;
     private final WriteCompletion writeCompletion;
@@ -51,10 +54,12 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     }
 
     /* default */ JdbcPersistenceStatement(PreparedStatement prepStmt,
+                                           PlaceholderTranslation translation,
                                            String sql,
                                            BooleanSupplier inTransaction,
                                            WriteCompletion writeCompletion) {
         this.prepStmt = prepStmt;
+        this.translation = translation;
         this.sql = sql;
         this.inTransaction = inTransaction;
         this.writeCompletion = writeCompletion;
@@ -65,7 +70,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindInt(int index, int value) {
         ensureOpen();
         try {
-            prepStmt.setInt(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setInt(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -76,7 +85,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindLong(int index, long value) {
         ensureOpen();
         try {
-            prepStmt.setLong(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setLong(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -87,7 +100,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindShort(int index, short value) {
         ensureOpen();
         try {
-            prepStmt.setShort(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setShort(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -98,7 +115,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindFloat(int index, float value) {
         ensureOpen();
         try {
-            prepStmt.setFloat(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setFloat(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -109,7 +130,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindDouble(int index, double value) {
         ensureOpen();
         try {
-            prepStmt.setDouble(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setDouble(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -120,7 +145,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindBoolean(int index, boolean value) {
         ensureOpen();
         try {
-            prepStmt.setBoolean(index + 1, value);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setBoolean(position, value);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -131,11 +160,15 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindString(int index, String value) {
         ensureOpen();
         try {
-            if (value == null) {
-                prepStmt.setNull(index + 1, Types.VARCHAR);
-            } else {
-                prepStmt.setString(index + 1, value);
-            }
+            int position = translation.firstPosition(index);
+            do {
+                if (value == null) {
+                    prepStmt.setNull(position, Types.VARCHAR);
+                } else {
+                    prepStmt.setString(position, value);
+                }
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -146,11 +179,15 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindUuid(int index, UUID value) {
         ensureOpen();
         try {
-            if (value == null) {
-                prepStmt.setNull(index + 1, Types.OTHER);
-            } else {
-                prepStmt.setObject(index + 1, value);
-            }
+            int position = translation.firstPosition(index);
+            do {
+                if (value == null) {
+                    prepStmt.setNull(position, Types.OTHER);
+                } else {
+                    prepStmt.setObject(position, value);
+                }
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -161,11 +198,15 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindBytes(int index, byte[] value) {
         ensureOpen();
         try {
-            if (value == null) {
-                prepStmt.setNull(index + 1, Types.BINARY);
-            } else {
-                prepStmt.setBytes(index + 1, value);
-            }
+            int position = translation.firstPosition(index);
+            do {
+                if (value == null) {
+                    prepStmt.setNull(position, Types.BINARY);
+                } else {
+                    prepStmt.setBytes(position, value);
+                }
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -176,11 +217,15 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindInstant(int index, Instant value) {
         ensureOpen();
         try {
-            if (value == null) {
-                prepStmt.setNull(index + 1, Types.TIMESTAMP_WITH_TIMEZONE);
-            } else {
-                prepStmt.setTimestamp(index + 1, Timestamp.from(value));
-            }
+            int position = translation.firstPosition(index);
+            do {
+                if (value == null) {
+                    prepStmt.setNull(position, Types.TIMESTAMP_WITH_TIMEZONE);
+                } else {
+                    prepStmt.setTimestamp(position, Timestamp.from(value));
+                }
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);
@@ -191,7 +236,11 @@ final class JdbcPersistenceStatement implements PersistenceStatement {
     public PersistenceStatement bindNull(int index) {
         ensureOpen();
         try {
-            prepStmt.setNull(index + 1, Types.NULL);
+            int position = translation.firstPosition(index);
+            do {
+                prepStmt.setNull(position, Types.NULL);
+                position = translation.nextPosition(index, position);
+            } while (position != 0);
             return this;
         } catch (SQLException sqlEx) {
             throw mapSql(sqlEx);

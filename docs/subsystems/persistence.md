@@ -165,6 +165,24 @@ PostgreSQL 16.
 
 ---
 
+## Statement parameters
+
+A parameter is addressed by its number: `$1` is index 0, wherever it stands and however often it
+appears. One `bind*` call supplies every appearance. The numbers run from `$1` with no gap; a gap is
+refused with `EX-PERS-5003`.
+
+Community translates `$N` to the JDBC `?` marker at `prepare`. SQL that writes `$1, $2, …` once each
+in ascending order is translated marker for marker and keeps no map; any other numbering carries a
+map from JDBC position to parameter number, and a `bind*` call sets each position of its number. A
+statement with `$N` placeholders cannot also carry a `?` parameter marker, which has no number, and is
+refused with `EX-PERS-5003`; `??`, the PostgreSQL driver's escape for the `?` operator, is not a marker.
+Placeholders inside string literals, quoted identifiers, comments and dollar-quoted bodies are text.
+
+**TCK:** `AbstractPersistenceStatementTck`, bound by Community on H2 (default build) and on
+PostgreSQL (`CommunityPersistenceStatementIT`, `@Tag("integration")`).
+
+---
+
 ## Multi-Tenancy Isolation Strategies
 
 Exeris supports three levels of physical isolation, resolved transparently through the `StorageContext`:

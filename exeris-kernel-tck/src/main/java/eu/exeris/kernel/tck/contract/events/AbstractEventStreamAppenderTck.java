@@ -14,9 +14,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -45,6 +53,10 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
  *       {@code close()} on the same reference). Enforced via a tracking payload asserting at least
  *       one {@code close()} downstream.</li>
  *   <li>Null arguments raise {@link NullPointerException}.</li>
+ *   <li><b>{@code ANY_VERSION} is unconditional under contention:</b> {@value #WRITERS} concurrent
+ *       appends to one stream all commit, at the sequences {@code 1..}{@value #WRITERS}.</li>
+ *   <li><b>One winner per expected version:</b> of {@value #WRITERS} concurrent appends with the same
+ *       {@code expectedVersion} exactly one commits and the rest raise the conflict.</li>
  * </ol>
  *
  * <h2>Usage</h2>
@@ -61,6 +73,8 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
  */
 @DisplayName("EventStreamAppender TCK — durable append + ordering/OCC contract")
 public abstract class AbstractEventStreamAppenderTck {
+
+    private static final int WRITERS = 32;
 
     /**
      * Creates a fresh, ready-to-use {@link EventStreamAppender}.
@@ -204,6 +218,61 @@ public abstract class AbstractEventStreamAppenderTck {
                 streamId, EventStreamAppender.ANY_VERSION, descriptor(streamId), EventPayload.empty()))
                 .as("append() with non-null args MUST complete without throwing")
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @Timeout(value = 120, unit = TimeUnit.SECONDS)
+    @DisplayName("concurrent ANY_VERSION appends to one stream all commit, with contiguous sequences")
+    void concurrentUnconditionalAppendsAllCommit() throws InterruptedException {
+        StreamId streamId = freshStreamId();
+        Queue<Long> committed = new ConcurrentLinkedQueue<>();
+        Queue<RuntimeException> refused = new ConcurrentLinkedQueue<>();
+
+        race(streamId, EventStreamAppender.ANY_VERSION, committed, refused);
+
+        assertThat(refused).as("an ANY_VERSION append MUST NOT be refused for losing a race").isEmpty();
+        assertThat(committed)
+                .containsExactlyInAnyOrderElementsOf(LongStream.rangeClosed(1, WRITERS).boxed().toList());
+    }
+
+    @Test
+    @Timeout(value = 120, unit = TimeUnit.SECONDS)
+    @DisplayName("concurrent appends with one expectedVersion have a single winner")
+    void concurrentAppendsAtOneExpectedVersionHaveOneWinner() throws InterruptedException {
+        StreamId streamId = freshStreamId();
+        Queue<Long> committed = new ConcurrentLinkedQueue<>();
+        Queue<RuntimeException> refused = new ConcurrentLinkedQueue<>();
+
+        race(streamId, 0L, committed, refused);
+
+        assertThat(committed).containsExactly(1L);
+        assertThat(refused).hasSize(WRITERS - 1)
+                .allSatisfy(e -> assertThat(e).isInstanceOf(EventStreamAppendConflictException.class));
+    }
+
+    /** Releases {@value #WRITERS} appends to one stream together and waits for all of them. */
+    private void race(StreamId streamId, long expectedVersion,
+                      Queue<Long> committed, Queue<RuntimeException> refused) throws InterruptedException {
+        CountDownLatch go = new CountDownLatch(1);
+        List<Thread> writers = new ArrayList<>();
+        for (int i = 0; i < WRITERS; i++) {
+            writers.add(Thread.ofVirtual().start(() -> {
+                try {
+                    go.await();
+                    committed.add(appender.append(
+                            streamId, expectedVersion, descriptor(streamId), EventPayload.empty())
+                            .committedSequence());
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException e) {
+                    refused.add(e);
+                }
+            }));
+        }
+        go.countDown();
+        for (Thread writer : writers) {
+            writer.join();
+        }
     }
 
     private static EventPayload trackingPayload(AtomicInteger closeCalls) {
